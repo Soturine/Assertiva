@@ -68,7 +68,7 @@
    "owner": "adapters/cosmic_ray.py",
    "commit_fixed": "CP2a (see V1_2_LEDGER checkpoint log)",
    "status": "FIXED",
-   "limitations": "a selection a declared suite does not contain keeps the project-root command; the selected file's own count is not yet compared with the execution run's count for that file (recorded, not refused)",
+   "limitations": "a selection a declared suite does not contain keeps the project-root command; the selected file's own count is not yet compared with the execution run's count for that file (recorded, not refused); real FTD c8dfb7f: the selected files run as test_ingestion/test_native_first with tests/ on the import path (86 tests at baseline), where 1.1.0 failed to import",
    "release_gate": "1.2 candidate",
    "checkpoint": "CP2a",
    "origin": "FTD v2.6.0 dogfood, entry 4",
@@ -101,7 +101,7 @@
    "owner": "adapters/cosmic_ray.py, models.MutationRun, report",
    "commit_fixed": "CP2b f6613be, CP3a (see V1_2_LEDGER)",
    "status": "FIXED",
-   "limitations": "Cosmic Ray only; StrykerJS and PIT keep their fixed concurrency/threads and 3600 s wall limit and refuse the new options (stage policy). No incremental reuse across states (Q6): a changed test refuses the session (conservative). Memory budgets are recorded, not enforced. The estimate overestimated a measured pilot by about 2.3x (safe direction for a gate).",
+   "limitations": "Cosmic Ray only; StrykerJS and PIT keep their fixed concurrency/threads and 3600 s wall limit and refuse the new options (stage policy). No incremental reuse across states (Q6): a changed test refuses the session (conservative). Memory budgets are recorded, not enforced. The estimate overestimated a measured pilot by about 2.3x (safe direction for a gate). Real FTD c8dfb7f re-run (CP6b): scripts/reading.py plans 2058 mutants (the intake's number); full estimate about 16.8 h single-worker with the two selected test files (86 tests, 23-29 s per run), so it stops for authorization; the v2.5.0..v2.6.0 changed lines are 656 (about 4.2 h). Run here: a seeded sample of 30 from the changed lines, 6 workers, 319 s: SAMPLED, 23 killed / 7 survived, Wilson 95 % 0.59-0.88 for that scope with those tests only.",
    "release_gate": "1.2 candidate",
    "checkpoint": "CP2b-CP3a",
    "origin": "FTD v2.6.0 dogfood, entry 2",
@@ -976,6 +976,36 @@
    "observed": "bare 'do not pass on this state before mutation' for scripts/tests/test_eval_relations.py",
    "decision": "FIX_NOW",
    "next": ""
+  },
+  {
+   "id": "DG-12-07",
+   "source": "docs/assurance/V1_2_LEDGER.md",
+   "pr_url": "",
+   "revision_evidence": "",
+   "failure_reproducer": "",
+   "stack": "",
+   "severity": "P3",
+   "root_cause": "a declared command's interpreter options before -m (FTD: python -X utf8 -m unittest discover -s tests) are not reproduced: the execution run and the mutation context keep only the arguments after 'unittest'",
+   "shared_root_cause_ids": [
+    "AXF-FTD-01"
+   ],
+   "layer": "adapter (runner context)",
+   "risk": "",
+   "test_before": "",
+   "test_after": "",
+   "negative_controls": "",
+   "metrics": "",
+   "owner": "adapters/unittest_native.py, adapters/cosmic_ray.py",
+   "commit_fixed": "",
+   "status": "REPRODUCED",
+   "limitations": "observed by reading the context; no failure it caused was seen",
+   "release_gate": "",
+   "checkpoint": "CP6b",
+   "origin": "FTD c8dfb7f dogfood",
+   "expected": "interpreter options of the declared command are reproduced or the difference is recorded",
+   "observed": "-X utf8 dropped in both paths; FTD's selected tests passed without it on this machine",
+   "decision": "FIX_IN_NEXT_CYCLE",
+   "next": "carry -X/-W/-E options of a declared python invocation into both the execution run and the mutation parts, or record them as not reproduced"
   }
  ],
  "scenarios": [
@@ -997,7 +1027,7 @@
    "id": "Q3",
    "scenario": "scope by function, by lines, by changed-since on a commit touching one function",
    "status": "PARTIAL",
-   "evidence": "real function scope (test_q3_a_function_scope_is_targeted_and_keeps_the_universe: TARGETED, universe unchanged, excluded with its rule); lines and changed-since resolved to line ranges against real files and real git (test_scopes_resolve_..., test_changed_since_...)",
+   "evidence": "real function scope (test_q3_a_function_scope_is_targeted_and_keeps_the_universe: TARGETED, universe unchanged, excluded with its rule); lines and changed-since resolved to line ranges against real files and real git (test_scopes_resolve_..., test_changed_since_...); real changed-lines scope on FTD reading.py (656 of 2058 in scope, universe kept), run as a seeded sample",
    "limitations": "lines and changed-since scopes were not run through Cosmic Ray end to end (same marking path as function)"
   },
   {

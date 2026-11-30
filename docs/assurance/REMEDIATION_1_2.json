@@ -94,14 +94,14 @@
    ],
    "layer": "adapter + engine",
    "risk": "",
-   "test_before": "",
-   "test_after": "",
+   "test_before": "CP0 reproduction on 8ff4048 (7082 planned, stage budget)",
+   "test_after": "tests/test_mutation_accounting.py (12 tests): populations conserve, partial -> bounds, targeted/sampled modes, reuse, duplicates, Q10 comparability refusal",
    "negative_controls": "",
    "metrics": "",
    "owner": "adapters/cosmic_ray.py, models.MutationRun, report",
-   "commit_fixed": "",
-   "status": "REPRODUCED",
-   "limitations": "CP0: reproduced, not fixed; the policy is delivered progressively (docs/dogfood/MUTATION_EXECUTION_POLICY_PROPOSAL.md, delivery order)",
+   "commit_fixed": "CP2b",
+   "status": "PARTIAL",
+   "limitations": "CP2b delivered step 1 of the policy (population accounting, derived modes, score basis, bounds, sample interval only for a uniform seeded complete sample, comparability key) with no behaviour change for existing runs; the ceiling itself is removed in CP3",
    "release_gate": "1.2 candidate",
    "checkpoint": "CP3",
    "origin": "FTD v2.6.0 dogfood, entry 2",
@@ -922,9 +922,9 @@
   {
    "id": "Q10",
    "scenario": "adversarial: a filter keeping only killed mutants' lines; a sample tuned to survivors' absence",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "tests/test_mutation_accounting.py::test_q10_a_filter_keeping_only_killed_lines_is_never_comparable_with_the_complete_run",
+   "limitations": "accounting level: the gamed filter is TARGETED and not comparable; no gate consumes not_comparable yet (CP3), the sample-tuning half is not exercised"
   },
   {
    "id": "Q11",
@@ -950,9 +950,9 @@
   {
    "id": "Q14",
    "scenario": "imported reports (mutation-testing-elements, PIT XML, Cosmic Ray dump) with pending or reused entries",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "tests/test_mutation_accounting.py: Cosmic Ray dump with pending/skipped/filtered entries, mutmut aggregate; reused count from mutation-testing-elements kept apart from executed",
+   "limitations": "PIT partial XML and a mutation-testing-elements report with pending entries not yet exercised through accounting"
   }
  ],
  "ideas": []

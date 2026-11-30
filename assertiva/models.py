@@ -95,6 +95,10 @@ class MutationRun:
     # False when the tool stopped before the end (an error exit, a report marked partial): the mutants it did not reach
     # are missing from the report, so what it lists is not the whole run. None when the report does not say.
     finished: bool | None = None
+    # how the run was planned (PR #14 mutation policy): planned universe, sample design, estimate, authorization,
+    # budgets, plan digest, session; empty for older records and imported reports. Populations are derived from it
+    # and the mutants by mutation_accounting.accounting, never stored as claims.
+    plan: dict = field(default_factory=dict)
 
     def count(self, status: MutantStatus) -> int:
         return self.counts.get(status.value, 0)

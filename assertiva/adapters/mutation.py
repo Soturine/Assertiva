@@ -127,6 +127,27 @@ def _pit(root: ET.Element, run: MutationRun) -> MutationRun:
     return _counted(run)
 
 
+# Cosmic Ray marks work it will not run as a SKIPPED result whose output names who skipped it: its own filters
+# ("Filtered line-filter", "Filtered git", "Filtered operator"; the pragma filter writes no output) and Assertiva's
+# planning ("assertiva:excluded:<rule>", "assertiva:unsampled", "assertiva:not_run:<why>"). Each keeps its population.
+_NATIVE_FILTERS = {"Filtered line-filter": "scope", "Filtered git": "scope", "Filtered operator": "scope"}
+
+
+def _skipped(output) -> tuple[S, str]:
+    from assertiva.mutation_accounting import EXCLUDED_PREFIX, NOT_RUN_PREFIX, UNSAMPLED
+
+    text = str(output or "")
+    if text.startswith("assertiva:excluded:"):
+        return S.IGNORED, f"{EXCLUDED_PREFIX}scope:{text[len('assertiva:excluded:'):]}"
+    if text == "assertiva:unsampled":
+        return S.UNKNOWN, UNSAMPLED
+    if text.startswith("assertiva:not_run:"):
+        return S.UNKNOWN, f"{NOT_RUN_PREFIX} {text[len('assertiva:not_run:'):]}"
+    if text in _NATIVE_FILTERS:
+        return S.IGNORED, f"{EXCLUDED_PREFIX}{_NATIVE_FILTERS[text]}:Cosmic Ray {text[len('Filtered '):]} filter"
+    return S.IGNORED, f"{EXCLUDED_PREFIX}tool:skipped by Cosmic Ray" + (f" ({text[:80]})" if text else " (pragma: no mutate or another filter)")
+
+
 def cosmic_ray_dump(text: str) -> list[MutantRecord]:
     """Mutants from ``cosmic-ray dump`` (one ``[work_item, result]`` JSON array per line; ``result`` is null while
     pending). The identity is the file, operator and occurrence, so the same mutant has the same id in two runs."""
@@ -137,11 +158,14 @@ def cosmic_ray_dump(text: str) -> list[MutantRecord]:
         item, result = json.loads(line)
         for mutation in item.get("mutations") or []:
             path, operator, occurrence = str(mutation.get("module_path", "")).replace("\\", "/"), mutation.get("operator_name"), mutation.get("occurrence")
+            reason = None
             if result is None:
                 status, native = S.UNKNOWN, "pending"
+            elif result.get("worker_outcome") == "skipped":
+                native, status, reason = "skipped", *_skipped(result.get("output"))
             elif result.get("worker_outcome") != "normal":
                 native = str(result.get("worker_outcome"))
-                status = {"no-test": S.NO_COVERAGE, "skipped": S.IGNORED}.get(native, S.ERROR)
+                status = {"no-test": S.NO_COVERAGE}.get(native, S.ERROR)
             else:
                 native = str(result.get("test_outcome"))
                 status = {"killed": S.TIMEOUT if result.get("output") == "timeout" else S.KILLED,
@@ -149,7 +173,8 @@ def cosmic_ray_dump(text: str) -> list[MutantRecord]:
             start = mutation.get("start_pos") or [None]
             identity = f"{path}:{operator}:{occurrence}"
             out.append(MutantRecord(mutant_id=identity, status=status, native_status=native, path=path, stable_id=identity,
-                                    line=start[0], operator=operator, description=mutation.get("definition_name")))
+                                    line=start[0], operator=operator, description=mutation.get("definition_name"),
+                                    status_reason=reason))
     return out
 
 

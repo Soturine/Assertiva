@@ -19,6 +19,7 @@ from .candidate import DeltaState, StageStatus
 from .process import MAX_DEPTH, current_depth
 from .evidence import StateEvidence, compare_states, mutant_label, state_metrics, to_jsonable
 from .models import MutantStatus
+from .mutation_accounting import accounting
 from .report_html import render_html  # noqa: F401  (presentation lives in report_html; re-exported for callers)
 
 REPORT_VERSION = "1"
@@ -166,6 +167,8 @@ def _mutation_summary(run) -> dict:
                        for m in run.mutants if m.status in (MutantStatus.KILLED, MutantStatus.TIMEOUT)][:500],
         "reused": run.reused, "incremental": run.incremental, "finished": run.finished, "config": dict(run.config), "inputs_digest": run.inputs_digest,
         "limitations": list(run.limitations),
+        # populations, mode and the score with its denominator (PR #14 policy); a partial run has bounds, not a score
+        "plan": dict(run.plan), "accounting": accounting(run) if run.error is None else None,
     }
 
 

@@ -173,7 +173,9 @@ def test_cosmic_ray_runs_only_a_selected_unittest_file(tmp_path):
     write(tmp_path / ".assertiva.toml", '[tests]\nrunners = ["unittest"]\n')
     run = run_mutation_tool(tmp_path, python, ["calc.py"], tests=["tests/test_calc.py"])
     assert run.error is None, run.error
-    assert run.config["test_command"][-1] == "tests.test_calc"
+    # 1.2 (AXF-FTD-01): named as the execution run's `discover -s tests` imports it, with tests/ on the import path
+    [part] = run.config["runner_context"]["parts"]
+    assert part["argv"][-1] == "test_calc" and part["pythonpath"] == ["tests"]
     assert run.config["test_selection"]["whole_suite"] == "NOT_RUN"
     assert run.counts.get("KILLED", 0) > 0
 

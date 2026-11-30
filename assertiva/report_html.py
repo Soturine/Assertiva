@@ -1933,6 +1933,26 @@ def _negative(r: _R) -> str:
 _SITES_SHOWN = 50
 
 
+def _mutation_accounting(r: _R, acc: dict | None) -> str:
+    """Mode, populations and the score with its basis (PR #14 policy); a partial run shows bounds, never one score."""
+    if not acc:
+        return ""
+    pct = lambda v: "—" if v is None else f"{v:.0%}"  # noqa: E731
+    score = acc["score"]
+    p = lambda key, **kw: r.t(key, tag="p", cls="muted", **kw)  # noqa: E731
+    lines = [p("mut.mode", mode=acc["mode"], selection=acc["selection"], completion=acc["completion"]),
+             p("mut.populations", universe=acc["universe"], excluded=sum(e["count"] for e in acc["excluded"]),
+                 unsampled=acc["unsampled"], executed=acc["executed"], reused=acc["reused"], not_run=acc["not_run"])]
+    if score.get("bounds"):
+        lines.append(p("mut.bounds", lower=pct(score["bounds"]["lower"]), upper=pct(score["bounds"]["upper"])))
+    elif score.get("value") is not None:
+        lines.append(p("mut.score", detected=score["detected"], eligible=score["eligible"], killed=score["killed"],
+                       timeout=score["timeout"], pct=pct(score["value"])))
+    if not acc.get("conserved", True):
+        lines.append(p("mut.unconserved", problem=acc.get("conservation_problem", "")))
+    return "".join(lines)
+
+
 def _mutation(r: _R) -> str:
     rows = []
     for key, state in _states(r.report):
@@ -1940,6 +1960,7 @@ def _mutation(r: _R) -> str:
             counts = ", ".join(f"{k.lower()}: {v}" for k, v in sorted(run["counts"].items())) or "—"
             status = (f'{r.t("mut.unreadable")}: <span class="raw-text" lang="en">{_e(run["error"])}</span>' if run["error"]
                       else r.t("mut.mismatch") if run["matches_state"] is False else f"<code>{_e(counts)}</code>")
+            status += _mutation_accounting(r, run.get("accounting"))
             sites = [f'{s["mutant"]} — {s["original"]}' if s.get("original") else s["mutant"] for s in run.get("survivor_sites") or []]
             if len(sites) > _SITES_SHOWN:  # the page stays readable; the JSON report keeps every undetected mutant
                 sites = sites[:_SITES_SHOWN] + [r.t("mut.more", n=len(sites) - _SITES_SHOWN)]

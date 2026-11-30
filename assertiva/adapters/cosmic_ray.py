@@ -386,6 +386,11 @@ def run(state_root: str | Path, python: str, targets: list[str], test_paths: lis
                 output = (baseline.stderr or "") + "\n" + (baseline.stdout or "")
                 loading = any(marker in output for marker in _LOAD_FAILURES)  # the runner could not load the selection
                 result.error = f"{scope} do not pass on this state before mutation ({baseline.summary()}); no mutant was run"
+                if (state_root / ".git").exists() and re.search(r"\bgit\b", output, re.IGNORECASE):
+                    # DG-12-06 (Derivanta dogfood): the copy never carries .git, so a test of the repository's Git state
+                    # fails there although it passes in the project; say so instead of leaving a bare failure
+                    result.error += ("; the disposable copy has no .git (by design), so a test that reads the repository's Git "
+                                     "state cannot pass there: select tests that do not (--mutate-tests)")
                 result.stage = "selection" if (test_paths and loading) else "baseline"
                 return result
             result.config["baseline"] = {"tests_ran": ran, "duration_s": baseline.duration_s, "tests_ran_by_part": per_part,

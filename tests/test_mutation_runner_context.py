@@ -196,3 +196,19 @@ def test_a_declared_suite_that_runs_no_test_stops_before_any_mutant(tmp_path):
     write(root / "benchmarks" / "agent" / "tests" / "README.md", "moved\n")
     run = run_mutation_tool(root, _mutation_python(), ["calc.py"])
     assert run.stage == "selection" and "ran no test" in run.error and not run.mutants
+
+
+@pytest.mark.integration
+def test_a_baseline_failing_only_for_the_missing_git_history_says_so(tmp_path):
+    """DG-12-06 (Derivanta 7462c09 dogfood): a test that reads the repository's Git state fails in the disposable copy,
+    which never carries .git. The run still stops before any mutant; the error now names the cause."""
+    root = sibling_helper(tmp_path)
+    write(root / "tests" / "test_git.py", "import subprocess, unittest\n\nclass G(unittest.TestCase):\n"
+          "    def test_head(self):\n        subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, capture_output=True)\n")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"], cwd=root, check=True)
+    run = run_mutation_tool(root, _mutation_python(), ["calc.py"], tests=["tests/test_git.py"])
+    assert run.stage == "baseline" and "no .git" in run.error and not run.mutants
+    passing = run_mutation_tool(root, _mutation_python(), ["calc.py"], tests=["tests/test_calc.py"])
+    assert passing.error is None and passing.count(S.KILLED) > 0  # the control: a selection without that test runs

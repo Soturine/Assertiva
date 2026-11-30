@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Candidate 1.2 (branch `integration/v1.2-adaptive-assurance`; progress and evidence in [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md) and [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md)). Integrates PR #14 and PR #15 (intakes and proposals).
+## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
+
+[Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).
 
 ### Added
 

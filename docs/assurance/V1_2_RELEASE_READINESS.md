@@ -1,7 +1,8 @@
-# Assertiva 1.2 candidate — readiness
+# Assertiva 1.2.0 — readiness
 
 Branch `integration/v1.2-adaptive-assurance`, PR #16 (into `main`). Baseline `v1.1.0` = `8ff4048`. This is a readiness
-record, not a release: no version bump, tag or GitHub Release is made without the owner's separate authorization.
+record. The owner chose 1.2.0 on 2026-11-30 after the merge of PR #16 (`1a4af2d`); the tag and the GitHub Release are
+published only with the owner's confirmation and after `main`'s CI.
 Per-item evidence: [REMEDIATION_1_2](REMEDIATION_1_2.md); checkpoints and commands: [V1_2_LEDGER](V1_2_LEDGER.md);
 contract changes: [MIGRATION_V1_2](../MIGRATION_V1_2.md); research: [2026-11-30 record](../../research/2026-11-30-v1.2-mutation-and-evaluation-assurance.md).
 
@@ -12,7 +13,7 @@ are additive, and 1.1.0 records load. Behaviour that changes on purpose is liste
 command follows the execution run's runner context, the 300-mutant refusal is gone (a run over the estimate threshold
 stops for authorization instead), a tool crash is not run instead of an invalid mutant, duplicate feedback is merged.
 The removed Python constant `cosmic_ray.MAX_MUTANTS` was internal. The pyproject version and `SKILL.md`'s declared
-version stay `1.1.0` until the owner decides; they are kept equal by a test.
+version are `1.2.0`, kept equal by a test.
 
 ## What the candidate delivers (qualified)
 

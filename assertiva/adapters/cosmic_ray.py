@@ -479,6 +479,14 @@ def _session_dir(name: str) -> Path:
     return assertiva_home() / "mutation-sessions" / name
 
 
+def _utf8_env() -> dict:
+    """The tool's environment with Python test processes writing UTF-8: Cosmic Ray decodes test output as UTF-8 and
+    records a mutant the tests killed as incompetent when the output is in another encoding (Windows consoles)."""
+    import os
+
+    return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+
+
 def _python_version(python: str, cwd: Path) -> str | None:
     probe = run_command([python, "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"], cwd, timeout_s=60)
     return probe.stdout.strip() or None if probe.ok else None
@@ -514,7 +522,8 @@ def _run_shards(python: str, config: Path, db: Path, copy: Path, tmp: Path, pend
             copies.append(shard_copy)
 
             def work(k=k, shard_db=shard_db, shard_copy=shard_copy):
-                outcomes[k] = run_command(_cli(python, "exec", str(config), str(shard_db)), shard_copy, timeout_s=time_limit)
+                outcomes[k] = run_command(_cli(python, "exec", str(config), str(shard_db)), shard_copy, env=_utf8_env(),
+                                          timeout_s=time_limit)
 
             threads.append(threading.Thread(target=work, daemon=True))
         for thread in threads:
@@ -642,7 +651,7 @@ def _planned_run(result: MutationRun, python: str, targets: list[str], copy: Pat
                 return
         time_limit = policy.budget.time_s
         try:
-            outcomes = ([run_command(_cli(python, "exec", str(config), str(db)), copy, timeout_s=time_limit)] if workers <= 1
+            outcomes = ([run_command(_cli(python, "exec", str(config), str(db)), copy, env=_utf8_env(), timeout_s=time_limit)] if workers <= 1
                         else _run_shards(python, config, db, copy, tmp, pending, workers, time_limit, result))
         except OSError as exc:
             result.error, result.stage = str(exc)[:300], "planning"

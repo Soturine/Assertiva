@@ -148,6 +148,18 @@ def _skipped(output) -> tuple[S, str]:
     return S.IGNORED, f"{EXCLUDED_PREFIX}tool:skipped by Cosmic Ray" + (f" ({text[:80]})" if text else " (pragma: no mutate or another filter)")
 
 
+_CR_FRAME = re.compile(r'File "[^"]*cosmic_ray[\\/][^"]*"')
+
+
+def _tool_failure(result: dict) -> str | None:
+    """The exception line when an incompetent/exception result is a traceback raised inside Cosmic Ray itself."""
+    output = str(result.get("output") or "")
+    if (result.get("test_outcome") == "incompetent" or result.get("worker_outcome") == "exception") and _CR_FRAME.search(output):
+        lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
+        return (lines[-1] if lines else "traceback")[:160]
+    return None
+
+
 def cosmic_ray_dump(text: str) -> list[MutantRecord]:
     """Mutants from ``cosmic-ray dump`` (one ``[work_item, result]`` JSON array per line; ``result`` is null while
     pending). The identity is the file, operator and occurrence, so the same mutant has the same id in two runs."""
@@ -163,6 +175,12 @@ def cosmic_ray_dump(text: str) -> list[MutantRecord]:
                 status, native = S.UNKNOWN, "pending"
             elif result.get("worker_outcome") == "skipped":
                 native, status, reason = "skipped", *_skipped(result.get("output"))
+            elif _tool_failure(result):
+                # the tool raised while applying the mutant or running the tests (Cosmic Ray 8.7.0 on Windows crashes
+                # decoding non-UTF-8 test output, even for a mutant the tests killed): not an invalid mutant, not a
+                # detection; the mutant was not evaluated
+                native, status = str(result.get("test_outcome") or result.get("worker_outcome")), S.UNKNOWN
+                reason = f"not run: the tool failed while evaluating this mutant ({_tool_failure(result)})"
             elif result.get("worker_outcome") != "normal":
                 native = str(result.get("worker_outcome"))
                 status = {"no-test": S.NO_COVERAGE}.get(native, S.ERROR)

@@ -9,8 +9,15 @@ Candidate 1.2 (branch `integration/v1.2-adaptive-assurance`; progress and eviden
 - **Adaptive mutation execution, no fixed ceiling** (PR #14 policy; AXF-FTD-02, AXF-DV-01, DG-0101-12): Cosmic Ray runs are planned with the tool, estimated from the baseline and either run, stopped for authorization (`MUTATION_PLAN_REQUIRES_AUTHORIZATION`) or shaped by `--mutation-scope`, `--mutation-sample/--mutation-seed`, `--mutation-budget time,mutants,workers,memory` (memory recorded, not enforced); `--mutation-plan-only` (`MUTATION_PLAN_ONLY`); `--mutation-session NAME` resumes an unchanged plan in `ASSERTIVA_HOME/mutation-sessions/` and refuses a stale one. Workers run deterministic shards in separate copies. Other adapters refuse these options explicitly.
 - **Population accounting** for every mutation run, orchestrated or imported: universe, excluded (with rule and kind), unsampled, executed, reused, not run (with reasons), derived selection and completion, a detection rate with numerator, denominator and timeout convention, bounds instead of a rate when work is missing, a Wilson interval only for a fully evaluated uniform seeded sample; comparisons refused across different plans (`assertiva.mutation_accounting`). Report JSON `accounting` and `plan` per run, one localized line in the HTML.
 
+- `assertiva identity [--skill DIR]`: the engine's version and revision, and a Skill directory's declared version (`metadata.assertiva-version`, now in `SKILL.md`) and instructions digest with line endings normalized (AXF-FTD-06 residual; a CRLF checkout is not a drift).
+- Portfolio states `WITHDRAWN` and `DUPLICATE_OF --duplicate-of AFB-…` (with evidence; sightings kept; not open); `feedback_overview.open`.
+- External execution receipts carry `link_reasons`, and attaching an assessment prints one line per receipt (AXF-FTD-07).
+
 ### Changed
 
+- Dogfood files hold one entry per feedback id (`occurrences_in_run`, merged evidence) and link an engine-derived entry to the agent's entry about the same finding (`relates_to`); `import-feedback --dry-run` plans exactly what the import does (`SKIP_DUPLICATE_IN_REPORT`) (AXF-FTD-04).
+- External runs on a stack the engine executed are recorded as external complements, not UNSUPPORTED capability gaps (AXF-FTD-05).
+- A Cosmic Ray result that is a traceback raised inside the tool is not run (with its reason), never an invalid mutant; Cosmic Ray runs with UTF-8 test output (DG-12-03: on Windows, killed mutants were counted as invalid).
 - The mutation baseline and every mutant run in the execution run's runner context: declared unittest suites (each with its start and top-level directory), the inferred start directory, the declared `manage.py` (AXF-FTD-01, AXF-DV-02, DG-12-01). A selected test file in a plain folder is named as its suite's discovery imports it, with that folder on the import path; several suites run through a stdlib plan runner kept outside the copy; a suite that runs no test stops before any mutant.
 - The Cosmic Ray per-mutant timeout is `max(60 s, 3 × baseline + 5 s)` and recorded with its basis; the exec step has no hidden wall limit (a time budget is the only one).
 

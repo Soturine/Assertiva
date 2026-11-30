@@ -23,3 +23,15 @@ another selection, scope rule, sample design, tool, operators or runner, and any
 
 `TEST_CLASS_COLLECTION_UNKNOWN` follows a base imported from a project module (bounded); fewer helper doubles are
 listed. A class whose base cannot be resolved is still listed.
+
+## Feedback, receipts and identity
+
+| What | 1.1.0 | 1.2 candidate |
+| --- | --- | --- |
+| Repeated feedback ids in one dogfood file | written twice | **changed**: one entry with `occurrences_in_run`; `relates_to` links (additive field, accepted on import) |
+| `import-feedback` plan for a repeated id | dry run `CREATE` twice; import `SKIP_ALREADY_IMPORTED` | **changed**: `SKIP_DUPLICATE_IN_REPORT` in both |
+| External tests/mutation/coverage run on an executed stack | feedback `UNSUPPORTED` / `capability_gap` | **changed**: mechanical observation `external_complement` |
+| Portfolio states | … `REOPENED`, `REGRESSION` | adds `WITHDRAWN`, `DUPLICATE_OF` (`--duplicate-of`) |
+| Receipts | `link` | adds `link_reasons` |
+| Cosmic Ray tool traceback in a result | `ERROR` (invalid mutant) | **changed**: `UNKNOWN`, `not run: the tool failed while evaluating this mutant (…)` |
+| CLI | — | `assertiva identity [--skill DIR]` |

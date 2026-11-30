@@ -315,8 +315,29 @@ def receipt(entry: Any, report: dict, root: Path) -> dict:
                 and all(a["integrity"] == "VERIFIED" for a in artifacts)
                 and (purpose != "tests" or consistency == "AGREES"))
     out["link"] = "VERIFIED" if verified else "UNVERIFIED"
+    out["link_reasons"] = [] if verified else _link_reasons(out, purpose, consistency, artifacts)
     out["test_provenance"] = "AGENT_EXTERNAL_VERIFIED" if verified else "AGENT_EXTERNAL_UNVERIFIED"
     return out
+
+
+_REVISION_REASON = {
+    "DIFFERENT": "run on another revision or tree than the audited one",
+    "NOT_DECLARED": "no revision or tree digest declared",
+    "SAME_REVISION_DIRTY_TREE": "the audited tree had local changes, so the commit does not name the code the run saw",
+}
+
+
+def _link_reasons(out: dict, purpose: str, consistency: str, artifacts: list[dict]) -> list[str]:
+    """Why a receipt stays UNVERIFIED, one reason per unmet condition (FTD v2.6.0 dogfood, AXF-FTD-07)."""
+    reasons = []
+    if out["revision_link"] in _REVISION_REASON:
+        reasons.append(_REVISION_REASON[out["revision_link"]])
+    if not artifacts:
+        reasons.append("no artifact recorded (a result file or report, by digest)")
+    reasons += [f"artifact {a.get('path')} integrity {a.get('integrity')}" for a in artifacts if a.get("integrity") != "VERIFIED"]
+    if purpose == "tests" and consistency != "AGREES":
+        reasons.append("no structured results (JUnit XML, CTRF or Allure) to check the counts; a plain log is not enough")
+    return reasons
 
 
 def apply_receipts(report: dict, data: dict, root: Path) -> list[dict]:

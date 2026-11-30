@@ -39,7 +39,10 @@ from .workspace import assertiva_home
 SCHEMA = 1
 PHASES = ("active", "maintenance", "archived", "legacy", "unknown")
 FEEDBACK_STATES = ("OBSERVED", "REPRODUCED", "FIXED_IN_ASSERTIVA_BRANCH", "RETESTED_WITH_ASSERTIVA", "VERIFIED_AT_SHA",
-                   "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION")
+                   "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION", "WITHDRAWN", "DUPLICATE_OF")
+# closed without a fix: the reporter disproved it (WITHDRAWN) or it is the same issue as another entry (DUPLICATE_OF);
+# both keep every sighting and need evidence, and neither counts as open (AXF-FTD-04/06, FTD v2.6.0 dogfood)
+CLOSED_WITHOUT_FIX = ("WITHDRAWN", "DUPLICATE_OF")
 FEEDBACK_KINDS = ("FALSE_POSITIVE", "FALSE_NEGATIVE", "MISSING_ANALYSIS", "ADAPTER_ERROR", "SECURITY", "COST",
                   "EVIDENCE_INCONSISTENCY", "UNSUPPORTED")
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -399,7 +402,7 @@ def _resolve_commit(repo: str | Path, sha: str) -> str | None:
 
 @_serialized
 def move_feedback(fid: str, state: str, evidence: str, repo: str | Path | None = None, fixed_in: str | None = None,
-                  retest_results: str | Path | None = None) -> dict:
+                  retest_results: str | Path | None = None, duplicate_of: str | None = None) -> dict:
     """Move feedback to ``state`` with the evidence for it (a test, a commit, a run); no state is ever erased.
 
     FIXED or later needs a commit or run reference in the evidence. The reference is CLAIMED until it is resolved:
@@ -440,9 +443,20 @@ def move_feedback(fid: str, state: str, evidence: str, repo: str | Path | None =
             record["fixed_in_version"] = fixed_in
     elif retest_results is not None or fixed_in is not None:
         raise PortfolioError("--retest-results and --fixed-in belong to a move to a fixed state")
+    if (state == "DUPLICATE_OF") != (duplicate_of is not None):
+        raise PortfolioError("DUPLICATE_OF names the entry it duplicates (--duplicate-of AFB-...), and only that state does")
     data = _load()
     if fid not in data["feedback"]:
         raise PortfolioError(f"no feedback {fid}")
+    if duplicate_of is not None:
+        if duplicate_of == fid or duplicate_of not in data["feedback"]:
+            raise PortfolioError(f"{duplicate_of} is not another feedback entry of this portfolio")
+        if data["feedback"][duplicate_of]["state"] in CLOSED_WITHOUT_FIX:
+            raise PortfolioError(f"{duplicate_of} is itself {data['feedback'][duplicate_of]['state']}; point to the open entry")
+        record["duplicate_of"] = duplicate_of
+        related = data["feedback"][duplicate_of].setdefault("relates_to", [])
+        if fid not in related:
+            related.append(fid)
     entry = data["feedback"][fid]
     if state in FIXED_STATES and entry["state"] not in FIXED_STATES:
         versions = [v for v in (s.get("engine_version") for s in entry["sightings"]) if _version(v) is not None]
@@ -506,20 +520,27 @@ def import_feedback(path: str | Path, origin: str | None = None, dry_run: bool =
 
 def _import(doc: dict, origin: str, dry_run: bool) -> dict:
     data = _load()
-    plan = []
+    plan, seen = [], set()
     for item in doc["feedback"]:
         fid = item["feedback_id"]
         entry = data["feedback"].get(fid)
         already = bool(entry) and any(s.get("report_id") == doc["report_id"] for s in entry["sightings"])
-        action = "SKIP_ALREADY_IMPORTED" if already else "ADD_SIGHTING" if entry else "CREATE"
-        plan.append({"feedback_id": fid, "title": item["title"], "action": action, "reported_status": item["status"]})
-        if dry_run or already:
+        # the same id twice in one report is one issue: the dry run and the import plan it once (AXF-FTD-04)
+        action = ("SKIP_DUPLICATE_IN_REPORT" if fid in seen else "SKIP_ALREADY_IMPORTED" if already
+                  else "ADD_SIGHTING" if entry else "CREATE")
+        seen.add(fid)
+        plan.append({"feedback_id": fid, "title": item["title"], "action": action, "reported_status": item["status"],
+                     **({"relates_to": list(item["relates_to"])} if item.get("relates_to") else {})})
+        if dry_run or action.startswith("SKIP"):
             continue
         reproducer = item.get("reproducer") or {}
         entry = entry or {"feedback_id": fid, "kind": item["kind"], "rule": item["rule"], "signature": item["signature"],
                           "reproducer": reproducer.get("description") or "not provided by the origin",
                           "state": "OBSERVED", "history": [], "sightings": []}
         entry.setdefault("component", item["component"])
+        for related in item.get("relates_to") or []:
+            if related not in entry.setdefault("relates_to", []):
+                entry["relates_to"].append(related)
         entry.setdefault("observation_kind", item["observation_kind"])
         sighting = {"project": None, "origin": origin, "report_id": doc["report_id"], "run_id": doc.get("run_id"),
                     "engine_version": (doc.get("engine") or {}).get("version"), "at": _now(),
@@ -557,7 +578,8 @@ def feedback_overview() -> dict:
     recurring = sorted(({"feedback_id": e["feedback_id"], "sightings": len(e["sightings"]),
                          "origins": len({s.get("origin") or s.get("project") for s in e["sightings"]}), "state": e["state"]}
                         for e in entries if len(e["sightings"]) > 1), key=lambda r: (-r["origins"], -r["sightings"]))
-    return {"entries": len(entries), "sightings": sum(len(e["sightings"]) for e in entries),
+    return {"entries": len(entries), "open": sum(e["state"] not in CLOSED_WITHOUT_FIX + FIXED_STATES for e in entries),
+            "sightings": sum(len(e["sightings"]) for e in entries),
             "imports": len(data.get("imports") or []), "by_state": tally("state"), "by_kind": tally("kind"),
             "by_component": tally("component"), "by_observation_kind": tally("observation_kind"), "recurring": recurring[:20],
             "units": "entries are distinct issues (one AFB id each); sightings are reports of them; neither is a defect rate"}

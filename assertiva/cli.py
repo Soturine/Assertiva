@@ -58,6 +58,22 @@ def _emit(payload: dict, output: str, lines: list[str]) -> None:
 _MEASUREMENT = ("execute", "changed_since", "coverage_report", "mutation_report", "junit_xml", "run_check", "accessibility_report", "contract")
 
 
+def _identity(args: argparse.Namespace) -> int:
+    from .identity import runtime_identity, skill_identity
+
+    payload = {"engine": runtime_identity()}
+    lines = [f"engine: assertiva {payload['engine']['version']} ({payload['engine']['install']}"
+             + (f", revision {payload['engine']['revision'][:12]}" if payload["engine"].get("revision") else "")
+             + (", local changes" if payload["engine"].get("dirty") else "") + ")"]
+    if args.skill:
+        skill = payload["skill"] = skill_identity(args.skill)
+        lines.append("skill: no SKILL.md in that directory" if not skill["directory_has_skill"] else
+                     f"skill: declares {skill['declared_version'] or 'no version'} ({skill['status']} with the engine); "
+                     f"instructions sha256 {skill['instructions_sha256'][:16]} over {len(skill['files'])} files, line endings normalized")
+    _emit(payload, args.output, lines)
+    return 0 if not args.skill or payload["skill"].get("status") in ("MATCH",) else 1
+
+
 def _attach(root: Path, directory: Path, args: argparse.Namespace) -> int:
     """Join the agent's assessment to the latest audit of this project and re-render that run's page."""
     if any(getattr(args, name) for name in _MEASUREMENT):
@@ -84,6 +100,9 @@ def _attach(root: Path, directory: Path, args: argparse.Namespace) -> int:
         f"Assessment attached to audit run {report['run_id']}: {a['dispositions']} dispositions, {a['findings']} agent findings"
         + (f", {len(report['context']['behaviors'])} behaviors from {len(report['context']['sources'])} sources" if report.get("context") else "")
         + (f", {len(report['external_executions'])} external executions" if report.get("external_executions") else ""),
+        *[f"  external {r['id']} ({r['purpose']}, {r['tool']}): link {r['link']}"
+          + (f" - {'; '.join(r.get('link_reasons') or [])}" if r.get("link_reasons") else "")
+          for r in report.get("external_executions") or []],
         f"Feedback about Assertiva: {(report.get('dogfood') or {}).get('export')} "
         f"({(report.get('dogfood') or {}).get('review_mode', '-')}, {(report.get('dogfood') or {}).get('feedback', 0)} entries)",
         f"Report: {report['report_path']}",
@@ -394,6 +413,11 @@ def _parser() -> argparse.ArgumentParser:
     exp.add_argument("--report-dir", help="where the audit report was written (default: ASSERTIVA_HOME)")
     exp.add_argument("--output", choices=("text", "json"), default="text")
     exp.set_defaults(handler=_explain)
+    ident = sub.add_parser("identity", help="this engine's version and revision, and a Skill directory's declared version "
+                                            "and instructions digest (line endings normalized)")
+    ident.add_argument("--skill", metavar="DIR", help="the Skill directory the agent was given (where its SKILL.md is)")
+    ident.add_argument("--output", choices=("text", "json"), default="text")
+    ident.set_defaults(handler=_identity, root=".")
     port = sub.add_parser("portfolio", help="registry of audited projects, their audits over time, and feedback about Assertiva")
     port.add_argument("--output", choices=("text", "json"), default="text")
     acts = port.add_subparsers(dest="action", required=True)
@@ -425,7 +449,9 @@ def _parser() -> argparse.ArgumentParser:
     p_mv = acts.add_parser("move", help="move feedback to a new state with its evidence")
     p_mv.add_argument("feedback_id")
     p_mv.add_argument("state", choices=("OBSERVED", "REPRODUCED", "FIXED_IN_ASSERTIVA_BRANCH", "RETESTED_WITH_ASSERTIVA",
-                                        "VERIFIED_AT_SHA", "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION"))
+                                        "VERIFIED_AT_SHA", "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION", "WITHDRAWN",
+                                        "DUPLICATE_OF"))
+    p_mv.add_argument("--duplicate-of", metavar="AFB-ID", help="with DUPLICATE_OF: the open entry this one duplicates")
     p_mv.add_argument("--evidence", required=True)
     p_mv.add_argument("--repo", metavar="PATH", help="a local Assertiva checkout where the evidence's commit must resolve "
                                                      "(required for VERIFIED_AT_SHA; otherwise the reference stays CLAIMED)")
@@ -490,7 +516,7 @@ def _portfolio(args: argparse.Namespace) -> int:
         lines = [f"{payload['feedback_id']}: {payload['state']} ({len(payload['sightings'])} sightings)"]
     elif action == "move":
         payload = portfolio.move_feedback(args.feedback_id, args.state, args.evidence, repo=args.repo, fixed_in=args.fixed_in,
-                                          retest_results=args.retest_results)
+                                          retest_results=args.retest_results, duplicate_of=args.duplicate_of)
         last = payload["history"][-1]
         lines = [f"{payload['feedback_id']}: {payload['state']} (verification {last.get('verification', 'n/a')}, proof {last.get('proof', 'n/a')})"]
     elif action == "import-feedback":

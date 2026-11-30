@@ -128,6 +128,11 @@ def feedback_entry(entry: Any, provenance: str = "AGENT_REPORTED") -> dict:
     out["alternatives"] = _texts(entry.get("alternatives"), f"{what}: alternatives")
     out["acceptance"] = _texts(entry.get("acceptance"), f"{what}: acceptance")
     out["regression_required"] = bool(entry.get("regression_required"))
+    related = entry.get("relates_to") or []
+    if not isinstance(related, list) or not all(isinstance(r, str) and r.strip() for r in related):
+        raise DogfoodError(f"{what}: relates_to lists feedback ids or finding codes")
+    if related:
+        out["relates_to"] = [r.strip()[:120] for r in related][:20]
     reproducer = _reproducer(entry.get("reproducer"), what)
     if reproducer:
         out["reproducer"] = reproducer
@@ -222,8 +227,21 @@ def _mechanical(report: dict) -> tuple[list[dict], list[dict]]:
                 "evidence": list(disposition.get("evidence") or []),
                 "cause_hypothesis": "heuristic signal outside its validity (see rationale)",
             }, provenance="ENGINE_DERIVED_FROM_ASSESSMENT"))
+    executed = any(r.get("status") in ("PASS", "FAIL") for r in ((report.get("states") or {}).get("current") or {}).get("runs") or [])
+    mutation_stopped = any(f.get("code") == "MUTATION_RUN_NOT_COMPLETED" for f in report.get("findings") or [])
     for receipt in report.get("external_executions") or []:
-        if receipt.get("purpose") in ("tests", "mutation", "coverage") and receipt.get("status") != "UNKNOWN":
+        purpose = receipt.get("purpose")
+        supported = "NO_EXECUTABLE_TEST_ADAPTER_RECOGNIZED" not in codes and (
+            (purpose in ("tests", "coverage") and executed) or (purpose == "mutation" and mutation_stopped))
+        if supported:
+            # AXF-FTD-05: the engine ran this stack (or tried and stopped): the agent's run complements it (another
+            # profile, platform, or a mutation the engine could not complete); it is not a missing capability
+            observations.append({"component": "tooling_discovery", "observation_kind": "external_complement",
+                                 "title": f"Agent ran {receipt['tool']} for {receipt['ecosystem']} {purpose} beside the engine's run",
+                                 "basis": f"external execution {receipt['id']} (link {receipt['link']})",
+                                 **({"relates_to": "MUTATION_RUN_NOT_COMPLETED"} if purpose == "mutation" else {})})
+            continue
+        if purpose in ("tests", "mutation", "coverage") and receipt.get("status") != "UNKNOWN":
             feedback.append(feedback_entry({
                 "kind": "UNSUPPORTED", "component": "tooling_discovery", "observation_kind": "capability_gap", "status": "OBSERVED",
                 "title": f"Agent used {receipt['tool']} for {receipt['ecosystem']} {receipt['purpose']} outside the engine",
@@ -246,6 +264,33 @@ def _mechanical(report: dict) -> tuple[list[dict], list[dict]]:
                                           + ", ".join(source["coverage"]["unread_modalities"]),
                                  "basis": "context source labels"})
     return feedback, observations
+
+
+def _deduplicated(entries: list[dict]) -> list[dict]:
+    """One entry per feedback id in a run (AXF-FTD-04): repeated entries merge their evidence and count their
+    occurrences, and an entry the engine derived about a finding the agent also reported (same rule) is linked both
+    ways to the agent's entry: one issue, two sources, neither deleted."""
+    from .portfolio import feedback_id
+
+    merged: dict[str, dict] = {}
+    for entry in entries:
+        fid = feedback_id(entry["kind"], entry["rule"], entry["signature"])
+        if fid in merged:
+            kept = merged[fid]
+            kept["evidence"] = list(dict.fromkeys(kept["evidence"] + entry["evidence"]))
+            kept["occurrences_in_run"] = kept.get("occurrences_in_run", 1) + 1
+        else:
+            merged[fid] = {**entry}
+    agent: dict[str, list[str]] = {}
+    for fid, entry in merged.items():
+        if entry.get("provenance") == "AGENT_REPORTED":
+            agent.setdefault(entry["rule"], []).append(fid)
+    for fid, entry in merged.items():
+        if str(entry.get("provenance", "")).startswith("ENGINE_DERIVED") and agent.get(entry["rule"]):
+            entry["relates_to"] = list(dict.fromkeys((entry.get("relates_to") or []) + agent[entry["rule"]]))
+            for other in agent[entry["rule"]]:
+                merged[other]["relates_to"] = list(dict.fromkeys((merged[other].get("relates_to") or []) + [fid]))
+    return list(merged.values())
 
 
 def _scrub(value: Any, names: list[str]) -> Any:
@@ -299,6 +344,7 @@ def build(report: dict) -> dict:
         "sharing": {"classification": "LOCAL_ONLY", "reviewed_for_export": False,
                     "note": "sanitized automatically; review it before sharing: a scan is not a privacy guarantee"},
     }
+    doc["feedback"] = _deduplicated(doc["feedback"])
     if mode == "ENGINE_ONLY":
         doc["unknowns"] = doc["unknowns"] + ["no semantic review of Assertiva was attached to this run (engine-only)"]
     names = [project.get("name") or "", Path(str(project.get("root") or "")).name]

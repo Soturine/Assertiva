@@ -12,6 +12,8 @@ Candidate 1.2 (branch `integration/v1.2-adaptive-assurance`; progress and eviden
 - `assertiva identity [--skill DIR]`: the engine's version and revision, and a Skill directory's declared version (`metadata.assertiva-version`, now in `SKILL.md`) and instructions digest with line endings normalized (AXF-FTD-06 residual; a CRLF checkout is not a drift).
 - Portfolio states `WITHDRAWN` and `DUPLICATE_OF --duplicate-of AFB-…` (with evidence; sightings kept; not open); `feedback_overview.open`.
 - External execution receipts carry `link_reasons`, and attaching an assessment prints one line per receipt (AXF-FTD-07).
+- Evals: clean-control rule and grader self-test (`evals/semantic.py controls`, `inventory`; `record` marks an agent verdict ADMISSIBLE only when the judge failed every planted always-reject, always-accept and keyword-echo response for that case); 0 of 79 cases have a clean control today (DG-12-05).
+- A mutation baseline that fails only because the disposable copy has no `.git` says so (DG-12-06, Derivanta dogfood).
 
 ### Changed
 

@@ -383,3 +383,32 @@ def test_a_dirty_tree_on_the_declared_commit_is_not_a_tied_revision(project, tmp
     path, sha = _artifact(tmp_path)
     receipt = apply_assessment(report, _assess(report, external_executions=[_receipt(report, path, sha)]), project)["external_executions"][0]
     assert receipt["revision_link"] == "SAME_REVISION_DIRTY_TREE" and receipt["link"] == "UNVERIFIED"
+
+
+# --- AXF-FTD-07 (FTD v2.6.0 dogfood): an UNVERIFIED receipt says why, without opening the JSON ---------------------
+
+def test_each_unverified_receipt_names_what_keeps_it_unverified(project, tmp_path, capsys):
+    report = _audit(project, capsys)
+    junit, jsha = _artifact(tmp_path)
+    log, lsha = _artifact(tmp_path, "3 runs, 2 passed, 1 failure\n", "run.log")
+    receipts = [_receipt(report, junit, jsha, id="ok"),
+                _receipt(report, junit, jsha, id="other-rev", revision="f" * 40),
+                _receipt(report, log, lsha, id="plain-log", results=None, artifacts=[{"path": str(log), "sha256": lsha, "kind": "log"}]),
+                _receipt(report, log, lsha, id="mutation", purpose="mutation", tool="cosmic-ray", results=None, revision=None,
+                         artifacts=[{"path": str(log), "sha256": lsha, "kind": "log"}])]
+    out = {r["id"]: r for r in apply_assessment(report, _assess(report, external_executions=receipts), project)["external_executions"]}
+    assert out["ok"]["link"] == "VERIFIED" and out["ok"]["link_reasons"] == []
+    assert out["other-rev"]["link_reasons"] == ["run on another revision or tree than the audited one"]
+    assert out["plain-log"]["link_reasons"] == ["no structured results (JUnit XML, CTRF or Allure) to check the counts; a plain log is not enough"]
+    assert out["mutation"]["link_reasons"] == ["no revision or tree digest declared"]  # not a tests run: no results reason
+
+
+def test_the_attach_summary_prints_each_receipt_link_and_reason(project, tmp_path, capsys):
+    report = _audit(project, capsys)
+    junit, jsha = _artifact(tmp_path)
+    assessment = tmp_path / "assessment.json"
+    assessment.write_text(json.dumps(_assess(report, external_executions=[_receipt(report, junit, jsha, id="other-rev", revision="f" * 40)])),
+                          encoding="utf-8")
+    assert cli.main(["audit", str(project), "--assessment", str(assessment)]) == 0
+    out = capsys.readouterr().out
+    assert "external other-rev (tests, minitest): link UNVERIFIED - run on another revision or tree than the audited one" in out

@@ -2,6 +2,8 @@
 name: assertiva
 description: Audits what a project's tests and verification actually prove, and improves them with before/after evidence. Use when the user asks whether tests are good or can be trusted, whether a green suite or CI run means anything, about weak assertions, mocked-away integrations, coverage or mutation meaning, flaky tests, CI/local or built-artifact gaps, which tests a change needs, refactor safety, or to strengthen a test suite without touching the project until approval.
 license: Apache-2.0
+metadata:
+  assertiva-version: "1.1.0"
 ---
 
 # Assertiva
@@ -95,6 +97,7 @@ Fixed lines:
 - A CI run proves a revision only with confirmed identity (its head SHA equals `git rev-parse HEAD`); a dirty working tree is never proven by any run.
 - A green run proves the code it imported. When the engine reports `SOURCE_IDENTITY_MISMATCH` (tests imported an installed copy instead of the source tree), the run says nothing about the source under audit; a failure the engine labels INFRASTRUCTURE (a permission refused outside the project, git without a checkout in the engine's copy) is the machine's, not the product's. When most failures share one cause, report the cause once, not each test.
 - A targeted mutation run (`--mutate FILE --mutate-tests PATH`) is evidence for the named tests only; never present it as the whole suite's mutation result.
+- A mutation run over a declared scope, a sample or a budget measures that only: quote its mode and populations (TARGETED, SAMPLED, PARTIAL; executed and not run), never a module or project score from it. A large plan stops for authorization; ask the user before `--mutation-authorize full`, and prefer a scope or budget that answers the question.
 - Never claim executed tests, pipeline equivalence or engine output you did not observe; never present candidate evidence as current-project evidence.
 - Normal use is an audit, not a grade: never present PASS/FAIL/REVIEW as the Skill's verdict (that vocabulary belongs to the Skill's own evaluation).
 

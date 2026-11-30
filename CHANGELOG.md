@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+Candidate 1.2 (branch `integration/v1.2-adaptive-assurance`; progress and evidence in [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md) and [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md)). Integrates PR #14 and PR #15 (intakes and proposals).
+
+### Added
+
+- **Adaptive mutation execution, no fixed ceiling** (PR #14 policy; AXF-FTD-02, AXF-DV-01, DG-0101-12): Cosmic Ray runs are planned with the tool, estimated from the baseline and either run, stopped for authorization (`MUTATION_PLAN_REQUIRES_AUTHORIZATION`) or shaped by `--mutation-scope`, `--mutation-sample/--mutation-seed`, `--mutation-budget time,mutants,workers,memory` (memory recorded, not enforced); `--mutation-plan-only` (`MUTATION_PLAN_ONLY`); `--mutation-session NAME` resumes an unchanged plan in `ASSERTIVA_HOME/mutation-sessions/` and refuses a stale one. Workers run deterministic shards in separate copies. Other adapters refuse these options explicitly.
+- **Population accounting** for every mutation run, orchestrated or imported: universe, excluded (with rule and kind), unsampled, executed, reused, not run (with reasons), derived selection and completion, a detection rate with numerator, denominator and timeout convention, bounds instead of a rate when work is missing, a Wilson interval only for a fully evaluated uniform seeded sample; comparisons refused across different plans (`assertiva.mutation_accounting`). Report JSON `accounting` and `plan` per run, one localized line in the HTML.
+
+- `assertiva identity [--skill DIR]`: the engine's version and revision, and a Skill directory's declared version (`metadata.assertiva-version`, now in `SKILL.md`) and instructions digest with line endings normalized (AXF-FTD-06 residual; a CRLF checkout is not a drift).
+- Portfolio states `WITHDRAWN` and `DUPLICATE_OF --duplicate-of AFB-…` (with evidence; sightings kept; not open); `feedback_overview.open`.
+- External execution receipts carry `link_reasons`, and attaching an assessment prints one line per receipt (AXF-FTD-07).
+- Evals: clean-control rule and grader self-test (`evals/semantic.py controls`, `inventory`; `record` marks an agent verdict ADMISSIBLE only when the judge failed every planted always-reject, always-accept and keyword-echo response for that case); 0 of 79 cases have a clean control today (DG-12-05).
+- A mutation baseline that fails only because the disposable copy has no `.git` says so (DG-12-06, Derivanta dogfood).
+
+### Changed
+
+- Dogfood files hold one entry per feedback id (`occurrences_in_run`, merged evidence) and link an engine-derived entry to the agent's entry about the same finding (`relates_to`); `import-feedback --dry-run` plans exactly what the import does (`SKIP_DUPLICATE_IN_REPORT`) (AXF-FTD-04).
+- External runs on a stack the engine executed are recorded as external complements, not UNSUPPORTED capability gaps (AXF-FTD-05).
+- A Cosmic Ray result that is a traceback raised inside the tool is not run (with its reason), never an invalid mutant; Cosmic Ray runs with UTF-8 test output (DG-12-03: on Windows, killed mutants were counted as invalid).
+- The mutation baseline and every mutant run in the execution run's runner context: declared unittest suites (each with its start and top-level directory), the inferred start directory, the declared `manage.py` (AXF-FTD-01, AXF-DV-02, DG-12-01). A selected test file in a plain folder is named as its suite's discovery imports it, with that folder on the import path; several suites run through a stdlib plan runner kept outside the copy; a suite that runs no test stops before any mutant.
+- The Cosmic Ray per-mutant timeout is `max(60 s, 3 × baseline + 5 s)` and recorded with its basis; the exec step has no hidden wall limit (a time budget is the only one).
+
+### Fixed
+
+- A helper double whose plain base is imported from another project test module is no longer reported as `TEST_CLASS_COLLECTION_UNKNOWN` (bounded import following; AXF-FTD-03).
+
+### Removed
+
+- `cosmic_ray.MAX_MUTANTS` (300) and the `budget` refusal stage.
+
 ## [1.1.0] — 2026-11-27 — Context-Aware, Adaptive & Continuous Test Assurance
 
 [Release notes](docs/releases/v1.1.0.md). Released from the candidate `1.1.0rc1` (PR #13). Integrates PR #11 (build backend attributed to the environment) and PR #12 (oracle and evidence review). Evidence: [V1_1_DOGFOOD](docs/assurance/V1_1_DOGFOOD.md); readiness: [V1_1_RELEASE_READINESS](docs/assurance/V1_1_RELEASE_READINESS.md); contract changes: [MIGRATION_V1_1](docs/MIGRATION_V1_1.md).

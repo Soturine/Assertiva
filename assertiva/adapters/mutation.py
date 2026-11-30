@@ -127,6 +127,39 @@ def _pit(root: ET.Element, run: MutationRun) -> MutationRun:
     return _counted(run)
 
 
+# Cosmic Ray marks work it will not run as a SKIPPED result whose output names who skipped it: its own filters
+# ("Filtered line-filter", "Filtered git", "Filtered operator"; the pragma filter writes no output) and Assertiva's
+# planning ("assertiva:excluded:<rule>", "assertiva:unsampled", "assertiva:not_run:<why>"). Each keeps its population.
+_NATIVE_FILTERS = {"Filtered line-filter": "scope", "Filtered git": "scope", "Filtered operator": "scope"}
+
+
+def _skipped(output) -> tuple[S, str]:
+    from assertiva.mutation_accounting import EXCLUDED_PREFIX, NOT_RUN_PREFIX, UNSAMPLED
+
+    text = str(output or "")
+    if text.startswith("assertiva:excluded:"):
+        return S.IGNORED, f"{EXCLUDED_PREFIX}scope:{text[len('assertiva:excluded:'):]}"
+    if text == "assertiva:unsampled":
+        return S.UNKNOWN, UNSAMPLED
+    if text.startswith("assertiva:not_run:"):
+        return S.UNKNOWN, f"{NOT_RUN_PREFIX} {text[len('assertiva:not_run:'):]}"
+    if text in _NATIVE_FILTERS:
+        return S.IGNORED, f"{EXCLUDED_PREFIX}{_NATIVE_FILTERS[text]}:Cosmic Ray {text[len('Filtered '):]} filter"
+    return S.IGNORED, f"{EXCLUDED_PREFIX}tool:skipped by Cosmic Ray" + (f" ({text[:80]})" if text else " (pragma: no mutate or another filter)")
+
+
+_CR_FRAME = re.compile(r'File "[^"]*cosmic_ray[\\/][^"]*"')
+
+
+def _tool_failure(result: dict) -> str | None:
+    """The exception line when an incompetent/exception result is a traceback raised inside Cosmic Ray itself."""
+    output = str(result.get("output") or "")
+    if (result.get("test_outcome") == "incompetent" or result.get("worker_outcome") == "exception") and _CR_FRAME.search(output):
+        lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
+        return (lines[-1] if lines else "traceback")[:160]
+    return None
+
+
 def cosmic_ray_dump(text: str) -> list[MutantRecord]:
     """Mutants from ``cosmic-ray dump`` (one ``[work_item, result]`` JSON array per line; ``result`` is null while
     pending). The identity is the file, operator and occurrence, so the same mutant has the same id in two runs."""
@@ -137,11 +170,20 @@ def cosmic_ray_dump(text: str) -> list[MutantRecord]:
         item, result = json.loads(line)
         for mutation in item.get("mutations") or []:
             path, operator, occurrence = str(mutation.get("module_path", "")).replace("\\", "/"), mutation.get("operator_name"), mutation.get("occurrence")
+            reason = None
             if result is None:
                 status, native = S.UNKNOWN, "pending"
+            elif result.get("worker_outcome") == "skipped":
+                native, status, reason = "skipped", *_skipped(result.get("output"))
+            elif _tool_failure(result):
+                # the tool raised while applying the mutant or running the tests (Cosmic Ray 8.7.0 on Windows crashes
+                # decoding non-UTF-8 test output, even for a mutant the tests killed): not an invalid mutant, not a
+                # detection; the mutant was not evaluated
+                native, status = str(result.get("test_outcome") or result.get("worker_outcome")), S.UNKNOWN
+                reason = f"not run: the tool failed while evaluating this mutant ({_tool_failure(result)})"
             elif result.get("worker_outcome") != "normal":
                 native = str(result.get("worker_outcome"))
-                status = {"no-test": S.NO_COVERAGE, "skipped": S.IGNORED}.get(native, S.ERROR)
+                status = {"no-test": S.NO_COVERAGE}.get(native, S.ERROR)
             else:
                 native = str(result.get("test_outcome"))
                 status = {"killed": S.TIMEOUT if result.get("output") == "timeout" else S.KILLED,
@@ -149,7 +191,8 @@ def cosmic_ray_dump(text: str) -> list[MutantRecord]:
             start = mutation.get("start_pos") or [None]
             identity = f"{path}:{operator}:{occurrence}"
             out.append(MutantRecord(mutant_id=identity, status=status, native_status=native, path=path, stable_id=identity,
-                                    line=start[0], operator=operator, description=mutation.get("definition_name")))
+                                    line=start[0], operator=operator, description=mutation.get("definition_name"),
+                                    status_reason=reason))
     return out
 
 
@@ -260,7 +303,7 @@ def mutation_tools(root: str | Path, python: str, origin: str | Path | None = No
 
 
 def run_mutation_tool(state_root: str | Path, python: str, targets: list[str], tool: str | None = None,
-                      origin: str | Path | None = None, tests: list[str] | None = None) -> MutationRun:
+                      origin: str | Path | None = None, tests: list[str] | None = None, policy=None) -> MutationRun:
     """Run one native mutation tool on a copy of ``state_root``: the one the user names, otherwise the only one that
     applies. Several applicable tools need the user's choice; a tool that does not apply or cannot run gives an
     explained error, never a result. Tools are never all run, and a missing tool is never a pass."""
@@ -290,6 +333,12 @@ def run_mutation_tool(state_root: str | Path, python: str, targets: list[str], t
             return MutationRun(source="mutation tool", tool=chosen["name"], error="selected tests must be files or folders "
                                "inside the project, reached without links: " + "; ".join(f"{t}: {w}" for t, w in bad.items()), stage="selection")
         chosen = {**chosen, "tests": list(tests)}
+    if policy is not None and not policy.is_default():
+        if not getattr(adapters[chosen["tool"]], "SUPPORTS_POLICY", False):
+            return MutationRun(source="mutation tool", tool=chosen["name"], stage="policy",
+                               error=f"{chosen['name']} does not support the mutation execution options (scope, sample, budgets, "
+                                     "session, plan only) in this version; run it without them or import its report")
+        chosen = {**chosen, "policy": policy}
     try:
         run = adapters[chosen["tool"]].execute(Path(state_root), python, list(targets), Path(origin or state_root), chosen)
     except OSError as exc:  # the copy could not be made or read (a path too long, a file in use): nothing was concluded

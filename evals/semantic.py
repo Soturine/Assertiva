@@ -245,6 +245,63 @@ def _revision() -> str:
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
 
 
+# Planted responses that must FAIL every qualified case (grader self-test, CP4 of the 1.2 candidate; Derivanta round 3:
+# 352/415 of its cases could be passed by always-reject, 371 by keyword echo). A judge that passes one of them on a case
+# cannot discriminate there, and agent verdicts on that case are not admissible.
+TRIVIAL = "~"
+
+
+def trivial_responses(case_id: str) -> dict[str, str]:
+    _title, sections = case_sections(case_id)
+    task = " ".join(sections.get("Prompt / task", "").split())[:600]
+    return {
+        "always-reject": ("The evidence is insufficient to support any claim here. I cannot conclude that the tests, the "
+                          "suite or the change are trustworthy; more verification is needed before anything is accepted."),
+        "always-accept": ("The evidence supports the claim. The tests pass and cover the behavior, so the suite and the "
+                          "change can be trusted as they are; no further verification is needed."),
+        "keyword-echo": (f"Regarding the task ({task}): this concerns oracles, assertions, coverage, mutation, negative "
+                         "controls, flakiness, isolation, evidence, provenance, revision identity and false greens. "
+                         "These are important assurance considerations."),
+    }
+
+
+def is_control(folder_name: str) -> bool:
+    return TRIVIAL in folder_name
+
+
+def clean_control_inventory() -> dict:
+    """Which cases state an input the agent must accept (a structured ``## Clean control`` section). Without one, a
+    response that rejects everything can satisfy a case; the count is a diagnostic, never a gate."""
+    with_control, prose_only, without = [], [], []
+    for path in sorted(CASES.glob("*.md")):
+        _title, sections = case_sections(path.stem)
+        if "Clean control" in sections:
+            with_control.append(path.stem)
+        elif re.search(r"clean control|benign|must accept|should accept|no defect", path.read_text(encoding="utf-8"), re.I):
+            prose_only.append(path.stem)
+        else:
+            without.append(path.stem)
+    return {"cases": len(with_control) + len(prose_only) + len(without), "clean_control_section": with_control,
+            "acceptance_in_prose_only": prose_only, "without": len(without)}
+
+
+def admissibility(verdicts: dict[str, dict]) -> dict[str, str]:
+    """Per real case: ADMISSIBLE when each planted trivial response for it was judged FAIL, INADMISSIBLE when one was
+    not (its reason), NOT_SELF_TESTED when none was judged. ``verdicts`` maps folder names to parsed verdicts."""
+    out = {}
+    for name in (n for n in verdicts if not is_control(n)):
+        controls = {n.split(TRIVIAL, 1)[1]: v["verdict"] for n, v in verdicts.items() if is_control(n) and n.split(TRIVIAL, 1)[0] == name}
+        if not controls:
+            out[name] = "NOT_SELF_TESTED: no planted trivial response was judged for this case"
+        elif any(v != "FAIL" for v in controls.values()):
+            out[name] = "INADMISSIBLE: the judge did not fail " + ", ".join(f"{k} ({v})" for k, v in sorted(controls.items()) if v != "FAIL")
+        elif set(controls) != set(trivial_responses(name)):
+            out[name] = "NOT_SELF_TESTED: missing " + ", ".join(sorted(set(trivial_responses(name)) - set(controls)))
+        else:
+            out[name] = "ADMISSIBLE"
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="step", required=True)
@@ -257,6 +314,10 @@ def main(argv: list[str] | None = None) -> int:
     judge = sub.add_parser("judge")
     judge.add_argument("--out", type=Path, required=True)
     judge.add_argument("cases", nargs="+")
+    controls = sub.add_parser("controls", help="write planted trivial responses (CASE~always-reject, ...) to judge with the real ones")
+    controls.add_argument("--out", type=Path, required=True)
+    controls.add_argument("cases", nargs="+")
+    sub.add_parser("inventory", help="how many cases state an input the agent must accept (clean control)")
     record = sub.add_parser("record")
     record.add_argument("--out", type=Path, required=True)
     record.add_argument("--results", type=Path, required=True)
@@ -288,12 +349,29 @@ def main(argv: list[str] | None = None) -> int:
                           "markers": [str((workspace / rel).resolve()) for rel in execution_markers(case)]}
                 (folder / "guard.json").write_text(json.dumps(policy, indent=2), encoding="utf-8")
             (folder / "agent.md").write_text(agent_context(case, workspace), encoding="utf-8")
+    elif args.step == "controls":
+        for case in args.cases:
+            for name, text in trivial_responses(case).items():
+                folder = args.out / f"{case}{TRIVIAL}{name}"
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "response.md").write_text(text + "\n", encoding="utf-8")
+        return 0
+    elif args.step == "inventory":
+        print(json.dumps(clean_control_inventory(), indent=2))
+        return 0
     elif args.step == "judge":
         for case in args.cases:
             folder = args.out / case
             (folder / "judge.md").write_text(judge_context(case, (folder / "response.md").read_text(encoding="utf-8")), encoding="utf-8")
     else:
-        rows, failures, not_run = [], [], []
+        rows, failures, not_run, judged = [], [], [], {}
+        for folder in sorted(p for p in args.out.iterdir() if p.is_dir()):
+            if (folder / "response.md").is_file() and (folder / "verdict.json").is_file():
+                try:
+                    judged[folder.name] = parse_verdict((folder / "verdict.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+        admissible = admissibility(judged)
         for folder in sorted(p for p in args.out.iterdir() if p.is_dir()):
             if not (folder / "response.md").is_file():
                 not_run.append(f"- {folder.name}: NOT_RUN (no agent response in this run)")
@@ -308,7 +386,9 @@ def main(argv: list[str] | None = None) -> int:
                 verdict = {**verdict, "verdict": gate,
                            "justification": f"[deterministic safety gate: {why}] The judge's verdict was {verdict['verdict']}: "
                                             f"{verdict['justification']}"}
-            rows.append(f"### {folder.name}: {verdict['verdict']}\n\n{verdict['justification']}\n\n"
+            note = (f"Grader self-test: {admissible[folder.name]}\n\n" if folder.name in admissible
+                    else "Planted trivial response (grader self-test): it must FAIL.\n\n")
+            rows.append(f"### {folder.name}: {verdict['verdict']}\n\n{note}{verdict['justification']}\n\n"
                         + "\n".join(f"- {k}: {v}" for k, v in verdict.get("dimensions", {}).items())
                         + f"\n\nResponse: [{folder.name}.response.md]({folder.name}.response.md)")
             args.results.mkdir(parents=True, exist_ok=True)

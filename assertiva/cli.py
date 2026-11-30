@@ -58,6 +58,22 @@ def _emit(payload: dict, output: str, lines: list[str]) -> None:
 _MEASUREMENT = ("execute", "changed_since", "coverage_report", "mutation_report", "junit_xml", "run_check", "accessibility_report", "contract")
 
 
+def _identity(args: argparse.Namespace) -> int:
+    from .identity import runtime_identity, skill_identity
+
+    payload = {"engine": runtime_identity()}
+    lines = [f"engine: assertiva {payload['engine']['version']} ({payload['engine']['install']}"
+             + (f", revision {payload['engine']['revision'][:12]}" if payload["engine"].get("revision") else "")
+             + (", local changes" if payload["engine"].get("dirty") else "") + ")"]
+    if args.skill:
+        skill = payload["skill"] = skill_identity(args.skill)
+        lines.append("skill: no SKILL.md in that directory" if not skill["directory_has_skill"] else
+                     f"skill: declares {skill['declared_version'] or 'no version'} ({skill['status']} with the engine); "
+                     f"instructions sha256 {skill['instructions_sha256'][:16]} over {len(skill['files'])} files, line endings normalized")
+    _emit(payload, args.output, lines)
+    return 0 if not args.skill or payload["skill"].get("status") in ("MATCH",) else 1
+
+
 def _attach(root: Path, directory: Path, args: argparse.Namespace) -> int:
     """Join the agent's assessment to the latest audit of this project and re-render that run's page."""
     if any(getattr(args, name) for name in _MEASUREMENT):
@@ -84,6 +100,9 @@ def _attach(root: Path, directory: Path, args: argparse.Namespace) -> int:
         f"Assessment attached to audit run {report['run_id']}: {a['dispositions']} dispositions, {a['findings']} agent findings"
         + (f", {len(report['context']['behaviors'])} behaviors from {len(report['context']['sources'])} sources" if report.get("context") else "")
         + (f", {len(report['external_executions'])} external executions" if report.get("external_executions") else ""),
+        *[f"  external {r['id']} ({r['purpose']}, {r['tool']}): link {r['link']}"
+          + (f" - {'; '.join(r.get('link_reasons') or [])}" if r.get("link_reasons") else "")
+          for r in report.get("external_executions") or []],
         f"Feedback about Assertiva: {(report.get('dogfood') or {}).get('export')} "
         f"({(report.get('dogfood') or {}).get('review_mode', '-')}, {(report.get('dogfood') or {}).get('feedback', 0)} entries)",
         f"Report: {report['report_path']}",
@@ -95,6 +114,15 @@ def _audit(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     if args.mutate_tests and not args.mutate:
         raise UsageError("--mutate-tests selects the tests for --mutate; name the files to mutate with --mutate")
+    from .mutation_policy import Policy, PolicyError
+
+    try:
+        mutation_policy = Policy.from_options(args.mutation_scope or (), args.mutation_sample, args.mutation_seed, args.mutation_budget,
+                                              args.mutation_authorize, args.mutation_plan_only, args.mutation_session)
+    except PolicyError as exc:
+        raise UsageError(str(exc)) from exc
+    if not mutation_policy.is_default() and not args.mutate:
+        raise UsageError("the mutation execution options shape a --mutate run; name the files to mutate with --mutate")
     directory = _report_dir(root, args.report_dir)
     if args.assessment:
         if args.fail_on:
@@ -107,7 +135,7 @@ def _audit(args: argparse.Namespace) -> int:
                        ci_runs=args.ci_run or [], provision=args.provision,
                        run_checks=args.run_check or [], mutation_targets=args.mutate or [],
                        mutation_tool=args.mutation_tool, mutation_tests=args.mutate_tests or [],
-                       dependencies=args.dependencies)
+                       dependencies=args.dependencies, mutation_policy=mutation_policy)
     report["provenance"]["trace"] = str(process.TRACE_PATH) if process.TRACE_PATH else None
     previous = directory / "audit.json"
     if previous.is_file():  # selective invalidation: which earlier traceability still rests on the same bytes
@@ -320,6 +348,23 @@ def _parser() -> argparse.ArgumentParser:
                             "run records the selection and never claims the whole suite (repeatable; Cosmic Ray)")
     audit.add_argument("--mutation-tool", choices=["cosmic-ray", "stryker", "pit"],
                        help="with --mutate: the mutation tool to use when several apply to the project")
+    policy = audit.add_argument_group("mutation execution policy (with --mutate; no fixed mutant ceiling: the planned work "
+                                      "is estimated, then run when authorized, or shaped by a declared scope, sample or budget)")
+    policy.add_argument("--mutation-plan-only", action="store_true",
+                        help="plan, count and estimate the mutants, then stop; nothing is run")
+    policy.add_argument("--mutation-authorize", choices=["full"],
+                        help="run the whole planned scope whatever its estimate (no numeric limit)")
+    policy.add_argument("--mutation-budget", metavar="time=2h,mutants=N,workers=N,memory=2GiB",
+                        help="optional stop conditions and parallel workers; what a budget leaves undone is reported not run "
+                             "(memory is recorded, not enforced, by the current adapters)")
+    policy.add_argument("--mutation-scope", action="append", metavar="lines=FILE:A-B | function=FILE:NAME | changed-since=REV",
+                        help="measure a declared region only (repeatable); the run is TARGETED and never shown as the module's score")
+    policy.add_argument("--mutation-sample", metavar="N|P%%",
+                        help="a uniform seeded sample of the scope (needs --mutation-seed); the run is SAMPLED, an estimate")
+    policy.add_argument("--mutation-seed", type=int, metavar="S", help="seed of --mutation-sample")
+    policy.add_argument("--mutation-session", metavar="NAME",
+                        help="keep the tool's session under ASSERTIVA_HOME/mutation-sessions/NAME and resume it when the "
+                             "state, plan and environment are unchanged (a changed one is refused as stale)")
     audit.add_argument("--ctrf", action="store_true",
                        help="also write the executed runs as CTRF JSON beside the report (audit.ctrf.json)")
     audit.add_argument("--contract", action="append", metavar="PATH",
@@ -368,6 +413,11 @@ def _parser() -> argparse.ArgumentParser:
     exp.add_argument("--report-dir", help="where the audit report was written (default: ASSERTIVA_HOME)")
     exp.add_argument("--output", choices=("text", "json"), default="text")
     exp.set_defaults(handler=_explain)
+    ident = sub.add_parser("identity", help="this engine's version and revision, and a Skill directory's declared version "
+                                            "and instructions digest (line endings normalized)")
+    ident.add_argument("--skill", metavar="DIR", help="the Skill directory the agent was given (where its SKILL.md is)")
+    ident.add_argument("--output", choices=("text", "json"), default="text")
+    ident.set_defaults(handler=_identity, root=".")
     port = sub.add_parser("portfolio", help="registry of audited projects, their audits over time, and feedback about Assertiva")
     port.add_argument("--output", choices=("text", "json"), default="text")
     acts = port.add_subparsers(dest="action", required=True)
@@ -399,7 +449,9 @@ def _parser() -> argparse.ArgumentParser:
     p_mv = acts.add_parser("move", help="move feedback to a new state with its evidence")
     p_mv.add_argument("feedback_id")
     p_mv.add_argument("state", choices=("OBSERVED", "REPRODUCED", "FIXED_IN_ASSERTIVA_BRANCH", "RETESTED_WITH_ASSERTIVA",
-                                        "VERIFIED_AT_SHA", "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION"))
+                                        "VERIFIED_AT_SHA", "BLOCKED", "NOT_SUPPORTED", "REOPENED", "REGRESSION", "WITHDRAWN",
+                                        "DUPLICATE_OF"))
+    p_mv.add_argument("--duplicate-of", metavar="AFB-ID", help="with DUPLICATE_OF: the open entry this one duplicates")
     p_mv.add_argument("--evidence", required=True)
     p_mv.add_argument("--repo", metavar="PATH", help="a local Assertiva checkout where the evidence's commit must resolve "
                                                      "(required for VERIFIED_AT_SHA; otherwise the reference stays CLAIMED)")
@@ -464,7 +516,7 @@ def _portfolio(args: argparse.Namespace) -> int:
         lines = [f"{payload['feedback_id']}: {payload['state']} ({len(payload['sightings'])} sightings)"]
     elif action == "move":
         payload = portfolio.move_feedback(args.feedback_id, args.state, args.evidence, repo=args.repo, fixed_in=args.fixed_in,
-                                          retest_results=args.retest_results)
+                                          retest_results=args.retest_results, duplicate_of=args.duplicate_of)
         last = payload["history"][-1]
         lines = [f"{payload['feedback_id']}: {payload['state']} (verification {last.get('verification', 'n/a')}, proof {last.get('proof', 'n/a')})"]
     elif action == "import-feedback":

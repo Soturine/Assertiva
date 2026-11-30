@@ -19,13 +19,14 @@ from .candidate import DeltaState, StageStatus
 from .process import MAX_DEPTH, current_depth
 from .evidence import StateEvidence, compare_states, mutant_label, state_metrics, to_jsonable
 from .models import MutantStatus
+from .mutation_accounting import accounting
 from .report_html import render_html  # noqa: F401  (presentation lives in report_html; re-exported for callers)
 
 REPORT_VERSION = "1"
 
 _SEVERITY = {
     "CI_TEST_EXECUTION_GAP": "high", "LOCAL_CHECK_NOT_OBSERVED_IN_CI": "high", "HIGH_COVERAGE_WEAK_ORACLE": "high",
-    "SUITE_SMOKE_DOMINANT": "high", "MUTATION_SURVIVORS": "high", "MUTATION_REPORT_UNREADABLE": "medium", "MUTATION_RUN_NOT_COMPLETED": "medium", "LOCAL_CHECK_POSSIBLY_RUN_BY_CI_SCRIPT": "medium",
+    "SUITE_SMOKE_DOMINANT": "high", "MUTATION_SURVIVORS": "high", "MUTATION_REPORT_UNREADABLE": "medium", "MUTATION_RUN_NOT_COMPLETED": "medium", "MUTATION_PLAN_REQUIRES_AUTHORIZATION": "medium", "MUTATION_PLAN_ONLY": "info", "LOCAL_CHECK_POSSIBLY_RUN_BY_CI_SCRIPT": "medium",
     "MUTATION_REPORT_SOURCE_MISMATCH": "medium", "MUTATION_REPORT_UNTIED": "info",
     "ARTIFACT_QUALIFICATION_FAILED": "high", "PROJECT_LINK_ESCAPES_ROOT": "high", "BROKEN_PROJECT_LINK": "medium",
     "NESTED_REPOSITORY": "info", "DECLARED_CHECK_FAILED": "high", "ERROR_CONTRACT_FIELD_NOT_OBSERVED": "medium",
@@ -166,6 +167,8 @@ def _mutation_summary(run) -> dict:
                        for m in run.mutants if m.status in (MutantStatus.KILLED, MutantStatus.TIMEOUT)][:500],
         "reused": run.reused, "incremental": run.incremental, "finished": run.finished, "config": dict(run.config), "inputs_digest": run.inputs_digest,
         "limitations": list(run.limitations),
+        # populations, mode and the score with its denominator (PR #14 policy); a partial run has bounds, not a score
+        "plan": dict(run.plan), "accounting": accounting(run) if run.error is None else None,
     }
 
 

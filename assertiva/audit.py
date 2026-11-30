@@ -400,7 +400,20 @@ def _undetected(run) -> dict:
 def _mutation_findings(current: StateEvidence) -> list[Finding]:
     findings = []
     for run in current.mutation:
-        if run.error and run.stage:  # AXF-VN-01: a run that never produced results is not an unreadable report
+        if run.error and run.stage == "authorization":  # PR #14 policy: a stop after planning, not a failure
+            plan = run.plan or {}
+            findings.append(Finding("MUTATION_PLAN_REQUIRES_AUTHORIZATION",
+                                    "The planned mutation work exceeds what runs without authorization; it was planned and estimated, not run.",
+                                    {"tool": run.tool, "targets": list(run.targets), "universe": plan.get("universe"),
+                                     "pending": (plan.get("estimate") or {}).get("pending"),
+                                     "estimate_s": (plan.get("estimate") or {}).get("seconds"),
+                                     "options": (plan.get("authorization") or {}).get("options", [])}))
+        elif run.error and run.stage == "plan":
+            plan = run.plan or {}
+            findings.append(Finding("MUTATION_PLAN_ONLY", "The mutation run was planned and estimated only, as requested; no mutant ran.",
+                                    {"tool": run.tool, "targets": list(run.targets), "universe": plan.get("universe"),
+                                     "estimate": plan.get("estimate")}, severity="info"))
+        elif run.error and run.stage:  # AXF-VN-01: a run that never produced results is not an unreadable report
             findings.append(Finding("MUTATION_RUN_NOT_COMPLETED", "A mutation run stopped before producing results; it provides no evidence.",
                                     {"tool": run.tool, "stage": run.stage, "error": run.error, "targets": list(run.targets),
                                      "selected_tests": list((run.config.get("test_selection") or {}).get("tests") or [])}))
@@ -510,6 +523,7 @@ def run_audit(
     mutation_targets: list[str] | tuple = (),
     mutation_tool: str | None = None,
     mutation_tests: list[str] | tuple = (),
+    mutation_policy=None,
     dependencies: bool = False,
 ) -> dict:
     root = Path(root).resolve()
@@ -599,7 +613,7 @@ def run_audit(
             from .adapters.mutation import run_mutation_tool
 
             attach_mutation(current, run_mutation_tool(root, python or sys.executable, list(mutation_targets), mutation_tool, root,
-                                                       list(mutation_tests) or None), root)
+                                                       list(mutation_tests) or None, policy=mutation_policy), root)
         elif mutation_targets:
             limitations.append("mutation targets were given without --execute: no mutant was run")
         findings.extend(_mutation_findings(current))

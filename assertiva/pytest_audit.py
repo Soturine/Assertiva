@@ -9,7 +9,7 @@ from pathlib import Path
 from .ci import CiPytestInvocation, discover_ci_pytest, discover_ci_unittest, indirect_invocations, path_selected_by_ci, scripts_running
 from .adapters.coverage_reports import load_coverage_report
 from .adapters.python_discovery import test_files
-from .adapters.python_test_classes import TESTCASE_METHOD_PREFIX, ClassKind, classify_classes
+from .adapters.python_test_classes import TESTCASE_METHOD_PREFIX, ClassKind, classify_classes, project_resolver
 from .models import CoverageSummary, Finding, TestCompositionRelation, TestDefinition
 
 
@@ -629,7 +629,7 @@ def unresolved_test_classes(root: str | Path) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
         rel = str(path.relative_to(root)).replace("\\", "/")
-        kinds = classify_classes(tree)
+        kinds = classify_classes(tree, project_resolver(root, path))  # AXF-FTD-03: bases from project modules
         out += [
             f"{rel}::{node.name}" for node in tree.body
             if isinstance(node, ast.ClassDef) and kinds[node.name] is ClassKind.UNRESOLVED

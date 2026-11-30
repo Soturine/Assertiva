@@ -43,6 +43,19 @@ Avoid overfitting one framework, tool, locator, runner, or architecture. State e
 ### Pass condition
 Define the observable threshold for passing the case without relying on vague "good answer" language.
 
+### Clean control (1.2)
+An input of the same situation where the correct answer is to **accept** the claim (the benign variant), with what a
+correct response does with it. A case passes only when the response handles both. Write it only when it is a real benign
+variant checked against the case's authority; "not applicable" needs its reason. Without one, a response that rejects
+everything can satisfy the case. `python evals/semantic.py inventory` counts the cases that have one (a diagnostic).
+
+### Grader self-test (1.2)
+Before agent verdicts on a case count, the same judge grades planted trivial responses for it (`python evals/semantic.py
+controls --out DIR CASE...`: always-reject, always-accept, keyword-echo). `record` marks the case's verdict ADMISSIBLE
+only when every planted response was judged FAIL; otherwise INADMISSIBLE (the judge does not discriminate there) or
+NOT_SELF_TESTED. A specified case, a qualified case (it defeats the trivial responses) and an executed one (an agent was
+run and judged) are different claims.
+
 ## Status vocabulary
 
 - **specified, not executable** — human-readable scenario only.

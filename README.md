@@ -195,7 +195,7 @@ There is no aggregate score. Candidate metrics are never presented as already ap
 | Where | a disposable copy of the measured state, with a configuration Assertiva writes | wherever it was produced |
 | Tied to the state | yes: the sources it mutated and the tests it ran are recorded from the copy | only if the report shows both the source and the tests it ran and they match; otherwise it is a lead |
 | In `improve` | the same mutants run on the baseline and on the candidate: protection gained and lost | compared only when tied on both states |
-| Limits | the suite must pass first; Cosmic Ray refuses more than 300 planned mutants; StrykerJS and PIT run every mutant of the named files; a run that did not finish never passes; PIT through Gradle is import-only | what the report records |
+| Limits | the suite must pass first; no fixed mutant ceiling (1.2): Cosmic Ray plans, estimates and runs what is authorized or what a declared scope, sample or budget selects, and reports the rest as not run; StrykerJS and PIT run every mutant of the named files; a run that did not finish never passes; PIT through Gradle is import-only | what the report records |
 
 Negative controls (deliberate, hand-made breaks of behavior) are a separate instrument and are named as such in the report.
 

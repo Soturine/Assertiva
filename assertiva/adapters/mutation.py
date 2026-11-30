@@ -285,7 +285,7 @@ def mutation_tools(root: str | Path, python: str, origin: str | Path | None = No
 
 
 def run_mutation_tool(state_root: str | Path, python: str, targets: list[str], tool: str | None = None,
-                      origin: str | Path | None = None, tests: list[str] | None = None) -> MutationRun:
+                      origin: str | Path | None = None, tests: list[str] | None = None, policy=None) -> MutationRun:
     """Run one native mutation tool on a copy of ``state_root``: the one the user names, otherwise the only one that
     applies. Several applicable tools need the user's choice; a tool that does not apply or cannot run gives an
     explained error, never a result. Tools are never all run, and a missing tool is never a pass."""
@@ -315,6 +315,12 @@ def run_mutation_tool(state_root: str | Path, python: str, targets: list[str], t
             return MutationRun(source="mutation tool", tool=chosen["name"], error="selected tests must be files or folders "
                                "inside the project, reached without links: " + "; ".join(f"{t}: {w}" for t, w in bad.items()), stage="selection")
         chosen = {**chosen, "tests": list(tests)}
+    if policy is not None and not policy.is_default():
+        if not getattr(adapters[chosen["tool"]], "SUPPORTS_POLICY", False):
+            return MutationRun(source="mutation tool", tool=chosen["name"], stage="policy",
+                               error=f"{chosen['name']} does not support the mutation execution options (scope, sample, budgets, "
+                                     "session, plan only) in this version; run it without them or import its report")
+        chosen = {**chosen, "policy": policy}
     try:
         run = adapters[chosen["tool"]].execute(Path(state_root), python, list(targets), Path(origin or state_root), chosen)
     except OSError as exc:  # the copy could not be made or read (a path too long, a file in use): nothing was concluded

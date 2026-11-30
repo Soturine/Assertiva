@@ -14,7 +14,7 @@ Every run, orchestrated or imported, is described by populations that add up exa
 - ``not_run``: planned in this run but not evaluated (budget, interruption, missing shard, crash), always visible.
 
 The *selection* (COMPLETE, TARGETED, SAMPLED) and the *completion* (COMPLETE, PARTIAL) are independent; the label is
-PARTIAL whenever work is missing and keeps the selection it belongs to. Scores state their numerator, denominator,
+PARTIAL whenever work is missing and keeps the selection it belongs to. Detection rates state their numerator, denominator,
 scope and the timeout convention. A partial run gets bounds over its planned work, never one number; a sample gets
 an interval only when its design supports one (uniform seeded draw, fully evaluated), otherwise no statistical claim.
 """
@@ -116,25 +116,25 @@ def accounting(run) -> dict:
                    "the declared scope only (" + "; ".join(scope_rules) + ")" if selection == "TARGETED" else
                    "an estimate for the declared scope, from a sample"),
     }
-    score = {"numerator": "killed + timeout", "denominator": "executed + reused - error - equivalent",
+    detection = {"numerator": "killed + timeout", "denominator": "executed + reused - error - equivalent",
              "killed": evaluated[S.KILLED], "timeout": evaluated[S.TIMEOUT], "detected": detected, "eligible": eligible,
              "timeout_convention": TIMEOUT_CONVENTION}
     if completion == "PARTIAL":
-        score["value"] = None
-        score["bounds"] = ({"lower": detected / planned_work, "upper": (detected + not_run) / planned_work,
+        detection["rate"] = None
+        detection["bounds"] = ({"lower": detected / planned_work, "upper": (detected + not_run) / planned_work,
                             "over": f"the {planned_work} planned eligible mutants of this run; excluded and unsampled mutants "
                                     "are not covered by these bounds"} if planned_work else None)
-        score["note"] = "work is missing: bounds over the planned work, never one score"
+        detection["note"] = "work is missing: bounds over the planned work, never one score"
     else:
-        score["value"] = detected / eligible if eligible else None
+        detection["rate"] = detected / eligible if eligible else None
     if selection == "SAMPLED":
         design_ok = bool(sample) and sample.get("method") == "uniform_seeded" and completion == "COMPLETE"
         interval = wilson(detected, eligible) if design_ok else None
-        score["estimate"] = ({"interval_95": list(interval), "method": "Wilson score interval over a uniform seeded sample",
+        detection["estimate"] = ({"interval_95": list(interval), "method": "Wilson score interval over a uniform seeded sample",
                               "of": "the declared scope"} if interval else
                              {"interval_95": None, "why": "no statistical claim: the sample is not a fully evaluated uniform "
                                                           "seeded draw (weighted, partial or undeclared)"})
-    out["score"] = score
+    out["detection"] = detection
     if not conserved:
         out["conservation_problem"] = (f"universe {universe} != excluded {total_excluded} + unsampled {unsampled} + executed "
                                        f"{executed} + reused {reused} + not_run {not_run}" + (f"; {duplicates} duplicate mutant ids" if duplicates else ""))
@@ -142,7 +142,7 @@ def accounting(run) -> dict:
 
 
 def comparability_key(run) -> dict:
-    """What must match for two runs' scores to be compared (before/after a change, baseline vs candidate): tool and
+    """What must match for two runs' detection rates to be compared (before/after a change, baseline vs candidate): tool and
     version, operators, runner command, selection and scope rules, sample design. The source digest is not part of
     it: measuring a changed implementation is the point of a comparison."""
     acc = accounting(run)
@@ -155,7 +155,7 @@ def comparability_key(run) -> dict:
 
 
 def not_comparable(a, b) -> list[str]:
-    """Why two runs' scores cannot be compared (empty when they can). PARTIAL runs never are."""
+    """Why two runs' detection rates cannot be compared (empty when they can). PARTIAL runs never are."""
     reasons = []
     for name, run in (("first", a), ("second", b)):
         if accounting(run)["completion"] == "PARTIAL":

@@ -25,9 +25,9 @@ def test_a_complete_run_conserves_and_scores_with_its_denominator():
     acc = accounting(run_of(m(1, S.KILLED), m(2, S.TIMEOUT), m(3, S.SURVIVED), m(4, S.ERROR)))
     assert acc["universe"] == 4 and acc["executed"] == 4 and acc["not_run"] == 0 and acc["conserved"]
     assert acc["mode"] == acc["selection"] == "COMPLETE"
-    score = acc["score"]
+    score = acc["detection"]
     assert (score["killed"], score["timeout"], score["detected"], score["eligible"]) == (1, 1, 2, 3)
-    assert score["value"] == pytest.approx(2 / 3)  # the invalid mutant is not in the denominator, nor a detection
+    assert score["rate"] == pytest.approx(2 / 3)  # the invalid mutant is not in the denominator, nor a detection
     assert "timeout" in score["timeout_convention"]
 
 
@@ -36,8 +36,8 @@ def test_partial_work_gets_bounds_and_keeps_its_selection():
     acc = accounting(run_of(m(1, S.KILLED), m(2, S.SURVIVED), m(3, S.UNKNOWN, "not run: time budget"), m(4, S.UNKNOWN), targeted))
     assert acc["mode"] == "PARTIAL" and acc["selection"] == "TARGETED" and acc["completion"] == "PARTIAL"
     assert acc["not_run"] == 2 and acc["not_run_reasons"] == {"time budget": 1, "no result (UNKNOWN)": 1}
-    assert acc["score"]["value"] is None
-    assert acc["score"]["bounds"]["lower"] == pytest.approx(1 / 4) and acc["score"]["bounds"]["upper"] == pytest.approx(3 / 4)
+    assert acc["detection"]["rate"] is None
+    assert acc["detection"]["bounds"]["lower"] == pytest.approx(1 / 4) and acc["detection"]["bounds"]["upper"] == pytest.approx(3 / 4)
     assert acc["conserved"]
 
 
@@ -60,11 +60,11 @@ def test_a_uniform_seeded_sample_gets_an_interval_and_others_get_no_statistical_
     mutants = [m(i, S.KILLED) for i in range(8)] + [m(8, S.SURVIVED), m(9, S.UNKNOWN, "not sampled"), m(10, S.UNKNOWN, "not sampled")]
     acc = accounting(run_of(*mutants, plan={"sample": sample}))
     assert acc["mode"] == "SAMPLED" and acc["unsampled"] == 2 and acc["not_run"] == 0 and acc["conserved"]
-    assert acc["score"]["estimate"]["interval_95"] == list(wilson(8, 9))
+    assert acc["detection"]["estimate"]["interval_95"] == list(wilson(8, 9))
     weighted = accounting(run_of(*mutants, plan={"sample": {**sample, "method": "risk_weighted"}}))
-    assert weighted["score"]["estimate"]["interval_95"] is None and "no statistical claim" in weighted["score"]["estimate"]["why"]
+    assert weighted["detection"]["estimate"]["interval_95"] is None and "no statistical claim" in weighted["detection"]["estimate"]["why"]
     partial = accounting(run_of(*mutants, m(11, S.UNKNOWN, "not run: interrupted"), plan={"sample": sample}))
-    assert partial["mode"] == "PARTIAL" and partial["score"]["estimate"]["interval_95"] is None
+    assert partial["mode"] == "PARTIAL" and partial["detection"]["estimate"]["interval_95"] is None
 
 
 def test_reused_results_are_not_executed_now():
@@ -80,7 +80,7 @@ def test_duplicate_mutant_ids_break_conservation():
 def test_q10_a_filter_keeping_only_killed_lines_is_never_comparable_with_the_complete_run():
     complete = run_of(m(1, S.KILLED), m(2, S.SURVIVED), m(3, S.SURVIVED))
     gamed = run_of(m(1, S.KILLED), m(2, S.IGNORED, "excluded:scope:lines 1-1"), m(3, S.IGNORED, "excluded:scope:lines 1-1"))
-    assert accounting(gamed)["score"]["value"] == 1.0 and accounting(gamed)["mode"] == "TARGETED"
+    assert accounting(gamed)["detection"]["rate"] == 1.0 and accounting(gamed)["mode"] == "TARGETED"
     reasons = not_comparable(complete, gamed)
     assert any("selection" in r for r in reasons) and any("scope_rules" in r for r in reasons)
     assert not_comparable(complete, run_of(m(1, S.KILLED), m(2, S.KILLED), m(3, S.SURVIVED))) == []  # same plan, changed code

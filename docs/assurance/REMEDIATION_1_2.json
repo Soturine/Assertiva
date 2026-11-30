@@ -94,16 +94,16 @@
    ],
    "layer": "adapter + engine",
    "risk": "",
-   "test_before": "CP0 reproduction on 8ff4048 (7082 planned, stage budget)",
-   "test_after": "tests/test_mutation_accounting.py (12 tests): populations conserve, partial -> bounds, targeted/sampled modes, reuse, duplicates, Q10 comparability refusal",
-   "negative_controls": "",
+   "test_before": "CP0 reproduction on 8ff4048: 7082 planned, MUTATION_RUN_NOT_COMPLETED stage budget",
+   "test_after": "tests/test_mutation_policy.py (15): the 7082-mutant module is planned (plan only) not refused; authorization stop; workers; budgeted and time-budgeted sessions resume to the complete outcomes; stale session refused; function scope; seeded sample. tests/test_mutation_accounting.py (12)",
+   "negative_controls": "a run within the 30-min estimate and no options behaves as before (COMPLETE, same outcomes); a default policy never marks work; StrykerJS/PIT refuse policy options instead of emulating them",
    "metrics": "",
    "owner": "adapters/cosmic_ray.py, models.MutationRun, report",
-   "commit_fixed": "CP2b",
-   "status": "PARTIAL",
-   "limitations": "CP2b delivered step 1 of the policy (population accounting, derived modes, score basis, bounds, sample interval only for a uniform seeded complete sample, comparability key) with no behaviour change for existing runs; the ceiling itself is removed in CP3",
+   "commit_fixed": "CP2b f6613be, CP3a (see V1_2_LEDGER)",
+   "status": "FIXED",
+   "limitations": "Cosmic Ray only; StrykerJS and PIT keep their fixed concurrency/threads and 3600 s wall limit and refuse the new options (stage policy). No incremental reuse across states (Q6): a changed test refuses the session (conservative). Memory budgets are recorded, not enforced. The estimate overestimated a measured pilot by about 2.3x (safe direction for a gate).",
    "release_gate": "1.2 candidate",
-   "checkpoint": "CP3",
+   "checkpoint": "CP2b-CP3a",
    "origin": "FTD v2.6.0 dogfood, entry 2",
    "expected": "the canonical PR #14 mutation execution policy: no fixed ceiling; accounting, estimate, authorization gate, optional budgets, native scope",
    "observed": "7082 mutants planned exceed the budget of 300 test-suite runs",
@@ -273,7 +273,7 @@
    "owner": "adapters/cosmic_ray.py",
    "commit_fixed": "",
    "status": "DUPLICATE_OF",
-   "limitations": "recurrence of AXF-FTD-02 / DG-0101-12 from another project; tracked there, not a new defect",
+   "limitations": "recurrence of AXF-FTD-02 / DG-0101-12; closed with it (CP3a). Derivanta's 322/358/484-mutant targets now plan and run under the estimate threshold or with authorization; not re-run on Derivanta yet (CP6).",
    "release_gate": "1.2 candidate",
    "checkpoint": "CP3",
    "origin": "Derivanta Framework rounds 2-3 (F-020, 12.4, 12.5)",
@@ -510,14 +510,14 @@
    ],
    "layer": "programme",
    "risk": "",
-   "test_before": "see AXF-FTD-01, AXF-DV-02",
-   "test_after": "see AXF-FTD-01, AXF-DV-02",
+   "test_before": "see AXF-FTD-01/02, AXF-DV-02",
+   "test_after": "see AXF-FTD-01/02, AXF-DV-02",
    "negative_controls": "",
    "metrics": "",
    "owner": "",
-   "commit_fixed": "CP2a",
-   "status": "PARTIAL",
-   "limitations": "runner context done; the fixed ceiling (AXF-FTD-02) is CP3",
+   "commit_fixed": "CP2a 58579be, CP2b f6613be, CP3a",
+   "status": "FIXED",
+   "limitations": "Cosmic Ray end to end; StrykerJS/PIT policy options refused explicitly (see AXF-FTD-02)",
    "release_gate": "1.2 candidate",
    "checkpoint": "CP2-CP3",
    "origin": "PR #15 backlog (namespace distinct from the 0.10.0 gap matrix AX-E01..06)",
@@ -859,100 +859,100 @@
   {
    "id": "Q1",
    "scenario": "synthetic 7082-mutant module, authorized full run, 1 worker vs N workers",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "real: plan-only of the 7082-mutant module (universe 7082, nothing run; test_the_7082_mutant_module_is_planned_not_refused); real pilot on the PR #14 reproducer via the CLI, first 200 mutants by budget: identical per-mutant outcomes with 1 and 4 workers; exec 54 s vs 4 parallel shards of 25 s (Windows, 12 logical CPUs); tests/test_mutation_policy.py::test_q1_one_and_two_workers_give_the_same_outcomes (small module, COMPLETE)",
+   "limitations": "the authorized full 7082-mutant run was not executed (about 30 min single-worker extrapolated from the pilot; it needs the owner's go-ahead): no real full-scale throughput is claimed"
   },
   {
    "id": "Q2",
    "scenario": "same, time budget stops halfway, then session resume",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PASS",
+   "evidence": "test_q2_a_budgeted_session_resumes_to_the_complete_outcomes (mutant budget) and test_q2_q5_a_time_budget_stops_the_tool_and_the_session_resumes (time budget): PARTIAL with bounds, then COMPLETE with outcomes identical to an uninterrupted run",
+   "limitations": ""
   },
   {
    "id": "Q3",
    "scenario": "scope by function, by lines, by changed-since on a commit touching one function",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "real function scope (test_q3_a_function_scope_is_targeted_and_keeps_the_universe: TARGETED, universe unchanged, excluded with its rule); lines and changed-since resolved to line ranges against real files and real git (test_scopes_resolve_..., test_changed_since_...)",
+   "limitations": "lines and changed-since scopes were not run through Cosmic Ray end to end (same marking path as function)"
   },
   {
    "id": "Q4",
    "scenario": "10 % sample with seed, repeated with the same seed",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PASS",
+   "evidence": "test_q4_a_seeded_sample_is_reproducible_and_declared (design) and test_q4_a_seeded_sample_run_is_sampled_and_reproducible (real: SAMPLED, same executed ids on repeat); not_comparable() refuses SAMPLED vs COMPLETE",
+   "limitations": ""
   },
   {
    "id": "Q5",
    "scenario": "interrupt the process mid-run (kill a worker, kill the engine)",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "the time budget ends the tool's process tree mid-run; completed results are kept and resumed (test_q2_q5_...)",
+   "limitations": "a single killed worker inside a multi-worker run and a killed engine process were not exercised"
   },
   {
    "id": "Q6",
    "scenario": "change one test that covers reused mutants, rerun with reuse",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "a changed test file changes the state digest and refuses the session (test_q6_q7_a_changed_test_refuses_the_stale_session): nothing is reused",
+   "limitations": "incremental reuse with per-mutant keys is not implemented (DEFER): the conservative refusal re-runs everything"
   },
   {
    "id": "Q7",
    "scenario": "change the runner or environment fingerprint",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "the plan digest covers the runner parts, the interpreter version and the tool version; a stale session is refused (state change exercised)",
+   "limitations": "a runner or environment change alone was not exercised by a test"
   },
   {
    "id": "Q8",
    "scenario": "shards 0/3, 1/3 merged without 2/3",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "merge_shards refuses mixed plans and overlaps and keeps a missing shard not run (test_q8_...); in-run shards adopt only owned jobs",
+   "limitations": "external sharding across machines (--mutation-shard K/N) is not offered; merge is exercised at unit level"
   },
   {
    "id": "Q9",
    "scenario": "the AXF-FTD-01 sibling-helper layout with a file selection",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PASS",
+   "evidence": "tests/test_mutation_runner_context.py::test_the_sibling_helper_file_selection_evaluates_mutants (fails on 8ff4048); PR #14 reproducer: 42 mutants, 36 killed, 6 survived",
+   "limitations": ""
   },
   {
    "id": "Q10",
    "scenario": "adversarial: a filter keeping only killed mutants' lines; a sample tuned to survivors' absence",
    "status": "PARTIAL",
    "evidence": "tests/test_mutation_accounting.py::test_q10_a_filter_keeping_only_killed_lines_is_never_comparable_with_the_complete_run",
-   "limitations": "accounting level: the gamed filter is TARGETED and not comparable; no gate consumes not_comparable yet (CP3), the sample-tuning half is not exercised"
+   "limitations": "the gamed filter is TARGETED and not comparable (accounting); a gate that consumes not_comparable (improve, --fail-on) is not wired yet; sample tuning not exercised"
   },
   {
    "id": "Q11",
    "scenario": "each adapter (Cosmic Ray, StrykerJS, PIT) on its synthetic fixture",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "Cosmic Ray: capability set recorded per run (plan.capabilities), native plan/resume used; StrykerJS/PIT: policy options refused with stage policy (test_mutation_tools)",
+   "limitations": "StrykerJS and PIT native concurrency, incremental, history and dry-run options are not wired to the policy"
   },
   {
    "id": "Q12",
    "scenario": "a project with tens of thousands of tests and per-test coverage",
    "status": "NOT_RUN",
    "evidence": "",
-   "limitations": "CP0: not started"
+   "limitations": "no generated large suite; Cosmic Ray has no per-test coverage, the estimate states it runs the whole selection per mutant"
   },
   {
    "id": "Q13",
    "scenario": "memory budget on POSIX and Windows",
-   "status": "NOT_RUN",
-   "evidence": "",
-   "limitations": "CP0: not started"
+   "status": "PARTIAL",
+   "evidence": "memory budget accepted and recorded as not enforced (limitation in the run) on Windows",
+   "limitations": "POSIX not run; no enforcement implemented"
   },
   {
    "id": "Q14",
    "scenario": "imported reports (mutation-testing-elements, PIT XML, Cosmic Ray dump) with pending or reused entries",
    "status": "PARTIAL",
    "evidence": "tests/test_mutation_accounting.py: Cosmic Ray dump with pending/skipped/filtered entries, mutmut aggregate; reused count from mutation-testing-elements kept apart from executed",
-   "limitations": "PIT partial XML and a mutation-testing-elements report with pending entries not yet exercised through accounting"
+   "limitations": "Cosmic Ray dumps with pending/skipped/filtered entries and mutmut aggregates accounted; PIT partial XML and mutation-testing-elements reports with pending entries not yet exercised"
   }
  ],
  "ideas": []

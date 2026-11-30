@@ -72,12 +72,17 @@ def test_unrecognized_status_is_preserved_as_unknown(tmp_path):
     assert [m.native_status for m in run.mutants] == ["Pending", "SomeFutureStatus"]
 
 
-@pytest.mark.parametrize("content", ["{not json", json.dumps({"files": "nope"}), "<html></html>"])
-def test_malformed_or_unsupported_report_is_an_error_not_evidence(tmp_path, content):
+@pytest.mark.parametrize("content, why", [
+    ("{not json", "JSONDecodeError"),
+    (json.dumps({"files": "nope"}), "unsupported mutation report format"),
+    ("<html></html>", "unsupported XML report root <html>"),
+])
+def test_malformed_or_unsupported_report_is_an_error_not_evidence(tmp_path, content, why):
+    # 1.2 (AXF-DV-05 lesson): each input is refused for its own reason, not merely with some error
     path = tmp_path / "broken.json"
     path.write_text(content, encoding="utf-8")
     run = load_mutation_report(path)
-    assert run.error
+    assert run.error and why in run.error
     assert run.mutants == [] and run.total == 0
 
 

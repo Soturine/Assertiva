@@ -1938,16 +1938,16 @@ def _mutation_accounting(r: _R, acc: dict | None) -> str:
     if not acc:
         return ""
     pct = lambda v: "—" if v is None else f"{v:.0%}"  # noqa: E731
-    score = acc["score"]
+    score = acc["detection"]
     p = lambda key, **kw: r.t(key, tag="p", cls="muted", **kw)  # noqa: E731
     lines = [p("mut.mode", mode=acc["mode"], selection=acc["selection"], completion=acc["completion"]),
              p("mut.populations", universe=acc["universe"], excluded=sum(e["count"] for e in acc["excluded"]),
                  unsampled=acc["unsampled"], executed=acc["executed"], reused=acc["reused"], not_run=acc["not_run"])]
     if score.get("bounds"):
         lines.append(p("mut.bounds", lower=pct(score["bounds"]["lower"]), upper=pct(score["bounds"]["upper"])))
-    elif score.get("value") is not None:
+    elif score.get("rate") is not None:
         lines.append(p("mut.score", detected=score["detected"], eligible=score["eligible"], killed=score["killed"],
-                       timeout=score["timeout"], pct=pct(score["value"])))
+                       timeout=score["timeout"], pct=pct(score["rate"])))
     if not acc.get("conserved", True):
         lines.append(p("mut.unconserved", problem=acc.get("conservation_problem", "")))
     return "".join(lines)

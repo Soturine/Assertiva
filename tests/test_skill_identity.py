@@ -31,10 +31,11 @@ def test_the_skill_declares_the_package_version():
 
 
 def test_line_endings_do_not_change_the_identity_but_content_does(tmp_path):
-    lf = _skill_copy(tmp_path, "lf")
-    crlf = _skill_copy(tmp_path, "crlf")
-    for path in [crlf / "SKILL.md", *(crlf / "references").glob("*.md")]:
-        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    # both endings made explicit: the checkout may already be CRLF (core.autocrlf, as on Windows CI) or LF
+    lf, crlf = _skill_copy(tmp_path, "lf"), _skill_copy(tmp_path, "crlf")
+    for folder, ending in ((lf, b"\n"), (crlf, b"\r\n")):
+        for path in [folder / "SKILL.md", *(folder / "references").glob("*.md")]:
+            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", ending))
     assert (crlf / "SKILL.md").read_bytes() != (lf / "SKILL.md").read_bytes()  # the bytes differ, as in the dogfood
     a, b = skill_identity(lf), skill_identity(crlf)
     assert a["instructions_sha256"] == b["instructions_sha256"] and a["status"] == b["status"] == "MATCH"

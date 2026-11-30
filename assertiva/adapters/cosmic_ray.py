@@ -113,6 +113,186 @@ def test_command_for(python: str, runner: str, test_paths: list[str], root: Path
     return [_posix(python), "-m", "unittest", "--failfast", *modules]
 
 
+_DISCOVER_VALUE = {"-s": "start", "--start-directory": "start", "-p": "pattern", "--pattern": "pattern",
+                   "-t": "top", "--top-level-directory": "top", "-k": None, "--durations": None}
+
+
+def _discover(args: list[str]) -> dict | None:
+    """``unittest discover`` arguments -> start, pattern and top-level directory (None when not a discover run)."""
+    if not args or args[0] != "discover":
+        return None
+    found: dict = {"start": None, "pattern": None, "top": None, "options": []}
+    positional, i = [], 1
+    while i < len(args):
+        arg = args[i]
+        key, _, inline = arg.partition("=") if arg.startswith("--") else (arg, "", "")
+        if key in _DISCOVER_VALUE:
+            value = inline or (args[i + 1] if i + 1 < len(args) else "")
+            i += 1 if inline else 2
+            if _DISCOVER_VALUE[key]:
+                found[_DISCOVER_VALUE[key]] = value
+            else:
+                found["options"] += [key, value]
+            continue
+        (found["options"] if arg.startswith("-") else positional).append(arg)
+        i += 1
+    for name, value in zip(("start", "pattern", "top"), positional):
+        found[name] = found[name] or value
+    found["start"] = _norm(found["start"] or ".")
+    found["top"] = _norm(found["top"]) if found["top"] else None
+    return found
+
+
+def _norm(path: str) -> str:
+    parts = [p for p in _posix(path).split("/") if p not in ("", ".")]
+    return "/".join(parts) or "."
+
+
+def _inside(path: str, directory: str) -> bool:
+    path, directory = _norm(path), _norm(directory)
+    return directory == "." or path == directory or path.startswith(directory + "/")
+
+
+def runner_context(root: Path, python: str, runner: str) -> dict:
+    """How the audit's execution run invokes ``runner`` on this project: the same declared invocations (several
+    suites, each with its start and top-level directory) or the same inferred one. The mutation baseline and every
+    mutant use this context, so they import and collect tests as the execution run does (AXF-FTD-01, AXF-DV-02).
+    Declared invocations in another working directory are not reproduced by the execution run, nor here."""
+    if runner == "unittest":
+        from .unittest_native import UnittestAdapter
+
+        adapter = UnittestAdapter(python)
+        plan = adapter._declared_plan(root)
+        if len(plan) > 1:
+            parts = [{"args": p["args"], "from": f"declared in {p['source']}: {p['command']}"} for p in plan if not p["directory"]]
+            skipped = [f"{p['command']} (runs in {p['directory']})" for p in plan if p["directory"]]
+            return {"parts": parts, "not_reproduced": skipped, "basis": "DECLARED"}
+        args, origin = adapter._declared_args(root)
+        basis = "DEFAULT" if origin is None else "INFERRED" if origin.startswith("INFERRED") else "DECLARED"
+        return {"parts": [{"args": list(args), "from": origin or "the runner's default"}], "not_reproduced": [], "basis": basis}
+    if runner == "django":
+        from .python_discovery import declared_runners
+        from .unittest_native import DjangoAdapter
+
+        adapter = DjangoAdapter(python)
+        commands = sorted(set(declared_runners(root).get("django", [])))
+        args, origin = adapter._declared_args(root)
+        manage = adapter._manage(root, commands[0] if len(commands) == 1 else None)
+        return {"parts": [{"args": list(args), "manage": manage, "from": origin or "manage.py test"}], "not_reproduced": [],
+                "basis": "DECLARED" if origin else "DEFAULT"}
+    return {"parts": [{"args": [], "from": "the runner's default"}], "not_reproduced": [], "basis": "DEFAULT"}
+
+
+def _module(path: str, top: str) -> str:
+    rel = _norm(path)
+    if top != ".":
+        rel = rel[len(_norm(top)) + 1:]
+    parts = Path(rel).with_suffix("").parts
+    if not all(part.isidentifier() for part in parts):
+        raise ValueError(f"unittest selection: {path} cannot be named as a module (each path part must be a Python "
+                         "identifier); select its directory instead")
+    return ".".join(parts)
+
+
+def test_plan(python: str, runner: str, test_paths: list[str], root: Path, context: dict | None = None) -> list[dict]:
+    """The parts the baseline and each mutant run: ``argv``, import path entries (``pythonpath``) and where the part
+    comes from. One part with no import path entry is run directly; anything else through ``_mutation_test_plan.py``.
+
+    unittest: with no selection, every reproduced declared invocation (or the inferred one). A selected directory that
+    is a declared start directory runs with that invocation's arguments; a selected file runs as a module named from
+    the top-level directory of the declared suite that contains it, with that directory on the import path (what
+    ``discover -s DIR`` does). A file or directory no declared suite contains keeps the project-root command
+    (``test_command_for``). Selections inside another selected directory are already run by it and are dropped."""
+    root = Path(root)
+    context = context or runner_context(root, python, runner)
+    py = _posix(python)
+    if runner == "django":
+        part = context["parts"][0]
+        argv = [py, _posix(part["manage"]), "test", "--noinput", "--failfast", *[_posix(a) for a in part["args"]],
+                *[_posix(t) for t in test_paths]]
+        return [{"argv": argv, "pythonpath": [], "label": part["from"], "counts_tests": True}]
+    if runner != "unittest":
+        return [{"argv": test_command_for(python, runner, test_paths, root), "pythonpath": [],
+                 "label": context["parts"][0]["from"], "counts_tests": False}]
+    suites, explicit = [], []  # the context's discover invocations: (start, top, part); other invocations
+    for part in context["parts"]:
+        found = _discover(part["args"])
+        if found is None:
+            explicit.append(part)
+        else:
+            suites.append((found["start"], found["top"] or found["start"], part))
+
+    def discover_argv(part: dict) -> list[str]:
+        return [py, "-m", "unittest", "discover", "--failfast", *[_posix(a) for a in part["args"][1:]]]
+
+    if not test_paths:
+        out = [{"argv": discover_argv(part), "pythonpath": [], "label": part["from"], "counts_tests": True} for _, _, part in suites]
+        out += [{"argv": [py, "-m", "unittest", "--failfast", *[_posix(a) for a in part["args"]]], "pythonpath": [],
+                 "label": part["from"], "counts_tests": True} for part in explicit]
+        return out
+    for t in test_paths:
+        path = Path(_posix(t))
+        if path.is_absolute() or ".." in path.parts or path.drive or path.anchor:
+            raise ValueError(f"unittest selection: {t} is not a test file inside the project")
+    dirs = list(dict.fromkeys(_norm(t) for t in test_paths if (root / t).is_dir()))
+    dirs = [d for d in dirs if not any(o != d and _inside(d, o) for o in dirs)]
+    files = list(dict.fromkeys(_norm(t) for t in test_paths if not (root / t).is_dir() and not any(_inside(t, d) for d in dirs)))
+    for f in files:
+        if not f.endswith(".py"):
+            raise ValueError(f"unittest selection: {f} is not a test file inside the project")
+
+    def suite_of(path: str):
+        holding = [s for s in suites if _inside(path, s[0])]
+        return max(holding, key=lambda s: 0 if s[0] == "." else len(s[0])) if holding else None
+
+    out: list[dict] = []
+    for d in dirs:
+        suite = suite_of(d)
+        if suite and suite[0] == d:
+            out.append({"argv": discover_argv(suite[2]), "pythonpath": [], "label": f"{d}: as {suite[2]['from']}", "counts_tests": True})
+        elif suite and suite[1] != "." and _inside(d, suite[1]):
+            out.append({"argv": [py, "-m", "unittest", "discover", "--failfast", "-s", d], "pythonpath": [suite[1]],
+                        "label": f"{d}: with {suite[1]} on the import path, as {suite[2]['from']}", "counts_tests": True})
+        else:
+            out.append({"argv": test_command_for(python, runner, [d], root), "pythonpath": [],
+                        "label": f"{d}: from the project root", "counts_tests": True})
+    by_top: dict[str, list[str]] = {}
+    for f in files:
+        suite = suite_of(f)
+        by_top.setdefault(suite[1] if suite and suite[1] != "." and _inside(f, suite[1]) else ".", []).append(f)
+    for top, group in by_top.items():
+        if top == ".":
+            out.append({"argv": test_command_for(python, runner, group, root), "pythonpath": [], "label": "from the project root",
+                        "counts_tests": True})
+        else:
+            out.append({"argv": [py, "-m", "unittest", "--failfast", *[_module(f, top) for f in group]], "pythonpath": [top],
+                        "label": f"named from {top}, the suite's top-level directory, as its discovery imports them",
+                        "counts_tests": True})
+    return out
+
+
+_PLAN_RUNNER = Path(__file__).with_name("_mutation_test_plan.py")
+
+
+def plan_command(python: str, parts: list[dict], directory: Path) -> list[str]:
+    """One command for the parts: the part itself when it needs nothing more, otherwise the plan runner (written to
+    ``directory``, outside the copy) over a plan file next to it."""
+    if len(parts) == 1 and not parts[0]["pythonpath"]:
+        return list(parts[0]["argv"])
+    runner, plan = Path(directory) / "assertiva_mutation_test_plan.py", Path(directory) / "mutation-test-plan.json"
+    runner.write_text(_PLAN_RUNNER.read_text(encoding="utf-8"), encoding="utf-8")
+    plan.write_text(json.dumps({"parts": parts}, indent=1), encoding="utf-8")
+    return [_posix(python), _posix(runner), _posix(plan)]
+
+
+_PART = re.compile(r"^assertiva-plan: part (\d+) ran (\d+|\?) tests\r?$", re.MULTILINE)
+
+
+def part_counts(result) -> list[int | None]:
+    """Tests each part of a plan ran, from the plan runner's own lines (empty for a single direct command)."""
+    return [None if n == "?" else int(n) for _, n in _PART.findall((result.stderr or "") + "\n" + (result.stdout or ""))]
+
+
 # how each runner says it could not load a selected test module (as opposed to a test that failed)
 _LOAD_FAILURES = ("unittest.loader._FailedTest", "Failed to import test module", "Start directory is not importable",
                   "ERROR collecting", "ImportError while importing test module", "file or directory not found")
@@ -167,13 +347,33 @@ def run(state_root: str | Path, python: str, targets: list[str], test_paths: lis
                 result.error, result.stage = f"{TOOL} cannot run the {runner} runner", "runner"
                 return result
             try:
-                test_command = test_command_for(python, runner, test_paths, copy)
+                context = runner_context(copy, python, runner)
+                parts = test_plan(python, runner, test_paths, copy, context)
             except ValueError as error:
                 result.error, result.stage = str(error), "selection"
                 return result
+            if not parts:
+                result.error, result.stage = "no declared invocation of the runner can be reproduced here; no mutant was run", "selection"
+                return result
+            test_command = plan_command(python, parts, tmp)
+            # the runner context the baseline and every mutant share with the audit's execution run
+            result.config["runner_context"] = {
+                "basis": context["basis"], "parts": [{"label": p["label"], "argv": [_posix(a) for a in p["argv"][1:]],
+                                                     "pythonpath": list(p["pythonpath"])} for p in parts],
+                "not_reproduced": list(context["not_reproduced"])}
+            if context["not_reproduced"]:
+                result.limitations.append("declared invocations in another working directory were not run for the mutants: "
+                                          + "; ".join(context["not_reproduced"][:5]))
             baseline = run_command(test_command, copy, timeout_s=budget_s)
             scope = "the selected tests" if test_paths else "the tests"
+            per_part = part_counts(baseline)
             ran = tests_ran(runner, baseline) if baseline.ok or baseline.returncode == 5 else None
+            if 0 in per_part:
+                empty = [parts[i]["label"] for i, n in enumerate(per_part) if n == 0]
+                result.error = (f"{scope}: a part of the plan ran no test on this state ({'; '.join(empty) or 'see the runner output'}); "
+                                "no mutant was run")
+                result.stage = "selection"
+                return result
             if ran == 0:  # an empty selection would let every mutant "survive": never a baseline
                 result.error = (f"{scope} ran no test on this state ({' '.join(_posix(p) for p in test_command[1:])}); "
                                 "no mutant was run")
@@ -185,7 +385,7 @@ def run(state_root: str | Path, python: str, targets: list[str], test_paths: lis
                 result.error = f"{scope} do not pass on this state before mutation ({baseline.summary()}); no mutant was run"
                 result.stage = "selection" if (test_paths and loading) else "baseline"
                 return result
-            result.config["baseline"] = {"tests_ran": ran, "duration_s": baseline.duration_s,
+            result.config["baseline"] = {"tests_ran": ran, "duration_s": baseline.duration_s, "tests_ran_by_part": per_part,
                                          "basis": "the runner's own count" if ran is not None else "exit code only (the runner did not print a count)"}
             if test_paths:  # AG-11: the auditor's selection, kept with the run; never presented as the whole suite
                 result.config["test_selection"] = {"tests": list(test_paths), "baseline": "the selected tests passed",
@@ -195,7 +395,8 @@ def run(state_root: str | Path, python: str, targets: list[str], test_paths: lis
                     "only the selected tests ran for each mutant (" + ", ".join(test_paths[:5]) + "): a survivor may be "
                     "killed by a test outside the selection, and the rest of the suite was not run for this analysis")
             config, db = tmp / "mutation.toml", tmp / "session.sqlite"
-            result.config = {**result.config, "timeout_s": float(timeout_s), "test_command": [_posix(part) for part in test_command[1:]],
+            result.config = {**result.config, "timeout_s": float(timeout_s), "test_command": ([_posix(part) for part in test_command[1:]] if len(parts) == 1 and not parts[0]["pythonpath"]
+                                                              else [f"assertiva mutation test plan: {len(parts)} part(s), see runner_context"]),
                              "distributor": "local", "operators": "Cosmic Ray defaults", "max_mutants": MAX_MUTANTS,
                              "runner": runner}
             config.write_text(

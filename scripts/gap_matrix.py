@@ -3,9 +3,10 @@
     python scripts/gap_matrix.py            # validate and rewrite every view
     python scripts/gap_matrix.py --check    # validate only; exit 1 when a JSON or a rendered view is stale
 
-Two ledgers: POST_DOGFOOD_GAP_MATRIX (the 0.10.0 round, a historical record: its rows are not rewritten) and
+Three ledgers: POST_DOGFOOD_GAP_MATRIX (the 0.10.0 round, a historical record: its rows are not rewritten),
 REMEDIATION_0_10_1 (the post-release Derivanta dogfood findings AXF-*, and the DG-* discoveries made while fixing
-them; each row also carries the checkpoint, where it came from and the triage decision).
+them; each row also carries the checkpoint, where it came from and the triage decision) and REMEDIATION_1_2 (the
+1.1.0 FTD and Derivanta intakes of PR #14 / #15, PR #15's work packages and PR #14's qualification scenarios Q1-Q14).
 
 Rules enforced here, not by convention: every inherited ID is present exactly once; a status is one of STATUSES;
 FIXED and PARTIAL name the commit and the before/after tests; DUPLICATE_OF names an existing ID; BLOCKED, NOT_RUN,
@@ -24,7 +25,7 @@ VIEW = ROOT / "docs" / "assurance" / "POST_DOGFOOD_GAP_MATRIX.md"
 REMEDIATION_DATA = ROOT / "docs" / "assurance" / "REMEDIATION_0_10_1.json"
 REMEDIATION_VIEW = ROOT / "docs" / "assurance" / "REMEDIATION_0_10_1.md"
 STATUSES = ("NEW", "REPRODUCED", "DUPLICATE_OF", "FIXED", "PARTIAL", "ALREADY_FIXED_VERIFIED", "ACCEPTED_LIMITATION",
-            "BLOCKED", "NOT_RUN", "REJECTED_WITH_EVIDENCE")
+            "BLOCKED", "NOT_RUN", "REJECTED_WITH_EVIDENCE", "WITHDRAWN")
 INHERITED = ([f"TCC-A{i:02d}" for i in range(1, 25)] + [f"AX-E{i:02d}" for i in range(1, 7)]
              + [f"AG-{i:02d}" for i in range(1, 14)])
 FIELDS = ("id", "source", "pr_url", "revision_evidence", "failure_reproducer", "stack", "severity", "root_cause",
@@ -34,6 +35,13 @@ FIELDS = ("id", "source", "pr_url", "revision_evidence", "failure_reproducer", "
 
 REMEDIATION_INHERITED = [f"AXF-{i:02d}" for i in range(1, 9)] + ["AXF-M2-01", "AXF-M3-01", "AXF-M3-02"]
 REMEDIATION_FIELDS = ("checkpoint", "origin", "expected", "observed", "decision")
+V12_DATA = ROOT / "docs" / "assurance" / "REMEDIATION_1_2.json"
+V12_VIEW = ROOT / "docs" / "assurance" / "REMEDIATION_1_2.md"
+# PR #15 reuses the name AX-E01..10 for its work packages; the 0.10.0 matrix already has AX-E01..06 (another meaning),
+# so PR #15's are namespaced, never renumbered
+V12_INHERITED = ([f"AXF-FTD-{i:02d}" for i in range(1, 8)] + [f"AXF-DV-{i:02d}" for i in range(1, 9)]
+                 + [f"PR15/AX-E{i:02d}" for i in range(1, 11)])
+SCENARIO_STATUSES = ("NOT_RUN", "PASS", "PARTIAL", "FAIL", "BLOCKED", "SIMULATED")
 DECISIONS = ("FIX_NOW", "FIX_IN_NEXT_CYCLE", "RESEARCH", "ACCEPT_LIMITATION", "REJECT")
 
 
@@ -57,7 +65,7 @@ def problems(rows: list[dict], inherited=INHERITED, fields=FIELDS) -> list[str]:
             out.append(f"{rid}: DUPLICATE_OF needs the id it duplicates in shared_root_cause_ids")
         if status == "ALREADY_FIXED_VERIFIED" and not row.get("test_before"):
             out.append(f"{rid}: ALREADY_FIXED_VERIFIED needs the test that verifies it in test_before")
-        if status in ("NEW", "BLOCKED", "NOT_RUN", "ACCEPTED_LIMITATION", "REJECTED_WITH_EVIDENCE", "PARTIAL") and not row.get("limitations"):
+        if status in ("NEW", "BLOCKED", "NOT_RUN", "ACCEPTED_LIMITATION", "REJECTED_WITH_EVIDENCE", "PARTIAL", "WITHDRAWN") and not row.get("limitations"):
             out.append(f"{rid}: {status} needs its reason in limitations")
     return out
 
@@ -123,11 +131,47 @@ def render_remediation(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def v12_problems(data: dict) -> list[str]:
+    out = problems(data["gaps"], V12_INHERITED, FIELDS + REMEDIATION_FIELDS)
+    ids = [s.get("id") for s in data.get("scenarios") or []]
+    out += [f"missing scenario Q{i}" for i in range(1, 15) if f"Q{i}" not in ids]
+    for scenario in data.get("scenarios") or []:
+        if scenario.get("status") not in SCENARIO_STATUSES:
+            out.append(f"{scenario.get('id')}: status {scenario.get('status')!r} is not one of {', '.join(SCENARIO_STATUSES)}")
+        if scenario.get("status") != "NOT_RUN" and not scenario.get("evidence"):
+            out.append(f"{scenario.get('id')}: {scenario.get('status')} names its evidence")
+        if scenario.get("status") != "PASS" and not scenario.get("limitations"):
+            out.append(f"{scenario.get('id')}: {scenario.get('status')} says what is missing in limitations")
+    return out
+
+
+def render_v12(data: dict) -> str:
+    text = render_remediation(data).replace("# Remediation ledger — Assertiva 0.10.1 candidate", "# Remediation ledger — Assertiva 1.2 candidate", 1)
+    text = text.replace("(the source of truth; edit it, then re-run the script). Baseline: Assertiva 0.10.0 ",
+                        "(the source of truth; edit it, then re-run the script). Baseline: Assertiva 1.1.0 ", 1)
+    text = text.replace("](REMEDIATION_0_10_1.json)", "](REMEDIATION_1_2.json)", 1)
+    rows = data["gaps"]
+    text = text.replace(f"{len(rows)} rows: {len(REMEDIATION_INHERITED)} inherited from the Derivanta intakes (AXF-*, never renumbered) and "
+                        f"{len(rows) - len(REMEDIATION_INHERITED)} found during this round (DG-*).",
+                        f"{len(rows)} rows: {len(V12_INHERITED)} inherited (AXF-FTD-*, AXF-DV-*, PR15/AX-E*; never renumbered) and "
+                        f"{len(rows) - len(V12_INHERITED)} found during this round (DG-12-*).", 1)
+    cell = lambda v: (", ".join(v) if isinstance(v, list) else str(v or "")).replace("|", "\\|").replace("\n", " ")
+    lines = ["", "## PR #14 source entries (8 entries -> 7 findings)", "", "| Entry | Consolidated | Class |", "| --- | --- | --- |"]
+    lines += [f"| {e['entry']} | {e['consolidated']} | {cell(e['class'])} |" for e in data.get("source_entries") or []]
+    lines += ["", "## Qualification scenarios Q1-Q14 (PR #14 mutation policy)", "",
+              "| ID | Scenario | Status | Evidence | Limitations |", "| --- | --- | --- | --- | --- |"]
+    lines += [f"| {s['id']} | {cell(s['scenario'])} | **{s['status']}** | {cell(s['evidence'])} | {cell(s['limitations'])} |"
+              for s in data.get("scenarios") or []]
+    return text + "\n".join(lines) + "\n"
+
+
 def _ledgers():
     yield DATA, VIEW, lambda d: problems(d["gaps"]), lambda d: render(d["gaps"])
     if REMEDIATION_DATA.is_file():
         yield (REMEDIATION_DATA, REMEDIATION_VIEW,
                lambda d: problems(d["gaps"], REMEDIATION_INHERITED, FIELDS + REMEDIATION_FIELDS), render_remediation)
+    if V12_DATA.is_file():
+        yield V12_DATA, V12_VIEW, v12_problems, render_v12
 
 
 def main(argv: list[str]) -> int:

@@ -41,3 +41,23 @@ P0 = evidence integrity / execution blocker; P1 = material reliability; P2 = UX/
 - **1.3.0 candidate:** remaining evidence-linkage, runner generalization, semantic and browser qualification; consolidate multi-run evidence without changing its authority. Release numbers are tentative; current status and compatibility govern.
 
 Use existing owner documents: [roadmap](../../ROADMAP.md), [status](../../STATUS.md), [evidence contract](../EVIDENCE_CONTRACT.md), [test identity](../TEST_IDENTITY_AND_DISCOVERY.md), [harness fidelity](../TEST_HARNESS_AND_FIDELITY.md), [assertion/oracle model](../ASSERTIONS_ORACLES_AND_OBSERVATION_SURFACES.md), [execution security](../EXECUTION_SECURITY.md), [Derivanta integration](../DERIVANTA_INTEGRATION.md), [v1.2 release readiness](V1_2_RELEASE_READINESS.md). Update those owners only where contracts actually change, with migration notes, evals and qualification evidence.
+
+## Additional regression and qualification cases
+
+These refine AQ entries; they are not additional confirmed defects. Use independently authored synthetic fixtures.
+
+| Case | Owner | Acceptance |
+|---|---|---|
+| AQ-X01 | AQ-05/16 | Conditional oracle skips every assertion when a required field is missing; remove the field to demonstrate a false green, require presence before attribute checks. A legitimately optional field remains valid. |
+| AQ-X02 | AQ-05/16 | Multi-record, rollback, partial batch success, retry and precision oracles: assertions discriminate all required effects, not merely the last record or response status. Include authorization and tenant-boundary negative controls only where the synthetic contract requires them. |
+| AQ-X03 | AQ-09/10 | A project intentionally uses an in-memory database for its unit suite while another verification surface requires a service. Distinguish runnable checks from blocked service-specific checks; avoid a global environment-not-ready conclusion. |
+| AQ-X04 | AQ-04/11 | Explicitly distinguish report generation exit code from runner/test verdict, coverage collection, mutation execution and evidence linkage. A successful CLI report may contain failed tests or partial evidence. |
+| AQ-X05 | AQ-12 | An external mutation report without per-test attribution must not invent killing test IDs. Preserve actual population/filter and baseline outcomes; mark unavailable attribution unknown. |
+| AQ-X06 | AQ-13 | Compare preparation and runner timings separately for mounted versus copied trees; preserve immutable source identity and isolation. Timeouts and interrupted semantic review stay recorded; resumption does not erase first attempt. |
+| AQ-X07 | AQ-15 | Qualify installed skill versus runtime identity and digest, stale versions on PATH, explicit native invocation, host discovery limitations, relative asset warnings and cleanup. Distinguish host/sandbox permission failure from engine defect. |
+| AQ-X08 | AQ-11/16 | Compare mechanical signals, agent semantic review and executable counterproof as distinct evidence sources. A completed agent turn or attached assessment does not imply complete semantic coverage; record per-module full/partial/skipped status and actual independence. |
+| AQ-X09 | AQ-06/09 | For a novel runner or language, discover supported providers and declared tools; where permitted, use documented fallback/provisioning in disposable isolation, record exact commands and provenance. If no safe compatible route exists, abstain with a bounded gap, not an invented result. |
+| AQ-X10 | AQ-04/08 | Coverage imports preserve original runner, scope, backend, line/branch denominators and missing attribution. Never treat a focused selection as full suite or a fallback as evidence of a missing capability. |
+| AQ-X11 | AQ-07/08 | Preserve valid feedback signatures and distinct evidence references on deduplication; failed attach cannot corrupt prior accepted report. Check structured and rendered outputs agree. |
+
+Classify findings by source: engine defect, agent judgment, host/infra, target behavior, experimental limitation or positive control. Track reproduction and disposition independently of priority. Existing security, provider isolation and authorization remain mandatory. Do not publish real target audit findings as fixtures. Record untested verification surfaces explicitly; do not imply browser, service, hardware or CI qualification from unit-runner results.

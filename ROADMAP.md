@@ -159,3 +159,7 @@ Each milestone is its own checkpoint with acceptance criteria, positive and nega
 - **M8 — Ecosystem coverage:** executable adapters for .NET, Go, Rust, PHP and Ruby, each with real-run qualification; capability classes EXECUTABLE, REPORT_INGESTION, STATIC_ANALYSIS, AGENT_ASSESSMENT, BLOCKED, UNSUPPORTED shown in the report; no empty adapters.
 - **M9 — Competitive qualification:** a permanent lab on synthetic fixtures and suitably licensed public repositories, with known cases and separate confirmation cases (against overfitting); precision/recall of findings, false greens found, mutation sensitivity, consolidation safety, selection misses, cost; agent-led evals and polyglot dogfood.
 - **M10 — Release qualification:** security, documentation, compatibility, performance, CI and publication criteria.
+
+## Proposed corrective qualification
+
+See [corrective qualification plan](docs/assurance/CORRECTIVE_QUALIFICATION_PLAN.md) for synthetic regression specifications and tentative 1.2.1 / 1.3.0 sequencing. Existing release status and evidence remain unchanged.

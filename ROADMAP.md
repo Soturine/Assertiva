@@ -159,3 +159,7 @@ Each milestone is its own checkpoint with acceptance criteria, positive and nega
 - **M8 — Ecosystem coverage:** executable adapters for .NET, Go, Rust, PHP and Ruby, each with real-run qualification; capability classes EXECUTABLE, REPORT_INGESTION, STATIC_ANALYSIS, AGENT_ASSESSMENT, BLOCKED, UNSUPPORTED shown in the report; no empty adapters.
 - **M9 — Competitive qualification:** a permanent lab on synthetic fixtures and suitably licensed public repositories, with known cases and separate confirmation cases (against overfitting); precision/recall of findings, false greens found, mutation sensitivity, consolidation safety, selection misses, cost; agent-led evals and polyglot dogfood.
 - **M10 — Release qualification:** security, documentation, compatibility, performance, CI and publication criteria.
+
+## Proposed cross-tool journey and delivery qualification
+
+[Qualification addendum](docs/assurance/CROSS_TOOL_JOURNEY_DELIVERY_QUALIFICATION.md) (XA-01–08, NOT_RUN) extends current semantic UI, pipeline, evidence and interoperability owners. Reconcile against existing findings and regressions before implementation; no runtime or release claim.

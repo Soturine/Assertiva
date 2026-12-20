@@ -46,6 +46,16 @@ _PERMISSION = re.compile(r"\bPermissionError\b|\bEACCES\b|\bEPERM\b|\[WinError 5
 _JVM_FRAME = re.compile(r"\bat [\w.$]+\(([\w$]+\.(?:java|kt)):(\d+)\)")
 
 
+_MISSING_MODULE = re.compile(r"No module named '([^']+)'")
+
+
+def _project_name(name: str, message: str, test_paths) -> bool:
+    """Whether ``name`` is a directory or module of the project in the paths the failure and its tests show."""
+    paths = [f.rsplit(":", 1)[0] for f in _frames(message) if not external(f.rsplit(":", 1)[0])] + list(test_paths)
+    parts = {part.rsplit(".", 1)[0] for path in paths for part in path.replace("\\", "/").split("/")}
+    return name in parts
+
+
 def _test_file(path: str, test_paths: set[str]) -> bool:
     norm = path.replace("\\", "/")
     # whole path components only: "tests/test_pricing.py" ends with the characters of "pricing.py", not with that file
@@ -85,6 +95,12 @@ def origin(message: str | None, test_paths=()) -> tuple[str, str]:
         return UNKNOWN, "the runner gave no failure text"
     if _ENVIRONMENT.search(message):
         return INFRASTRUCTURE, f"the failure names the environment ({_ENVIRONMENT.search(message).group(0)[:60]})"
+    missing = _MISSING_MODULE.search(message)
+    if missing and not _project_name(missing.group(1).split(".", 1)[0], message, test_paths):
+        # issue #22: a module no path of the failure shows is third-party code the interpreter lacks (or a misspelled
+        # import); either way no test or product behavior was exercised
+        return INFRASTRUCTURE, (f"module '{missing.group(1)}' is missing from the interpreter and is not one of the "
+                                "project paths the failure shows: an environment without its dependencies, or a misspelled import")
     kind, site = raise_site(message)
     if _ASSERTION.search(message) and (kind is None or "Assert" in kind or "Comparison" in kind or "opentest4j" in message):
         return UNKNOWN, "an assertion did not hold: the product's behavior or the test's expectation changed; read both"

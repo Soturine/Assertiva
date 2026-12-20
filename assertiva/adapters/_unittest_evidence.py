@@ -50,15 +50,25 @@ def _source(test):
     return path, cls.__qualname__, method, declared_by, declared_file
 
 
+def _bounded(text: str, limit: int = 1000) -> str:
+    """At most ``limit`` characters, keeping the head and the tail: a loader's import failure carries the whole
+    traceback, and the exception that ended it is its last line (VozNativa dogfood: cut in 21 of 61 load errors)."""
+    if len(text) <= limit:
+        return text
+    marker = "\n[...]\n"
+    head = limit // 3
+    return text[:head] + marker + text[-(limit - head - len(marker)):]
+
+
 def _message(err):
     if not err:
         return None
     if isinstance(err, str):
-        return err[:1000]
+        return _bounded(err)
     try:
-        return "".join(traceback.format_exception_only(err[0], err[1])).strip()[:1000]
+        return _bounded("".join(traceback.format_exception_only(err[0], err[1])).strip())
     except Exception:  # noqa: BLE001 - never break the run over a message
-        return repr(err)[:1000]
+        return _bounded(repr(err))
 
 
 class _Recording:

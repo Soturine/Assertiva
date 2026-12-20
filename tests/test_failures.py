@@ -163,3 +163,14 @@ def test_a_network_error_code_inside_an_exception_name_is_not_the_environment():
     for text in ("requests.exceptions.ConnectionError: getaddrinfo ENOTFOUND api.example.test",
                  "Error: connect ECONNREFUSED 127.0.0.1:5432", "OSError: [Errno 28] ENOSPC"):
         assert origin(text)[0] == INFRASTRUCTURE, text
+
+
+def test_a_module_missing_from_the_interpreter_is_the_environment_and_a_project_module_is_not():
+    # a third-party import that the interpreter lacks says nothing about the tests or the product
+    for site in ("tests/test_ledger.py:3", "ledger/rates.py:8"):
+        text = f"{site}: in <module>\n    import yaml\nE   ModuleNotFoundError: No module named 'yaml'"
+        verdict, why = origin(text, ["tests/test_ledger.py"])
+        assert verdict == INFRASTRUCTURE and "yaml" in why, (site, why)
+    # a module of the project itself (it appears in the failure's own paths) is a code problem, not the machine's
+    own = "tests/test_ledger.py:3: in <module>\n    from ledger.rate import x\nE   ModuleNotFoundError: No module named 'ledger.rate'"
+    assert origin("ledger/__init__.py:1: in <module>\n" + own, ["tests/test_ledger.py"])[0] == TEST

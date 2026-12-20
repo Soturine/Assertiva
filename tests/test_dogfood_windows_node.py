@@ -159,3 +159,38 @@ def test_without_git_every_file_is_still_digested_by_content(tmp_path):
     root = tmp_path / "plain"
     write(root / "node_modules" / "a.js", "1\n")
     assert not tree_fingerprint(root)["node_modules/a.js"].startswith("meta:")
+
+
+# AXF-WN-06: a package script run on one line of a multi-line CI step (`run: |`) is a script CI runs
+from assertiva.adapters.package_scripts import script_calls  # noqa: E402
+from assertiva.verification import discover_surface, surface_findings  # noqa: E402
+
+SCRIPTS = {"e2e": "node e2e.mjs", "build": "node build.mjs"}
+
+
+def test_a_script_on_a_later_line_of_a_multiline_step_is_called():
+    step = "npx playwright install --with-deps chromium\nnpm run e2e -- --fotos qa/fumaca"
+    assert script_calls(step, SCRIPTS) == ["e2e"]
+    assert script_calls("npm run build\nnpm run e2e", SCRIPTS) == ["build", "e2e"]
+
+
+def test_a_continued_line_is_one_command_and_a_comment_line_calls_nothing():
+    assert script_calls("npm run \\\n  e2e -- --fotos x", SCRIPTS) == ["e2e"]
+    assert script_calls("# npm run e2e\necho ok", SCRIPTS) == []
+
+
+def _not_observed(tmp_path, run):
+    write(tmp_path / "package.json", json.dumps({"name": "x", "scripts": SCRIPTS}))
+    write(tmp_path / ".github" / "workflows" / "ci.yml",
+          "name: ci\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + run)
+    found = next((f for f in surface_findings(discover_surface(tmp_path)) if f.code == "LOCAL_CHECK_NOT_OBSERVED_IN_CI"), None)
+    return set(found.evidence["checks"]) if found else set()
+
+
+def test_a_multiline_ci_step_covers_the_script_it_runs(tmp_path):
+    run = "|\n          npx playwright install --with-deps chromium\n          npm run e2e -- --fotos qa/fumaca\n"
+    assert "package-script:e2e" not in _not_observed(tmp_path, run)
+
+
+def test_a_single_line_step_still_covers_and_an_unrun_script_is_still_missing(tmp_path):
+    assert _not_observed(tmp_path, "npm run e2e\n") == {"package-script:build"}

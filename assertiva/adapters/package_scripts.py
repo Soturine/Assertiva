@@ -25,7 +25,9 @@ def script_calls(command: str, scripts: dict) -> list[str]:
     import shlex
 
     calls = []
-    for segment in re.split(r"\s*(?:&&|\|\||;|&)\s*", command):
+    # each line of a multi-line step is its own command (AXF-WN-06); a backslash-newline continues the line
+    command = re.sub(r"\\\r?\n", " ", command)
+    for segment in re.split(r"\s*(?:&&|\|\||;|&|\r?\n)\s*", command):
         try:
             tokens = shlex.split(segment, posix=True)
         except ValueError:

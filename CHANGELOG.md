@@ -10,12 +10,13 @@
 
 [Derivanta Framework dogfood intake](docs/assurance/DERIVANTA_FRAMEWORK_DOGFOOD_INTAKE_2026-12-20.md).
 
-Windows / node:test dogfood (AXF-WN-01 to 05; [intake](docs/assurance/WINDOWS_NODE_DOGFOOD_INTAKE_2026-12-20.md)):
+Windows / node:test dogfood (AXF-WN-01 to 06; [intake](docs/assurance/WINDOWS_NODE_DOGFOOD_INTAKE_2026-12-20.md)):
 
 - A pytest failure text is cut at a line boundary: the last 1000 characters could begin inside a frame (`e-packages/_pytest/pathlib.py:272` from `site-packages`), which no longer read as an installed library's, so 94 temporary-directory permission errors were attributed to the PRODUCT instead of the INFRASTRUCTURE (AXF-WN-01).
 - pytest runs get their own `--basetemp` inside the run's temporary folder (removed with it) unless the caller passes one: a machine whose shared `pytest-of-<user>` directory is unusable (Windows `WinError 5`) no longer errors every test that asks for `tmp_path`. `--basetemp=` in a declared command is cosmetic for equivalence (AXF-WN-02).
 - JUnit failures keep the stack the element's text carries when the `message` attribute has no `file:line` frame (Node puts the stack in the text): node:test failures had no location, no signature and no origin. Both parts are bounded before any pattern runs (AXF-WN-03).
 - A `node --test` run no longer lists "results were produced outside Assertiva": the filter meant to drop that imported-report limitation never matched it (AXF-WN-04).
+- A package script run on a later line of a multi-line CI step (`run: |`) counts as run by CI: `LOCAL_CHECK_NOT_OBSERVED_IN_CI` listed it because only `&&`, `||`, `;` and `&` separated commands; a backslash-newline still continues a line (AXF-WN-06).
 
 ### Changed
 

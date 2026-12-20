@@ -3,8 +3,6 @@ workspace package) on 20/12/2026. Each test was red before its change."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from conftest import write
 
 from assertiva.adapters.test_facts import _javascript_facts, _js_oracle

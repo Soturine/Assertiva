@@ -1466,6 +1466,9 @@ def _run_command(report: dict) -> str:
     for _key_, state in _states(report):
         for run in state.get("runs", []):
             if run["mode"] != "report" and run.get("command"):
+                parts = [p["argv"] for p in run.get("declared_invocations") or () if p.get("argv")]
+                if len(parts) > 1:  # one line per declared invocation that ran; the first alone would reproduce one part
+                    return "\n".join(" ".join(argv) for argv in parts)
                 return " ".join(run["command"]) if isinstance(run["command"], list) else str(run["command"])
     return ""
 

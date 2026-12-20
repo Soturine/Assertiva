@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The execution manifest keeps every declared invocation of a multi-part run (`parts`: argv, declared command and source, status, exit code, invocations), and the report page lists one command per part; before, the manifest's one command was the first part's and reproduced 43 of 325 tests (AXF-DF-01, Derivanta Framework dogfood).
+- `EXCESSIVE_MOCKING` (Python) counts distinct replaced targets, an attribute of `patch.object` included, and no longer counts captured output (`print`, `sys.stdout`, `sys.stderr`): the same patch in three `with` blocks was counted three times (AXF-DF-02; five false positives in the Derivanta Framework).
+- A suite declared twice still runs once, and the evidence now says where else it was declared (`also_declared_in`) (AXF-DF-03).
+
+[Derivanta Framework dogfood intake](docs/assurance/DERIVANTA_FRAMEWORK_DOGFOOD_INTAKE_2026-12-20.md).
+
 ## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
 
 [Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).

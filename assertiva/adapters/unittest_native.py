@@ -24,6 +24,7 @@ from assertiva.sanitize import sanitize_message
 from assertiva.verification import SupportLevel
 
 from .base import AdapterCapability
+from .pytest_native import collection_cause
 from .python_discovery import declared_invocations, declared_runners, python_runners
 from .python_static import PythonStatic, copy_identity_module, measured_coverage, session_facts
 
@@ -81,6 +82,11 @@ def normalize(records: list[dict], adapter_id: str, exit_code: int | None, expec
             run.metadata.setdefault("error_sources", {})[name] = name.replace(".", "/") + ".py"
             # exported text: sanitized like pytest's collection causes (credentials, tokens, e-mails, absolute paths)
             run.metadata.setdefault("load_errors", {})[name] = sanitize_message(record.get("message"), 1000)
+            # the same cause record as pytest's collection errors, so what reads them (the environment attribution of
+            # an unprepared interpreter) works for unittest projects too (VozNativa dogfood, issue #22)
+            detail = collection_cause(record.get("message"))
+            run.metadata.setdefault("collection_error_causes", {})[name] = detail["cause"]
+            run.metadata.setdefault("collection_error_details", {})[name] = detail
         elif kind == "fixture":
             outcome = _OUTCOMES.get(record.get("outcome"), Outcome.ERROR)
             run.invocations.append(TestInvocation(
@@ -204,7 +210,7 @@ class _RecordingRunner(PythonStatic):
             identities.append(run.metadata)
             merged.invocations += run.invocations
             merged.collection_errors += run.collection_errors
-            for key in ("error_sources", "load_errors"):
+            for key in ("error_sources", "load_errors", "collection_error_causes", "collection_error_details"):
                 merged.metadata.setdefault(key, {}).update(run.metadata.get(key) or {})
             merged.limitations += [f"{part['command']}: {lim}" for lim in run.limitations if lim != self.collect_limit()]
             merged.wall_clock_s = (merged.wall_clock_s or 0) + (run.wall_clock_s or 0)

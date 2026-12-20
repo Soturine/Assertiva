@@ -79,11 +79,8 @@ def environment_collection_cause(runs, unprepared_steps, root: Path) -> dict | N
         details = run.metadata.get("collection_error_details", {})
         for node in run.collection_errors:
             total += 1
-            match = _MISSING_MODULE.search(str((details.get(node) or {}).get("cause", "")))
-            if match is None:
-                return None
-            top = match.group(1).split(".", 1)[0]
-            if any((base / top).exists() or (base / f"{top}.py").exists() for base in (root, root / "src")):
+            top = _third_party_missing(str((details.get(node) or {}).get("cause", "")), root)
+            if top is None:
                 return None
             missing[top] = missing.get(top, 0) + 1
     if not total:
@@ -92,6 +89,37 @@ def environment_collection_cause(runs, unprepared_steps, root: Path) -> dict | N
             "missing_modules": dict(sorted(missing.items(), key=lambda item: (-item[1], item[0]))),
             "unprepared_steps": [step.step_id for step in unprepared_steps],
             "basis": "every collection error is a module missing from the interpreter and not a project package, "
+                     "while the environment was not prepared"}
+
+
+def _third_party_missing(text: str, root: Path) -> str | None:
+    """The top-level name of a module the failure text says is missing, when it is not one of the project's packages."""
+    match = _MISSING_MODULE.search(text or "")
+    if match is None:
+        return None
+    top = match.group(1).split(".", 1)[0]
+    return None if any((base / top).exists() or (base / f"{top}.py").exists() for base in (root, root / "src")) else top
+
+
+def environment_failure_cause(runs, unprepared_steps, root: Path) -> dict | None:
+    """Failing invocations attributed to the environment when most of them (at least half) say a third-party module is
+    missing while the environment was not prepared (VozNativa dogfood, issue #22: 404 of 482, in setUpClass and imports
+    inside tests, with no file and line for the raise-site grouping). The count is stated; the rest stay undecided."""
+    if not unprepared_steps:
+        return None
+    failed = [inv for run in runs for inv in run.invocations if inv.outcome in (Outcome.FAILED, Outcome.ERROR)]
+    missing: dict[str, int] = {}
+    for inv in failed:
+        top = _third_party_missing(inv.message or "", root)
+        if top:
+            missing[top] = missing.get(top, 0) + 1
+    count = sum(missing.values())
+    if not failed or count * 2 < len(failed):
+        return None
+    return {"origin": "ENVIRONMENT", "count": count, "of": len(failed),
+            "missing_modules": dict(sorted(missing.items(), key=lambda item: (-item[1], item[0]))),
+            "unprepared_steps": [step.step_id for step in unprepared_steps],
+            "basis": "most failing invocations say a module missing from the interpreter and not a project package, "
                      "while the environment was not prepared"}
 
 
@@ -661,6 +689,16 @@ def run_audit(
                     f"all {cause['count']} collection errors are third-party modules missing from the interpreter "
                     f"({modules}) while the environment was not prepared; prepare it (audit --provision) before reading "
                     f"them as test or product failures."))
+        failing = next((f for f in findings if f.code == "NATIVE_TESTS_FAILING"), None)
+        failure_cause = environment_failure_cause(own_runs, unprepared, root) if failing is not None else None
+        if failure_cause is not None and not failing.evidence.get("dominant_cause"):
+            modules = ", ".join(failure_cause["missing_modules"])
+            findings[findings.index(failing)] = dataclasses.replace(
+                failing, evidence={**failing.evidence, "dominant_cause": failure_cause},
+                recommendation=(
+                    f"{failure_cause['count']} of {failure_cause['of']} failing invocations say a third-party module is "
+                    f"missing from the interpreter ({modules}) while the environment was not prepared; prepare it "
+                    f"(audit --provision) and read the remaining {failure_cause['of'] - failure_cause['count']} after that."))
     observed_ci, ci_findings = _observed_ci(ci_runs, baseline)
     findings.extend(ci_findings)
     status = "UNKNOWN" if not adapters and not current.runs else ("FINDINGS" if findings else "NO_FINDINGS_IN_SCOPE")

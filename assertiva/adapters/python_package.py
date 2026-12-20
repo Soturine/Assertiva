@@ -45,6 +45,17 @@ _SITE_PROBE = (
 
 # Declared-dependency view: copy only the distributions the wheel declares (transitively,
 # markers evaluated) from the target environment. Runs in the target interpreter; offline.
+def visible_sites_pth(sites: list[str]) -> str:
+    """A ``.pth`` that adds each site as a site directory, so the ``.pth`` files inside it run too.
+
+    A plain path line adds the directory but skips its own ``.pth`` files: a dependency that becomes importable only
+    through one (pywin32's ``pywintypes`` on Windows, which ``mcp`` imports) was missing in the artifact environment,
+    and the project's tests failed to collect there (DG-ENG-M4-05). The sites still come after the venv's own
+    site-packages, and the import probe still reports an artifact shadowed by a finder these files install.
+    """
+    return "".join(f"import site; site.addsitedir({site!r})\n" for site in sites)
+
+
 _DEPS_VIEW = r"""
 import json, os, re, shutil, sys
 from importlib import metadata
@@ -56,8 +67,9 @@ except ImportError:
     except ImportError:
         Requirement = None
 requirements, view = json.loads(sys.argv[1]), sys.argv[2]
+top_extras = tuple(json.loads(sys.argv[3])) if len(sys.argv) > 3 else ()  # the wheel's own extras, when asked
 norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()
-seen, missing, unsupported, queue = set(), [], [], [(r, ()) for r in requirements]
+seen, missing, unsupported, queue = set(), [], [], [(r, top_extras) for r in requirements]
 while queue:
     text, extras = queue.pop()
     if Requirement is None:
@@ -364,6 +376,7 @@ class PythonPackageAdapter:
             with zipfile.ZipFile(wheel) as archive:
                 metadata = next((archive.read(n).decode("utf-8", "replace") for n in names if n.endswith(".dist-info/METADATA")), "")
             requirements = [line.split(":", 1)[1].strip() for line in metadata.splitlines() if line.startswith("Requires-Dist:")]
+            extras = [line.split(":", 1)[1].strip() for line in metadata.splitlines() if line.startswith("Provides-Extra:")]
             venv = tmp / "venv"
             sites = self._run([self.python, "-c", _SITE_PROBE], outside)
             target_sites = json.loads(sites.stdout) if sites.ok else []
@@ -392,9 +405,23 @@ class PythonPackageAdapter:
                 return
 
             self._tests_against_artifact(evidence, work, tops, vpy, tmp)
-            self._dependency_closure(evidence, wheel_site, tops, requirements, tmp, outside)
+            self._dependency_closure(evidence, wheel_site, tops, requirements, tmp, outside, extras)
 
-    def _dependency_closure(self, evidence: ArtifactEvidence, wheel_site: str | None, tops: list[str], requirements: list[str], tmp: Path, cwd: Path) -> None:
+    def _closure_with_extras(self, wheel_site: str, tops: list[str], requirements: list[str], extras: list[str], tmp: Path, cwd: Path) -> list[str] | None:
+        """The imports still unprovided when the wheel's optional extras are installed too; None if that cannot be told."""
+        view, venv = tmp / "declared-deps-extras", tmp / "closure-venv-extras"
+        view.mkdir()
+        resolved = self._run([self.python, "-c", _DEPS_VIEW, json.dumps(requirements), view, json.dumps(extras)], cwd)
+        created = self._run([self.python, "-m", "venv", "--without-pip", venv], cwd)
+        site = self._run([_venv_python(venv), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], cwd)
+        if not (resolved.ok and created.ok and site.ok) or json.loads(resolved.stdout.strip().splitlines()[-1])["missing"]:
+            return None
+        Path(site.stdout.strip()).joinpath("assertiva-closure.pth").write_text(f"{wheel_site}\n{view}\n", encoding="utf-8")
+        probe = self._run([_venv_python(venv), "-c", _CLOSURE_PROBE, *tops], cwd)
+        found = json.loads(probe.stdout.strip().splitlines()[-1]) if probe.ok and probe.stdout.strip() else None
+        return None if found is None else list(found["missing"])
+
+    def _dependency_closure(self, evidence: ArtifactEvidence, wheel_site: str | None, tops: list[str], requirements: list[str], tmp: Path, cwd: Path, extras: list[str] | None = None) -> None:
         """Resolve every module's top-level imports of the installed wheel where only its declared dependencies exist.
 
         The clean venv sees the wheel's installed files as a plain path entry (so the host
@@ -424,8 +451,17 @@ class PythonPackageAdapter:
             elif found is None:
                 status, detail = StageStatus.BLOCKED, "closure probe did not run: " + probe.summary()
             elif found["missing"]:
-                status = StageStatus.FAIL
-                detail = "imports modules no declared dependency provides: " + ", ".join(found["missing"])
+                # a module only an optional extra provides is declared, not missing (DG-ENG-M4-04): ask again with the
+                # wheel's extras installed and keep as failures only what is still unprovided
+                still = self._closure_with_extras(wheel_site, tops, requirements, extras, tmp, cwd) if extras and wheel_site else None
+                if still is None or still:
+                    status = StageStatus.FAIL
+                    detail = "imports modules no declared dependency provides: " + ", ".join(still or found["missing"])
+                else:
+                    status = StageStatus.PASS
+                    detail = (f"the top-level imports of {found['files']} module(s), read without importing them, resolve with "
+                              f"declared dependencies; {', '.join(found['missing'])} only with the optional extra(s) "
+                              f"{', '.join(extras)}: the modules importing them need that extra; dynamic imports are not followed")
             elif found["errors"]:
                 status, detail = StageStatus.UNKNOWN, "modules could not be read: " + "; ".join(found["errors"][:3])
             elif found["undecided"]:
@@ -453,7 +489,7 @@ class PythonPackageAdapter:
         venv_site = self._run([_venv_python(venv), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], cwd)
         if venv_site.ok and visible_sites:  # visible *after* the venv's own site-packages
             Path(venv_site.stdout.strip()).joinpath("assertiva-visible-sites.pth").write_text(
-                "\n".join(visible_sites) + "\n", encoding="utf-8"
+                visible_sites_pth(visible_sites), encoding="utf-8"
             )
         install = ["install", "--no-deps", "--no-index", "--disable-pip-version-check", wheel]
         result = self._run([self.python, "-m", "pip", "--python", _venv_python(venv), *install], cwd)

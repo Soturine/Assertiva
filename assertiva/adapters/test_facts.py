@@ -419,6 +419,20 @@ def _imported_files(tree, path: Path, root: Path) -> dict[str, str]:
     return out
 
 
+def _in_uncalled_stub(item: ast.AST, node: ast.AST, parents: dict) -> bool:
+    """Whether ``item`` sits in a function defined inside the test that the test never calls itself: it stands in for
+    a slow or stuck collaborator handed to the code under test, so its sleep is the stimulus, not a wait."""
+    called = {n.func.id for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    current = parents.get(item)
+    while current is not None and current is not node:
+        if isinstance(current, ast.Lambda):
+            return True
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return current.name not in called
+        current = parents.get(current)
+    return False
+
+
 def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) -> TestFacts:
     from assertiva.pytest_audit import _function_assertions, _expr_name, negative_path_evidence
 
@@ -454,7 +468,8 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
                     smells.append("TAUTOLOGY")
                 if leaf in ("assertTrue",) and item.args and always_true(item.args[0]):
                     smells.append("TAUTOLOGY")
-            if name in ("time.sleep", "sleep", "asyncio.sleep") and not _time_is_subject(test_id, ast.unparse(node)):
+            if (name in ("time.sleep", "sleep", "asyncio.sleep") and not _time_is_subject(test_id, ast.unparse(node))
+                    and not _in_uncalled_stub(item, node, parents)):
                 smells.append("SLEEP")
             if leaf in ("patch", "object", "setattr") or name.endswith(("mock.patch", "mocker.patch")):
                 target = ast.unparse(item.args[0]) if item.args else name

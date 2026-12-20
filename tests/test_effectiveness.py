@@ -349,6 +349,18 @@ def test_calibration_reads_each_idiom(calibration):
     assert facts["rejects awaited"].oracles == ("SPECIFIC_ERROR",) and "UNAWAITED_ASYNC" not in facts["rejects awaited"].smells
 
 
+def test_a_sleep_inside_a_stub_handed_to_the_code_is_not_a_fixed_wait(tmp_path):
+    """A coroutine that never ends, passed to a watchdog, is the stimulus; a helper the test calls still waits."""
+    write(tmp_path / "tests" / "test_watch.py",
+          "import asyncio\nimport time\n\n\ndef test_handed(watch):\n    async def stuck():\n        await asyncio.sleep(30)\n\n"
+          "    assert watch(stuck) == 'stopped'\n\n\ndef test_called(store):\n    def pause():\n        time.sleep(0.2)\n\n"
+          "    store.put(1)\n    pause()\n    assert store.get() == 1\n\n\ndef test_lambda(watch):\n"
+          "    assert watch(lambda: time.sleep(5)) == 'stopped'\n")
+    facts = {f.test_id.rsplit("::", 1)[-1]: f for f in collect(tmp_path)[0]}
+    assert "SLEEP" not in facts["test_handed"].smells and "SLEEP" not in facts["test_lambda"].smells
+    assert "SLEEP" in facts["test_called"].smells
+
+
 def test_an_unawaited_rejection_and_a_sleep_without_timing_subject_stay_leads(tmp_path):
     (tmp_path / "a.test.js").write_text(
         "test('loads', () => {\n  expect(load()).rejects.toThrow('x')\n})\n"

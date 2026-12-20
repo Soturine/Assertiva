@@ -22,8 +22,9 @@ PRODUCT = "PRODUCT"
 UNKNOWN = "UNKNOWN"
 
 _ENVIRONMENT = re.compile(
-    r"ConnectionRefused|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|Connection refused|could not connect to server|"
-    r"No space left on device|ENOSPC|MemoryError|OutOfMemoryError|Too many open files|EMFILE|"
+    # error codes as whole words: case-insensitive "ENOTFOUND" also matches inside "FileNotFoundError" (issue #21)
+    r"ConnectionRefused|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENOSPC|EMFILE)\b|Connection refused|"
+    r"could not connect to server|No space left on device|MemoryError|OutOfMemoryError|Too many open files|"
     r"Executable doesn't exist|browserType\.launch|command not found|is not recognized as an internal or external command|"
     r"Could not resolve host|Temporary failure in name resolution|SSL(?:Error|: CERTIFICATE)|"
     r"Unable to access jarfile|Could not find or load main class|Could not resolve dependencies|"

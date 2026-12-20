@@ -151,3 +151,15 @@ def test_clusters_list_the_largest_cause_first_and_drop_singletons():
     found = clusters([("t1", a), ("t2", b), ("t3", b), ("t4", b), ("t5", a), ("t6", "shop/c.py:1: OSError")])
     assert [(c["raised_at"], c["count"]) for c in found] == [("shop/b.py:7", 3), ("shop/a.py:3", 2)]
     assert clusters([("t1", a), ("t2", a)], minimum=3) == []
+
+
+def test_a_network_error_code_inside_an_exception_name_is_not_the_environment():
+    # "FileNotFoundError" contains the letters of ENOTFOUND (DNS); a product file error is not an environment failure
+    lost_file = ("src/ledger/loader.py:12: in load\n    open(path)\n"
+                 "E   FileNotFoundError: [Errno 2] No such file or directory: 'rates.csv'")
+    verdict, why = origin(lost_file, ["tests/test_ledger.py"])
+    assert verdict == PRODUCT and "FileNotFoundError" in why
+    # the real network codes are still the environment
+    for text in ("requests.exceptions.ConnectionError: getaddrinfo ENOTFOUND api.example.test",
+                 "Error: connect ECONNREFUSED 127.0.0.1:5432", "OSError: [Errno 28] ENOSPC"):
+        assert origin(text)[0] == INFRASTRUCTURE, text

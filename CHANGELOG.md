@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A product `FileNotFoundError` was blamed on the environment** (#21): the case-insensitive `ENOTFOUND` (a DNS code) matched inside "FileNotFoundError" and "ModuleNotFoundError", so a missing file in product code was `INFRASTRUCTURE` with the basis "eNotFound". Network and system error codes now match as whole words. Found in the VozNativa dogfood.
+
 ## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
 
 [Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).

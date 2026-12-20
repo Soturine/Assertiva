@@ -102,7 +102,10 @@ def test_installed_dependencies_are_linked_into_copies_never_copied(tmp_path):
     _commit_all(origin)  # installed dependencies are ignored, so the copy never contains them
     copy = runnable_copy(origin, [JestAdapter()], origin)
     try:
-        assert is_link(copy / "node_modules") and (copy / "node_modules" / "jest" / "bin" / "jest.js").is_file()
+        # the package is linked, never copied; node_modules itself is a real directory because the adapter declares
+        # tool caches that must stay in the copy (AXF-TSM-02)
+        assert is_link(copy / "node_modules" / "jest") and (copy / "node_modules" / "jest" / "bin" / "jest.js").is_file()
+        assert not is_link(copy / "node_modules")
     finally:
         remove_tree(copy)
     assert (origin / "node_modules" / "jest" / "bin" / "jest.js").is_file()  # removing the copy never follows the link

@@ -2,7 +2,7 @@
 
 **Status:** FIVE DEFECTS FIXED ON BRANCH `fix/dogfood-typescript-monorepo-20261220` (AXF-TSM-01..05) and one stale
 limitation corrected (AXF-TSM-06). Each fix has a regression test that fails without it. The fixes are the author's own
-and have not been independently reviewed. Two items are proposals only (AXF-TSM-07, AXF-TSM-08).
+and have not been independently reviewed. Three items are proposals or observations only (AXF-TSM-07..09).
 
 **Observation date:** 2026-12-20.
 
@@ -107,6 +107,17 @@ self-review plus tool evidence, not an independent qualification.
   - Resolve `-w`/`--workspace` to the package's script.
   - Let runner adapters support a workspace package (run with its directory as the working directory and the hoisted `node_modules`).
   - Wrappers stay `UNKNOWN`: reading a script to guess what it spawns would be inference presented as classification.
+
+### AXF-TSM-09: a static audit blames itself for another process's writes (PROPOSED, NOT IMPLEMENTED)
+
+- **Observed:**
+  - A static audit, which runs no project code, ended with "READ-ONLY VIOLATION: read-only project was modified" and no report.
+  - The writes were Playwright traces under an ignored `test-results/`. They came from the project's own E2E suite, which was running at the same time in another terminal.
+  - The guard is right to refuse a report on a tree that changed under it. The wording says the audit modified the project, though, and a static audit cannot have.
+- **Proposal:**
+  - Static mode: say the tree changed during the audit, not that the audit changed it.
+  - In every mode: say which changed paths are ignored by the project's VCS.
+  - Optionally, write a report marked "tree changed during the audit" instead of none.
 
 ### AXF-TSM-08: the first static audit took 105 s (OBSERVATION, not a defect)
 

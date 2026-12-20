@@ -167,15 +167,17 @@ class _RecordingRunner(PythonStatic):
         """The project's declared invocations of this runner, each with its arguments and directory, one per distinct
         (arguments, directory): the same suite declared by two steps runs once. Empty when nothing is declared or a
         declaration cannot be read (then the defaults run)."""
-        plan, seen = [], set()
+        plan, seen = [], {}
         for inv in declared_invocations(root).get(self.runner, []):
             args = self._args_from(inv["command"])
             if args is None:
                 return []
             key = (tuple(_strip_cosmetic(args)), inv["directory"])
-            if key not in seen:
-                seen.add(key)
-                plan.append({"command": inv["command"], "args": args, "directory": inv["directory"], "source": inv["source"]})
+            if key in seen:  # run once, but the evidence says where else it was declared (AXF-DF-03), not silently
+                seen[key].setdefault("also_declared_in", []).append(inv["source"])
+                continue
+            seen[key] = {"command": inv["command"], "args": args, "directory": inv["directory"], "source": inv["source"]}
+            plan.append(seen[key])
         return plan
 
     def _declared_args(self, root: Path) -> tuple[list[str], str | None]:
@@ -197,6 +199,8 @@ class _RecordingRunner(PythonStatic):
         parts, statuses, identities = [], [], []
         for part in plan:
             record = {"command": part["command"], "declared_in": part["source"], "directory": part["directory"] or "."}
+            if part.get("also_declared_in"):
+                record["also_declared_in"] = list(part["also_declared_in"])
             if part["directory"]:
                 record |= {"status": "NOT_RUN", "reason": "runs in another working directory, which is not reproduced"}
                 statuses.append(StageStatus.UNKNOWN)

@@ -112,6 +112,17 @@ def test_a_declared_invocation_in_another_directory_is_not_run_and_keeps_the_run
     assert run.status.value == "UNKNOWN" and any("not reproduced" in lim for lim in run.limitations)
 
 
+def test_a_suite_declared_twice_runs_once_and_the_plan_says_where_else_it_was_declared(tmp_path):
+    """Derivanta Framework dogfood (AXF-DF-03): its CI declares `discover -s scripts/tests` in two steps; the suite ran
+    once, correctly, but nothing in the evidence said the second declaration existed."""
+    root = suites(tmp_path, [[discover("x"), discover("y")], [discover("y")]], {"x": 1, "y": 1})
+    plan = UnittestAdapter(python=sys.executable)._declared_plan(root)
+    assert [p["command"] for p in plan] == [discover("x"), discover("y")]
+    assert "also_declared_in" not in plan[0] and len(plan[1]["also_declared_in"]) == 1
+    # a source names the workflow job, not the step: both steps are in job `t`, as both Derivanta ones are in one job
+    assert plan[1]["also_declared_in"] == [plan[1]["source"]] == [".github/workflows/ci.yml#t"]
+
+
 def test_one_declared_invocation_keeps_the_single_run_behavior(tmp_path):
     root = suites(tmp_path, [[discover("x")]], {"x": 1})
     args, source = UnittestAdapter(python=sys.executable)._declared_args(root)
@@ -124,3 +135,35 @@ def test_the_report_page_shows_each_declared_command_with_its_status(tmp_path, c
     cli.main(["audit", str(root), "--execute", "--python", sys.executable, "--output", "json"])
     page = Path(json.loads(capsys.readouterr().out)["report_path"]).read_text(encoding="utf-8")
     assert "2 declared commands run one by one" in page and "<code>FAIL</code> 1" in page
+
+
+@pytest.mark.integration
+def test_the_execution_manifest_keeps_every_declared_part_not_only_the_first(tmp_path, capsys, assertiva_home):
+    """Derivanta Framework dogfood (2026-12-20, b929d5d): five declared suites, 325 invocations, and the manifest's one
+    command was the first suite's (43 tests); reproducing from the manifest ran 43, not 325."""
+    root = suites(tmp_path / "p", [[discover("x"), discover("y")]], {"x": 2, "y": 3})
+    cli.main(["audit", str(root), "--execute", "--python", sys.executable, "--output", "json"])
+    report = json.loads(capsys.readouterr().out)
+    run = next(r for r in report["execution_manifest"]["runs"] if r["adapter"] == "unittest")
+    parts = run["parts"]
+    assert [p["declared"] for p in parts] == [discover("x"), discover("y")]
+    assert [p["invocations"] for p in parts] == [2, 3] and sum(p["invocations"] for p in parts) == run["invocations"]
+    assert all(p["exit_code"] == 0 and "y/tests" in " ".join(parts[1]["command"]) for p in parts)
+    page = Path(report["report_path"]).read_text(encoding="utf-8")
+    command_block = page.split('<pre class="code"><code>', 1)[1].split("</code>", 1)[0]
+    assert "x/tests" in command_block and "y/tests" in command_block
+
+
+def test_a_single_run_has_no_parts_in_the_manifest(tmp_path):
+    from assertiva.report import execution_manifest
+    from assertiva.models import RunEvidence, StageStatus
+
+    class State:  # the minimum execution_manifest reads
+        runs = [RunEvidence(adapter_id="unittest", mode="execute", status=StageStatus.PASS, command=["python", "-m", "unittest"])]
+        artifacts = []
+
+    class Base:
+        digest, files, revision, dirty = "d", [], None, False
+
+    run = execution_manifest(tmp_path, Base(), State(), "t")["runs"][0]
+    assert "parts" not in run and run["command"] == ["python", "-m", "unittest"]

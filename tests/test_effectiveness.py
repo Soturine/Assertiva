@@ -757,3 +757,37 @@ def test_each_boundary_is_placed_on_the_fidelity_ladder(tmp_path):
     assert rungs["fakeServer"] == {"HTTP:SIMULATOR"}
     ladder = fidelity_ladder(facts)
     assert ladder["boundaries"]["BROWSER"] == {"SIMULATOR": 1, "REAL": 1} and "not that the run reached it" in ladder["note"]
+
+
+# --- AXF-DF-02 (Derivanta Framework dogfood): the same patch in successive blocks, and captured output, are not
+# collaborators; five Derivanta tests that run the real code with paths redirected and stdout captured were flagged
+
+def test_repeated_patches_and_captured_output_are_not_excessive_mocking(tmp_path):
+    write(tmp_path / "tests" / "test_cli.py",
+          "from unittest import mock\nimport cli as mod\n\n"
+          "def test_exit_codes(tmp_path):\n"
+          "    with mock.patch.object(mod, 'CASES', tmp_path), mock.patch('sys.stdout'), mock.patch('sys.stderr'):\n"
+          "        assert mod.main([]) == 0\n"
+          "    with mock.patch.object(mod, 'CASES', tmp_path), mock.patch('sys.stdout'), mock.patch('sys.stderr'):\n"
+          "        assert mod.main(['--bad']) == 2\n"
+          "    with mock.patch.object(mod, 'CASES', tmp_path), mock.patch('builtins.print'):\n"
+          "        assert mod.main(['--json']) == 0\n")
+    facts = {_name(f.test_id): f for f in collect(tmp_path)[0]}
+    assert "EXCESSIVE_MOCKING" not in facts["test_exit_codes"].smells
+
+
+def test_four_distinct_replaced_collaborators_are_still_excessive_mocking(tmp_path):
+    # the negative control: distinct attributes of one module are distinct replacements, and output is not counted
+    write(tmp_path / "tests" / "test_service.py",
+          "from unittest import mock\nimport service as mod\n\n"
+          "def test_charge():\n"
+          "    with mock.patch.object(mod, 'gateway'), mock.patch.object(mod, 'ledger'), \\\n"
+          "            mock.patch.object(mod, 'clock'), mock.patch('service.notify'), mock.patch('sys.stdout'):\n"
+          "        assert mod.charge(3) == 3\n"
+          "def test_three():\n"
+          "    with mock.patch.object(mod, 'gateway'), mock.patch.object(mod, 'ledger'), \\\n"
+          "            mock.patch.object(mod, 'clock'), mock.patch('builtins.print'), mock.patch('sys.stderr'):\n"
+          "        assert mod.charge(3) == 3\n")
+    facts = {_name(f.test_id): f for f in collect(tmp_path)[0]}
+    assert "EXCESSIVE_MOCKING" in facts["test_charge"].smells
+    assert "EXCESSIVE_MOCKING" not in facts["test_three"].smells

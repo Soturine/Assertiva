@@ -419,6 +419,9 @@ def _imported_files(tree, path: Path, root: Path) -> dict[str, str]:
     return out
 
 
+_OUTPUT_CAPTURE = frozenset({"builtins.print", "print", "sys.stdout", "sys.stderr"})
+
+
 def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) -> TestFacts:
     from assertiva.pytest_audit import _function_assertions, _expr_name, negative_path_evidence
 
@@ -426,6 +429,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
     oracles = tuple(dict.fromkeys(_PY_ORACLES.get(k, "VALUE") for k in kinds))
     parents = {child: parent for parent in ast.walk(node) for child in ast.iter_child_nodes(parent)}
     asserts, signature, doubles, smells = [], [], [], []
+    replaced: set[str] = set()  # distinct things replaced, for EXCESSIVE_MOCKING (the same patch in two blocks is one)
     boundaries, simulated, surfaces = set(), set(), set()
     basis = _basis_signals(ast.unparse(node))
     # a snapshot fixture (syrupy, snapshottest) is a parameter; a local variable named snapshot is not one
@@ -459,6 +463,9 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
             if leaf in ("patch", "object", "setattr") or name.endswith(("mock.patch", "mocker.patch")):
                 target = ast.unparse(item.args[0]) if item.args else name
                 doubles.append(target.strip("'\""))
+                # `patch.object(mod, "A")` and `patch.object(mod, "B")` replace two things, not one `mod`
+                attribute = item.args[1].value if leaf == "object" and len(item.args) > 1 and isinstance(item.args[1], ast.Constant) else None
+                replaced.add(f"{target.strip(chr(39) + chr(34))}.{attribute}" if isinstance(attribute, str) else target.strip(chr(39) + chr(34)))
             lowered = name.lower()
             if re.search(r"(^|\.)(client|async_client|api_client)\.(get|post|put|patch|delete|head|options)$", lowered):
                 boundaries.add("HTTP")
@@ -484,6 +491,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
         text = ast.unparse(deco)
         if "patch" in text:
             doubles.append(text)
+            replaced.add(text)
         if re.search(r"responses\.activate|respx\.mock", text):
             simulated.add("NETWORK")
             boundaries.add("NETWORK")
@@ -529,7 +537,9 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
     _, _, unobserved = negative_path_evidence(node)
     if unobserved:
         smells.append("UNAWAITED_ASYNC")
-    if len([d for d in doubles if d]) >= 4:
+    # capturing or silencing output (print, sys.stdout, sys.stderr) replaces no collaborator of the code under test;
+    # counted, a test that runs the real code with its output captured in three blocks looked over-mocked (AXF-DF-02)
+    if len({r for r in replaced if r and r not in _OUTPUT_CAPTURE}) >= 4:
         smells.append("EXCESSIVE_MOCKING")
     if oracles == ("SNAPSHOT",):
         smells.append("SNAPSHOT_ONLY")

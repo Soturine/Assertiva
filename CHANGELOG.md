@@ -10,6 +10,16 @@
 
 [Derivanta Framework dogfood intake](docs/assurance/DERIVANTA_FRAMEWORK_DOGFOOD_INTAKE_2026-12-20.md).
 
+- Vitest 5's file-system module cache (`node_modules/.vitest-cache`) stays in the disposable copy. Before, the run wrote it into the audited project, and the read-only guard stopped the audit with exit 3 and no report (AXF-TSM-01, TypeScript monorepo dogfood).
+- Declared tool caches stay in the copy even when none exists yet. A freshly installed `node_modules` was linked whole, so the first run created its cache inside the project (AXF-TSM-02).
+- A full run that leaves test files of an executed language unrun reports `TEST_FILES_NOT_EXECUTED` and names them in the claim boundary. Before, a Playwright suite in a workspace package was counted statically and its absence from the run was not mentioned (AXF-TSM-03).
+- JavaScript oracles:
+  - a comparison with zero is `EXISTENCE` only for a size or position (`.length`, `.size`, `indexOf`, …); a sign contract such as `expect(screenX(p)).toBeLessThan(0)` is not weak (AXF-TSM-04);
+  - `STATUS_ONLY` needs an HTTP status as the expected value; `expect(r.status).toBe('region-only')` is a value (AXF-TSM-05).
+- The Vitest and Jest run limitations no longer say JavaScript tests have no static oracle analysis (AXF-TSM-06).
+
+[TypeScript monorepo dogfood intake](docs/assurance/TYPESCRIPT_MONOREPO_DOGFOOD_INTAKE_2026-12-20.md).
+
 ## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
 
 [Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).

@@ -32,7 +32,7 @@ _COSMETIC = {"--ci", "--silent", "--verbose", "--colors", "--no-colors"}
 FORMAT_LIMITS = [
     "table cases (test.each) are grouped into one declaration by source location only when Jest reports locations",
     "after retries Jest reports only the final outcome and the invocation count; the first attempt's failure is not kept",
-    "no static oracle or negative-path analysis exists for JavaScript tests yet; those signals are UNKNOWN",
+    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): imported helpers and custom matchers are not followed",
 ]
 
 
@@ -157,7 +157,7 @@ class JestAdapter:
             AdapterCapability("structured_results", SupportLevel.SUPPORTED),
             AdapterCapability("table_case_identity", SupportLevel.SUPPORTED, "by source location"),
             AdapterCapability("coverage", SupportLevel.SUPPORTED, "istanbul json-summary"),
-            AdapterCapability("static_oracle_analysis", SupportLevel.UNSUPPORTED),
+            AdapterCapability("static_oracle_analysis", SupportLevel.UNKNOWN, "lexical JavaScript test facts (see test effectiveness)"),
         )
 
     def run(self, root: str | Path, args: list[str] | None = None, coverage: bool = False) -> RunEvidence:

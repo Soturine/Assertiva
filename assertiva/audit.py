@@ -185,13 +185,37 @@ def environment_summary(prepared: environment.Prepared, executed: bool) -> dict:
     }
 
 
-def _effectiveness(root: Path, current: StateEvidence) -> dict:
-    """What the tests prove, per language, from the same facts and rules for every language (never a score)."""
+def _effectiveness(root: Path, current: StateEvidence) -> tuple[dict, list]:
+    """What the tests prove, per language, from the same facts and rules for every language (never a score); and the
+    facts themselves, for reconciling what was read with what ran."""
     from .adapters.test_facts import collect
     from .effectiveness import summarize
 
     facts, limits = collect(root)
-    return summarize(facts, limits, current.mutation)
+    return summarize(facts, limits, current.mutation), facts
+
+
+def unexecuted_test_files(facts, runs) -> list[str]:
+    """Test files read in the source that no executed run named.
+
+    Compared per language, and only for a language whose runs name source files of it: a runner that identifies tests
+    by class (JUnit) or a run that names no file gives nothing to compare, so nothing is claimed. Found dogfooding an npm
+    workspace: Vitest ran at the root while the Playwright suite lived in a workspace package with its own config; the
+    audit counted its browser tests statically and never said they were not run."""
+    own = [run for run in runs if run.mode == "execute" and run.invocations]
+    ran: set[str] = set()
+    for run in own:
+        for inv in run.invocations:
+            paths = inv.source_paths or (inv.declaration_id.split(" \u203a ")[0].split("::")[0],)
+            ran.update(str(p).replace("\\", "/") for p in paths if p)
+    by_language: dict[str, set[str]] = {}
+    for fact in facts:
+        by_language.setdefault(fact.language, set()).add(fact.path)
+    missing: list[str] = []
+    for files in by_language.values():
+        if files & ran:
+            missing += sorted(files - ran)
+    return sorted(missing)
 
 
 def _effectiveness_findings(summary: dict) -> list[Finding]:
@@ -623,8 +647,20 @@ def run_audit(
 
             dependency_view = inventory(root, python)
             findings.extend(dependency_findings(dependency_view))
-        effectiveness = _effectiveness(root, current)
+        effectiveness, facts = _effectiveness(root, current)
         findings.extend(_effectiveness_findings(effectiveness))
+        # a selected-set run already says which mapped files it left out; this reconciles full runs only
+        partial = selection is not None and not selection.full
+        unexecuted = [] if partial else unexecuted_test_files(facts, current.runs)
+        if unexecuted:
+            findings.append(Finding(
+                "TEST_FILES_NOT_EXECUTED", "Some test files found in the source were in no executed run; their outcomes are UNKNOWN.",
+                {"count": len(unexecuted), "files": unexecuted[:20], "basis": "INFERRED",
+                 "why": "the runs executed other test files of the same language; these may belong to another runner, a "
+                        "workspace package with its own configuration, or a pattern the run excludes"},
+                severity="medium",
+                recommendation="find the runner that owns these files (a workspace package's config, a separate script) and "
+                               "run it, or record why they are out of scope; until then they are neither passing nor failing"))
         findings.extend(_artifact_findings(current, root))
         findings.extend(surface_findings(surface))
         declared: dict[str, dict] = {}
@@ -688,6 +724,11 @@ def run_audit(
                 f"CI run reported by {run['provider']} for {run['head_sha'][:12]}: {run['conclusion']} ({run['identity']})")
     report["environment"] = environment_summary(prepared, execute)
     report["test_effectiveness"] = effectiveness
+    if unexecuted:
+        sample = ", ".join(unexecuted[:3]) + (", ..." if len(unexecuted) > 3 else "")
+        report["claim_boundary"]["not_evidenced"].append(
+            f"{len(unexecuted)} test files read in the source were in no executed run ({sample}): their outcomes are UNKNOWN")
+        report["remaining_unknowns"] = list(report["claim_boundary"]["not_evidenced"])
     if dependencies:
         report["dependencies"] = dependency_view
     report["execution_manifest"] = execution_manifest(root, baseline, current, started, junit_reports, coverage_reports,

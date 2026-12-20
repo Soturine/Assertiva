@@ -853,6 +853,12 @@ def _js_files(root: Path) -> list[Path]:
     return _walk(root, lambda p: bool(_JS_FILE.search("/" + p.relative_to(root).as_posix())))
 
 
+# An HTTP status as the expected value: a 1xx-5xx literal or a named status constant (StatusCodes.OK, HttpStatus.CREATED).
+_JS_HTTP_STATUS = re.compile(r"^(?:[1-5]\d\d|[\w.]*(?:Status|HTTP|Http)\w*\.\w+)$")
+# A size or position: the only arguments for which "> 0" / ">= 1" / "> -1" means "something is there".
+_JS_COUNT_LIKE = re.compile(r"(?:\.(?:length|size|count|childElementCount)\b|\bcount\w*\s*\(|Count\b|\.(?:indexOf|lastIndexOf|findIndex|search)\s*\()")
+
+
 def _js_oracle(arg: str, matcher: str, expected: str) -> str:
     if matcher in _JS_ORACLES:
         return _JS_ORACLES[matcher]
@@ -860,9 +866,16 @@ def _js_oracle(arg: str, matcher: str, expected: str) -> str:
         return "SPECIFIC_ERROR" if expected.strip(" )") else "BROAD_ERROR"
     if matcher == "not" or matcher in ("toBeNull", "toBeUndefined"):
         return "VALUE"
-    if re.search(r"\.status(Code)?\s*(\(\))?\s*$", arg.strip()) and matcher in ("toBe", "toEqual", "toStrictEqual"):
+    # `expect(res.status).toBe(200)` checks only the status; `expect(result.status).toBe('region-only')` checks a domain
+    # state with a specific value (found dogfooding a TypeScript monorepo, where every such test was mislabeled)
+    if (re.search(r"\.status(Code)?\s*(\(\))?\s*$", arg.strip()) and matcher in ("toBe", "toEqual", "toStrictEqual")
+            and _JS_HTTP_STATUS.match(expected.strip(" )"))):
         return "STATUS_ONLY"
-    if matcher in ("toBeGreaterThan", "toBeGreaterThanOrEqual", "toBeLessThan") and expected.strip(" )") in ("0", "-1"):
+    # `expect(items.length).toBeGreaterThan(0)` only says something exists; `expect(screenX(p)).toBeLessThan(0)` or
+    # `expect(signedArea(poly)).toBeGreaterThan(0)` is a sign contract and is classified like any other comparison
+    bound = expected.strip(" )")
+    if _JS_COUNT_LIKE.search(arg) and (
+            (matcher == "toBeGreaterThan" and bound in ("0", "-1")) or (matcher == "toBeGreaterThanOrEqual" and bound in ("0", "1"))):
         return "EXISTENCE"
     return "VALUE"
 

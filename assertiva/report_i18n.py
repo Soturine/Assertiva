@@ -1310,6 +1310,17 @@ FINDINGS: dict[str, dict] = {
         why=("They prove the code against doubles, not the integration their level claims.", "Eles provam o código contra dublês, não a integração que o nível afirma."),
         close=("One check of that behavior crosses the real boundary (a disposable service, browser or backend).",
                "Uma verificação desse comportamento atravessa o limite real (serviço descartável, navegador ou backend).")),
+    "TEST_FILES_NOT_EXECUTED": F(
+        category="tests", tier="E3",
+        title=("Test files no run executed", "Arquivos de teste que nenhuma execução rodou"),
+        summary=("Some test files found in the source were in no executed run; their outcomes are UNKNOWN.",
+                 "Alguns arquivos de teste encontrados no código não estiveram em nenhuma execução; o resultado deles é DESCONHECIDO."),
+        why=("A green run says nothing about tests it did not run: another runner, a workspace package or an exclusion may own them.",
+             "Uma execução verde não diz nada sobre testes que ela não rodou: outro runner, um pacote do workspace ou uma exclusão podem ser os donos deles."),
+        close=("The runner that owns these files runs them, or the audit records why they are out of scope.",
+               "O runner dono desses arquivos os executa, ou a auditoria registra por que estão fora do escopo."),
+        rec=("Find the runner that owns these files (a workspace package's config, a separate script) and run it, or record why they are out of scope; until then they are neither passing nor failing.",
+             "Encontre o runner dono desses arquivos (a configuração de um pacote do workspace, um script separado) e execute-o, ou registre por que estão fora do escopo; até lá eles não passam nem falham.")),
     "REDUNDANCY_CANDIDATE": F(
         category="tests", tier="E3",
         title=("Tests that may repeat the same evidence", "Testes que podem repetir a mesma evidência"),

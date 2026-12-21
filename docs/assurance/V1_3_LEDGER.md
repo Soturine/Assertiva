@@ -167,6 +167,8 @@ Each change has a test that failed before it for the stated reason and passes af
 | `28e3218` (+#18) | fast/core in a fixed worktree | 1324 passed, 7 skipped |
 | `11a6165` | full minus browser/jvm (`-m "not browser and not jvm"`) | 1549 passed, 19 skipped, 3 failed (fixed in `e2f20d8`, see above) |
 | `e2f20d8` | mutation-related test files (19 files) | 235 passed, 2 skipped |
+| `e2f20d8` | full minus browser/jvm, fixed worktree | 1572 passed, 19 skipped, 0 failed (13 min 55 s) |
+| `3e6c8ac` | PR #29 CI (run 50746991190): validate, Windows, Python 3.11 | success; browser, java, Gradle/Android, provisioning and runtime self-qualification skipped on pull requests by the workflow's policy (they run on `main`) |
 | candidate | `ruff check .`, `scripts/validate_repo.py` | pass |
 
 Not run locally: browser (Playwright) and JVM (Maven/Gradle) markers, provisioning against a real PostgreSQL service,

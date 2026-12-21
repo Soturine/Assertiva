@@ -22,6 +22,14 @@
 
 [TypeScript monorepo dogfood intake](docs/assurance/TYPESCRIPT_MONOREPO_DOGFOOD_INTAKE_2026-12-20.md).
 
+Derivanta Engine dogfood ([record](docs/dogfood/derivanta-engine-m4/README.md)):
+
+- `pytest.raises(pytest.fail.Exception)` and other qualified classes whose name ends in `Exception` are no longer broad error expectations; only the builtin is (DG-ENG-M4-01).
+- A sleep inside a function the test hands to the code without calling it (a stuck collaborator) is no longer a `SLEEP` smell; a helper the test calls still is (DG-ENG-M4-02).
+- Assertions on a local alias of the caught error (`error = excinfo.value`) count as assertions on the error, not as state after the rejection (DG-ENG-M4-03).
+- The dependency closure counts a module provided by one of the wheel's optional extras as declared and names the extra; only what neither a dependency nor an extra provides fails (DG-ENG-M4-04).
+- The artifact environment processes the `.pth` files of the target sites it borrows (`site.addsitedir`), so a dependency importable only through one (pywin32 on Windows) is no longer missing and the project's tests no longer fail to collect against their own wheel (DG-ENG-M4-05).
+
 ## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
 
 [Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).

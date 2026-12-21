@@ -57,7 +57,9 @@ def _is_broad_exception(node: ast.AST) -> bool:
     if isinstance(node, ast.Name):
         return node.id in {"Exception", "BaseException"}
     if isinstance(node, ast.Attribute):
-        return node.attr in {"Exception", "BaseException"}
+        # only the builtin is broad: ``pytest.fail.Exception`` (pytest's Failed) or ``module.Exception`` is a named
+        # class that merely shares the leaf name
+        return node.attr in {"Exception", "BaseException"} and _expr_name(node.value) == "builtins"
     if isinstance(node, ast.Tuple):
         return any(_is_broad_exception(item) for item in node.elts)
     return False
@@ -123,8 +125,21 @@ def _refers_to(node: ast.AST, var: str | None) -> bool:
     return var is not None and any(isinstance(n, ast.Name) and n.id == var for n in ast.walk(node))
 
 
-def _detail_dims(assert_node: ast.Assert, var: str | None = None) -> set[str]:
-    names, found = _names(assert_node), set()
+def _aliases(node: ast.AST, var: str | None) -> dict[str, ast.AST]:
+    """Local names bound to the caught error or a part of it (``error = raised.value``,
+    ``details = raised.value.details``): an assertion on the alias is an assertion on the error."""
+    aliases: dict[str, ast.AST] = {}
+    if var is None:
+        return aliases
+    for item in ast.walk(node):
+        if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+            if _refers_to(item.value, var) or any(_refers_to(item.value, a) for a in aliases):
+                aliases[item.targets[0].id] = item.value
+    return aliases
+
+
+def _detail_dims(assert_node: ast.Assert, var: str | None = None, bound: ast.AST | None = None) -> set[str]:
+    names, found = _names(assert_node) | (_names(bound) if bound is not None else set()), set()
     if names & _CODE:
         found.add("MACHINE_CODE")
     if names & _FIELD:
@@ -177,9 +192,14 @@ def negative_path_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tupl
             dims |= _detail_dims(a)
     for with_node, var in blocks:
         end = getattr(with_node, "end_lineno", with_node.lineno)
+        aliases = _aliases(node, var)
         for a in asserts:
+            through = [value for alias, value in aliases.items() if _refers_to(a, alias)]
             if _refers_to(a, var):
                 dims |= _detail_dims(a, var)
+            elif through:
+                for value in through:
+                    dims |= _detail_dims(a, var, value)
             elif a.lineno > end:
                 dims.add("STATE_AFTER_REJECTION")
 

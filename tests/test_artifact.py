@@ -254,6 +254,42 @@ def test_declared_dependency_closes(tmp_path):
     assert evidence.status is StageStatus.PASS
 
 
+def test_a_dependency_declared_in_an_optional_extra_is_not_missing(tmp_path):
+    """DG-ENG-M4-04: a module only an extra provides was reported as provided by no declared dependency."""
+    root = closure_package(tmp_path / "extra", ["yaml"], submodule=True)
+    text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    write(root / "pyproject.toml", text.replace("dependencies = []\n", 'dependencies = []\n[project.optional-dependencies]\nyamlx = ["PyYAML>=6"]\n'))
+    closure = check(ADAPTER.qualify(root), "dependency_closure")
+    assert closure.status is StageStatus.PASS, closure
+    assert "yaml only with the optional extra(s) yamlx" in closure.detail
+
+
+def test_a_module_neither_a_dependency_nor_an_extra_provides_still_fails(tmp_path):
+    root = closure_package(tmp_path / "extra-other", ["yaml"], submodule=True)
+    text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    write(root / "pyproject.toml", text.replace("dependencies = []\n", 'dependencies = []\n[project.optional-dependencies]\nnone = []\n'))
+    closure = check(ADAPTER.qualify(root), "dependency_closure")
+    assert closure.status is StageStatus.FAIL and "yaml" in closure.detail
+
+
+def test_visible_sites_run_their_own_path_files(tmp_path):
+    """DG-ENG-M4-05: a module importable only through a .pth inside a visible site (pywin32's pywintypes) was missing."""
+    import subprocess
+    from assertiva.adapters.python_package import visible_sites_pth
+
+    site, hidden = tmp_path / "site", tmp_path / "hidden"
+    write(hidden / "pth_only_module.py", "VALUE = 7\n")
+    write(site / "provider.pth", f"{hidden}\n")
+    venv = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    python = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    purelib = subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    Path(purelib, "visible.pth").write_text(visible_sites_pth([str(site)]), encoding="utf-8")
+    done = subprocess.run([str(python), "-c", "import pth_only_module; print(pth_only_module.VALUE)"], capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, "7"), done.stderr
+
+
 def test_declared_dependency_unavailable_offline_is_unknown_not_pass(tmp_path):
     evidence = ADAPTER.qualify(closure_package(tmp_path / "missing", [], declared=["definitely-not-installed-pkg>=1"]))
     closure = check(evidence, "dependency_closure")

@@ -45,6 +45,34 @@ def test_structured_machine_code_and_field_are_observed(tmp_path):
     assert dims(tmp_path, body)["test_x"] == ("ERROR_TYPE", "MACHINE_CODE", "FIELD_OR_PATH")
 
 
+def test_assertions_through_an_alias_of_the_caught_error_are_observed(tmp_path):
+    """``error = excinfo.value`` then ``assert error.code``: the alias is the error, not state after the rejection."""
+    body = (
+        "def register(email):\n    raise ValidationError('INVALID_EMAIL', 'email')\n\n"
+        "def test_x():\n    with pytest.raises(ValidationError) as excinfo:\n        register('nope')\n"
+        "    error = excinfo.value\n    assert (error.code, error.field) == ('INVALID_EMAIL', 'email')\n"
+    )
+    assert dims(tmp_path, body)["test_x"] == ("ERROR_TYPE", "MACHINE_CODE", "FIELD_OR_PATH")
+
+
+def test_a_bound_part_of_the_caught_error_carries_its_name(tmp_path):
+    body = (
+        "def register(email):\n    raise ValidationError('INVALID_EMAIL', 'email')\n\n"
+        "def test_x():\n    with pytest.raises(ValidationError) as excinfo:\n        register('nope')\n"
+        "    details = excinfo.value.details\n    assert all(p.startswith('/email') for p in details)\n"
+    )
+    found = dims(tmp_path, body)["test_x"]
+    assert "STRUCTURED_CONTEXT" in found and "STATE_AFTER_REJECTION" not in found
+
+
+def test_a_qualified_class_named_exception_is_not_the_builtin(tmp_path):
+    """``pytest.fail.Exception`` is pytest's Failed; only ``Exception``/``builtins.Exception`` is broad."""
+    named = dims(tmp_path, "def test_x():\n    with pytest.raises(pytest.fail.Exception, match='took too long'):\n        pytest.fail('took too long')\n")
+    assert named["test_x"] == ("ERROR_TYPE", "MESSAGE")
+    builtin = dims(tmp_path, "import builtins\n\ndef test_x():\n    with pytest.raises(builtins.Exception):\n        int('x')\n")
+    assert builtin["test_x"] == ()
+
+
 def test_status_plus_structured_body_is_not_status_only(tmp_path):
     body = (
         "class R:\n    status_code = 422\n    def json(self):\n        return {'errors': [{'code': 'REQUIRED', 'field': 'email'}]}\n\n"

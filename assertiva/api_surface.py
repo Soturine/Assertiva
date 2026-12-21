@@ -1,0 +1,143 @@
+"""Declared API operations against the requests the tests make (AS-API-04, static part): which operations of an
+OpenAPI or Swagger document no test calls.
+
+The declared side is the project's own document (`openapi`/`swagger` at the top of a JSON or YAML file with `paths`).
+The called side is what the test sources say literally: Hurl, Bruno and Postman requests, and, in Python, JavaScript
+and JVM test files, a call such as `client.post("/transfers")`, `request(app).get('/x')`, MockMvc `get("/x")` or a
+helper taking `"POST", "/transfers"`. A path parameter on either side (`{id}`, `{{id}}`, `${id}`, `:id`) matches any
+one segment; a server or base-path prefix is accepted with or without it.
+
+The result is INFERRED: a URL built at runtime, a generated client, or a call through a wrapper the patterns do not
+know is not seen, so an operation listed may still be exercised. It is a lead for the agent, and it is emitted only
+when the tests make at least one literal request (otherwise nothing was seen and nothing is claimed).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+_SKIP = {"node_modules", ".git", "build", "dist", "venv", ".venv", "__pycache__", "target", "site-packages"}
+_SPEC_SUFFIXES = (".json", ".yaml", ".yml")
+_CALL = re.compile(r"(?<![\w$])\.?(get|post|put|patch|delete|head|options)\s*\(\s*[fr]?(['\"`])(?P<url>(?:/|https?://|\{\{|\$\{|\{)[^'\"`]*)\2",
+                   re.I)
+_PAIR = re.compile(r"(['\"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*[fr]?(['\"`])(?P<url>(?:/|https?://|\{\{|\$\{|\{)[^'\"`]*)\3")
+_PARAM = re.compile(r"^(?:\{\{?[^}]*\}?\}|\$\{[^}]*\}|:[A-Za-z_]\w*|<[^>]*>)$")
+
+
+def spec_operations(root: str | Path) -> list[dict]:
+    """[{file, method, path, prefix}] for every operation of every OpenAPI/Swagger document in the project."""
+    import yaml
+
+    root, out = Path(root), []
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP and not d.startswith(".")]
+        for name in files:
+            path = Path(current) / name
+            if not name.endswith(_SPEC_SUFFIXES) or path.stat().st_size > 5_000_000:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not re.search(r"""(?:^|[{,])\s*["']?(?:openapi|swagger)["']?\s*:""", text, re.M):  # a minified JSON too
+                continue
+            try:
+                data = json.loads(text) if name.endswith(".json") else yaml.safe_load(text)
+            except (ValueError, yaml.YAMLError):
+                continue
+            if not isinstance(data, dict) or not ({"openapi", "swagger"} & set(data)) or not isinstance(data.get("paths"), dict):
+                continue
+            prefix = _prefix(data)
+            rel = path.relative_to(root).as_posix()
+            for route, item in data["paths"].items():
+                if isinstance(item, dict):
+                    out += [{"file": rel, "method": m.upper(), "path": str(route), "prefix": prefix} for m in item if m in _METHODS]
+    return out
+
+
+def _prefix(data: dict) -> str:
+    if data.get("basePath"):
+        return str(data["basePath"]).rstrip("/")
+    servers = data.get("servers")
+    if isinstance(servers, list) and servers and isinstance(servers[0], dict):
+        return urlsplit(str(servers[0].get("url", ""))).path.rstrip("/")
+    return ""
+
+
+def path_of(url: str) -> str | None:
+    """The path a request URL names, without host, base variable, query or fragment; None when nothing is literal."""
+    url = url.strip()
+    url = re.sub(r"^(?:\{\{[^}]*\}\}|\$\{[^}]*\}|\{[A-Za-z_][\w.]*\})", "", url)  # {{base}}/x, ${base}/x, f"{base}/x"
+    if re.match(r"^https?://", url):
+        url = "/" + url.split("//", 1)[1].partition("/")[2]
+    url = re.split(r"[?#]", url, maxsplit=1)[0]
+    return url if url.startswith("/") else None
+
+
+def _segments(path: str) -> list[str]:
+    return [s for s in path.strip("/").split("/") if s]
+
+
+def _matches(call: list[str], route: list[str]) -> bool:
+    return len(call) == len(route) and all(c == r or _PARAM.match(c) or _PARAM.match(r) for c, r in zip(call, route))
+
+
+def test_calls(root: str | Path, files: list[str]) -> list[dict]:
+    """[{file, method, path}] of the literal requests in test source files and API collections."""
+    from .adapters.api_collections import collection_requests
+    from .adapters.hurl import entries, hurl_files
+
+    root, out = Path(root), []
+    for rel in sorted(set(files)):
+        if rel.endswith((".hurl", ".bru", ".json")):
+            continue
+        try:
+            text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in [*_CALL.finditer(text), *_PAIR.finditer(text)]:
+            method = (match.group(1) if match.re is _CALL else match.group(2)).upper()
+            path = path_of(match.group("url"))
+            if path:
+                out.append({"file": rel, "method": method, "path": path})
+    for path in hurl_files(root):
+        rel = path.relative_to(root).as_posix()
+        for entry in entries(path.read_text(encoding="utf-8", errors="replace")):
+            if path_of(entry.url):
+                out.append({"file": rel, "method": entry.method, "path": path_of(entry.url)})
+    out += [{"file": f, "method": m, "path": path_of(u)} for f, m, u in collection_requests(root) if path_of(u)]
+    return out
+
+
+def surface(root: str | Path, test_files: list[str]) -> dict | None:
+    """Declared operations, the ones a test calls, and the ones none does; None when there is no API document."""
+    operations = spec_operations(root)
+    if not operations:
+        return None
+    calls = test_calls(root, test_files)
+    exercised, missing = [], []
+    for op in operations:
+        routes = [_segments(op["path"])] + ([_segments(op["prefix"] + op["path"])] if op["prefix"] else [])
+        hit = [c for c in calls if c["method"] == op["method"] and any(_matches(_segments(c["path"]), r) for r in routes)]
+        (exercised if hit else missing).append({**{k: op[k] for k in ("method", "path", "file")}, "by": sorted({c["file"] for c in hit})[:5]})
+    return {"documents": sorted({op["file"] for op in operations}), "operations": len(operations), "calls": len(calls),
+            "exercised": exercised, "not_exercised": missing}
+
+
+def findings(view: dict | None) -> list:
+    from .models import Finding
+
+    if not view or not view["calls"] or not view["not_exercised"]:
+        return []
+    listed = [f"{op['method']} {op['path']}" for op in view["not_exercised"]]
+    return [Finding(
+        "API_OPERATION_NOT_EXERCISED", "Some operations declared in the API document are called by no test request seen in the source.",
+        {"documents": view["documents"], "operations": view["operations"], "exercised": len(view["exercised"]),
+         "count": len(listed), "operations_not_exercised": listed[:30], "basis": "INFERRED",
+         "why": "matched by method and path against literal requests in test files and API collections; a URL built at runtime, "
+                "a generated client or an unknown wrapper is not seen, so a listed operation may still be called"},
+        severity="info",
+        recommendation="add a test that calls each listed operation and checks its effect (not only its status), or record "
+                       "why it is out of scope")]

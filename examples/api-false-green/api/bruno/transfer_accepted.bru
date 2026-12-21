@@ -1,0 +1,22 @@
+meta {
+  name: transfer accepted (status only)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base}}/transfers
+  body: json
+}
+
+headers {
+  X-Owner: a
+}
+
+body:json {
+  {"from": "a", "to": "b", "amount": "30"}
+}
+
+assert {
+  res.status: eq 201
+}

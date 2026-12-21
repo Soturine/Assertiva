@@ -1,0 +1,20 @@
+{
+  "info": {"_postman_id": "00000000-0000-4000-8000-000000000001", "name": "transfers",
+           "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "item": [
+    {"name": "transfer accepted (status only)",
+     "request": {"method": "POST", "url": "{{base}}/transfers",
+                 "header": [{"key": "X-Owner", "value": "a"}],
+                 "body": {"mode": "raw", "raw": "{\"from\": \"a\", \"to\": \"b\", \"amount\": \"30\"}"}},
+     "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+       "pm.test(\"accepted\", function () {",
+       "  pm.response.to.have.status(201);",
+       "});"]}}]},
+    {"name": "account b is credited (read back)",
+     "request": {"method": "GET", "url": {"raw": "{{base}}/accounts/b", "host": ["{{base}}"], "path": ["accounts", "b"]}},
+     "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+       "pm.test(\"credited\", function () {",
+       "  pm.expect(pm.response.json().balance).to.eql(\"30\");",
+       "});"]}}]}
+  ]
+}

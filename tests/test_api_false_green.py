@@ -1,8 +1,9 @@
-"""Q-API-01 through the engine: a status-only API test stays green on a service that no longer persists the transfer,
-the read-back test fails, and the static signal names the status-only test before anything runs.
+"""Q-API-01 / AS-API-05 through the engine: under each planted semantic fault (persistence, amount, authorization,
+idempotency, state after rejection) the status-only tests stay green and the test that reads the effect back fails;
+the static signals name the status-only tests, in Python, Hurl, Bruno and Postman, before anything runs.
 
 Real HTTP on a loopback port (examples/api-false-green), the project's own unittest runner in Assertiva's disposable
-copy. The planted fault removes one line; the clean run is the control.
+copy. Each fault changes a few lines of `bank/app.py`; the clean run is the control.
 """
 
 import shutil
@@ -22,14 +23,31 @@ def _outcomes(report):
     return {name.rsplit(".", 1)[-1].rsplit("::", 1)[-1]: outcome for name, outcome in run["outcomes_by_invocation"].items()}
 
 
-def _copy(tmp_path, name, fault=False):
+FAULTS = {  # name: (original, planted, the test that must catch it)
+    "persistence": (PERSIST, "        pass  # planted fault: the transfer is accepted, never applied\n", "test_transfer_moves_the_amount"),
+    "amount": ("    store[target] += amount\n", "    store[target] += amount * 2  # planted fault: the wrong amount is credited\n",
+               "test_transfer_moves_the_amount"),
+    "authorization": ('        if self.headers.get("X-Owner") != data["from"]:\n            return self._send(403, {"error": "not_owner"})\n',
+                      "        # planted fault: the owner is not checked\n", "test_another_owner_is_refused"),
+    "idempotency": ("        if key in self.keys:\n            return self._send(200, {\"id\": self.keys[key]})\n",
+                    "        # planted fault: a repeated key applies again\n", "test_a_repeated_key_applies_once"),
+    "rejection_state": ('        if amount > self.store[data["from"]]:\n            return self._send(422, {"error": "insufficient_funds"})\n',
+                        '        self.store[data["from"]] -= amount  # planted fault: debited before the funds check, never restored\n'
+                        '        if self.store[data["from"]] < 0:\n            return self._send(422, {"error": "insufficient_funds"})\n'
+                        '        self.store[data["from"]] += amount\n', "test_an_overdraft_leaves_the_balance"),
+}
+STATUS_ONLY = {"test_transfer_is_accepted", "test_an_overdraft_is_refused"}
+
+
+def _copy(tmp_path, name, fault=None):
     root = tmp_path / name
     shutil.copytree(EXAMPLE, root, ignore=shutil.ignore_patterns("__pycache__"))
     if fault:
+        original, planted, _ = FAULTS[fault]
         app = root / "bank" / "app.py"
         text = app.read_text(encoding="utf-8")
-        assert PERSIST in text
-        app.write_text(text.replace(PERSIST, "        pass  # planted fault: the transfer is accepted, never applied\n"), encoding="utf-8")
+        assert text.count(original) == 1, fault
+        app.write_text(text.replace(original, planted), encoding="utf-8")
     return root
 
 
@@ -39,17 +57,26 @@ def test_the_status_only_test_is_named_before_anything_runs(tmp_path):
     named = {t for f in weak for t in f["evidence"].get("tests", [])}
     assert any("test_transfer_is_accepted" in t for t in named)
     assert not any("test_transfer_moves_the_amount" in t for t in named)  # control: the read-back test is not weak
-    hurl = {t for f in weak if f["evidence"].get("language") == "hurl" for t in f["evidence"]["tests"]}
-    assert hurl == {"api/transfer_accepted.hurl"}  # the same pair as a Hurl collection, read the same way
+    by_language = {f["evidence"].get("language"): set(f["evidence"]["tests"]) for f in weak}
+    assert by_language["hurl"] == {"api/transfer_accepted.hurl"}  # the same pair as a Hurl collection, read the same way
+    assert by_language["bruno"] == {"api/bruno/transfer_accepted.bru"}
+    assert by_language["postman"] == {"api/postman/transfers.postman_collection.json::transfer accepted (status only)"}
+    [surface] = [f for f in report["findings"] if f["code"] == "API_OPERATION_NOT_EXERCISED"]
+    assert surface["evidence"]["operations_not_exercised"] == ["GET /transfers/{id}"] and surface["evidence"]["exercised"] == 2
 
 
 @pytest.mark.integration
-def test_a_planted_persistence_fault_leaves_the_status_only_test_green(tmp_path):
+def test_the_clean_service_passes_every_test(tmp_path):
     clean = _outcomes(run_audit(_copy(tmp_path, "clean"), execute=True, python=sys.executable))
-    assert clean == {"test_transfer_is_accepted": "PASSED", "test_transfer_moves_the_amount": "PASSED"}  # clean control
-    faulty = _outcomes(run_audit(_copy(tmp_path, "faulty", fault=True), execute=True, python=sys.executable))
-    assert faulty["test_transfer_is_accepted"] == "PASSED"  # the false green
-    assert faulty["test_transfer_moves_the_amount"] == "FAILED"  # the read-back observes the missing effect
+    assert len(clean) == 6 and set(clean.values()) == {"PASSED"}, clean  # the control
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("fault", sorted(FAULTS))
+def test_each_planted_fault_leaves_the_status_only_tests_green(tmp_path, fault):
+    outcomes = _outcomes(run_audit(_copy(tmp_path, fault, fault=fault), execute=True, python=sys.executable))
+    assert {name: outcomes[name] for name in STATUS_ONLY} == dict.fromkeys(STATUS_ONLY, "PASSED"), outcomes  # the false green
+    assert outcomes[FAULTS[fault][2]] == "FAILED", outcomes  # the effect read back observes the fault
 
 
 def test_a_status_unpacked_into_a_local_name_is_still_status_only(tmp_path):

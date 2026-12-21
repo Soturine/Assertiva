@@ -400,11 +400,13 @@ def link_installed(copy: str | Path, origin: str | Path, names, local_only=()) -
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         keep_local = set(local_only)
-        if any(entry.name in keep_local for entry in os.scandir(source)):
+        if keep_local:
             # Linking the whole directory let runners write their caches into the project through
             # the link, which the read-only guard then rejected after the run. A real directory
             # whose children are linked keeps the installed packages shared while the entries the
             # adapters declare (``local_only``) stay in the copy; the runner recreates them there.
+            # This holds whether or not a cache exists yet: a freshly installed node_modules has
+            # none, and the first run would otherwise create it inside the project through the link.
             target.mkdir()
             for entry in os.scandir(source):
                 if entry.name in keep_local:

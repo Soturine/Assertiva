@@ -4,6 +4,24 @@
 
 ### Fixed
 
+- **Failures caused by a declared dependency missing from the interpreter had no cause** (#22): auditing a unittest project (VozNativa) with an interpreter without PyYAML gave 61 collection errors and 482 failing invocations with no recommendation, next to an `ENVIRONMENT_NOT_PREPARED` that already knew why. Three causes, fixed with a test red before each: a missing module that is not one of the project paths the failure shows is now `INFRASTRUCTURE` (it was right before only by the accident fixed in #21); unittest load errors now carry the same cause record as pytest's collection errors; a load error's traceback keeps its head and its tail when bounded (the line naming the missing module was cut in 21 of 61). Failing invocations get the same attribution when at least half of them say a third-party module is missing while the environment was not prepared, with the count stated: on the same audit, "449 of 482 failing invocations say a third-party module is missing from the interpreter (yaml) … read the remaining 33 after that".
+- **A product `FileNotFoundError` was blamed on the environment** (#21): the case-insensitive `ENOTFOUND` (a DNS code) matched inside "FileNotFoundError" and "ModuleNotFoundError", so a missing file in product code was `INFRASTRUCTURE` with the basis "eNotFound". Network and system error codes now match as whole words. Found in the VozNativa dogfood.
+- The execution manifest keeps every declared invocation of a multi-part run (`parts`: argv, declared command and source, status, exit code, invocations), and the report page lists one command per part; before, the manifest's one command was the first part's and reproduced 43 of 325 tests (AXF-DF-01, Derivanta Framework dogfood).
+- `EXCESSIVE_MOCKING` (Python) counts distinct replaced targets, an attribute of `patch.object` included, and no longer counts captured output (`print`, `sys.stdout`, `sys.stderr`): the same patch in three `with` blocks was counted three times (AXF-DF-02; five false positives in the Derivanta Framework).
+- A suite declared twice still runs once, and the evidence now says where else it was declared (`also_declared_in`) (AXF-DF-03).
+
+[Derivanta Framework dogfood intake](docs/assurance/DERIVANTA_FRAMEWORK_DOGFOOD_INTAKE_2026-12-20.md).
+
+- Vitest 5's file-system module cache (`node_modules/.vitest-cache`) stays in the disposable copy. Before, the run wrote it into the audited project, and the read-only guard stopped the audit with exit 3 and no report (AXF-TSM-01, TypeScript monorepo dogfood).
+- Declared tool caches stay in the copy even when none exists yet. A freshly installed `node_modules` was linked whole, so the first run created its cache inside the project (AXF-TSM-02).
+- A full run that leaves test files of an executed language unrun reports `TEST_FILES_NOT_EXECUTED` and names them in the claim boundary. Before, a Playwright suite in a workspace package was counted statically and its absence from the run was not mentioned (AXF-TSM-03).
+- JavaScript oracles:
+  - a comparison with zero is `EXISTENCE` only for a size or position (`.length`, `.size`, `indexOf`, …); a sign contract such as `expect(screenX(p)).toBeLessThan(0)` is not weak (AXF-TSM-04);
+  - `STATUS_ONLY` needs an HTTP status as the expected value; `expect(r.status).toBe('region-only')` is a value (AXF-TSM-05).
+- The Vitest and Jest run limitations no longer say JavaScript tests have no static oracle analysis (AXF-TSM-06).
+
+[TypeScript monorepo dogfood intake](docs/assurance/TYPESCRIPT_MONOREPO_DOGFOOD_INTAKE_2026-12-20.md).
+
 Derivanta Engine dogfood ([record](docs/dogfood/derivanta-engine-m4/README.md)):
 
 - `pytest.raises(pytest.fail.Exception)` and other qualified classes whose name ends in `Exception` are no longer broad error expectations; only the builtin is (DG-ENG-M4-01).

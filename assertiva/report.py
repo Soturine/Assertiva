@@ -259,7 +259,16 @@ def execution_manifest(root: Path, baseline, current: StateEvidence, started: st
         "runs": [{"adapter": run.adapter_id, "provenance": run.metadata.get("provenance") or ("EXTERNAL_UNVERIFIED" if run.mode == "report" else "ENGINE_EXECUTED"),
                   "command": [redact(str(c)) for c in run.command], "exit_code": run.exit_code, "wall_clock_s": run.wall_clock_s,
                   "status": run.status.value, "invocations": len(run.invocations), "mode": run.mode,
-                  "limits": run.metadata.get("limits")} for run in current.runs],
+                  "limits": run.metadata.get("limits"),
+                  # several declared invocations (AXF-05) run as parts (AXF-DF-01): `command` is only the first part's, so each
+                  # part's own argv, exit status and count are kept here; without them the manifest reproduces one part
+                  **({"parts": [{"command": [redact(str(c)) for c in part.get("argv") or ()] or None,
+                                 "declared": part.get("command"), "declared_in": part.get("declared_in"),
+                    "also_declared_in": part.get("also_declared_in") or [],
+                                 "status": part.get("status"), "exit_code": part.get("exit_code"),
+                                 "invocations": part.get("invocations"), "reason": part.get("reason")}
+                                for part in run.metadata["declared_invocations"]]}
+                     if run.metadata.get("declared_invocations") else {})} for run in current.runs],
         # each run and each artifact qualification side by side: two outcomes for one revision can differ by limit,
         # selection or environment, and this says which (AG-12)
         "comparison": _run_comparison(current),

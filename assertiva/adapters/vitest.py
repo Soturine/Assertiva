@@ -29,7 +29,7 @@ _PROVIDERS = {"@vitest/coverage-v8": "v8", "@vitest/coverage-istanbul": "istanbu
 FORMAT_LIMITS = [
     "Vitest's JSON report does not name the project a test ran in; a file included by several projects appears once per project",
     "after retries Vitest reports the final status; a pass after failed attempts is recognized by the failure messages it keeps, the attempt count is unknown",
-    "no static oracle or negative-path analysis exists for JavaScript tests yet; those signals are UNKNOWN",
+    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): imported helpers and custom matchers are not followed",
 ]
 
 
@@ -61,7 +61,7 @@ class VitestAdapter:
             AdapterCapability("table_case_identity", s, "by source location (--includeTaskLocation)"),
             AdapterCapability("coverage", SupportLevel.UNKNOWN, "the project's installed @vitest/coverage-v8 or -istanbul, json-summary"),
             AdapterCapability("project_identity", u, "the JSON report does not name the project"),
-            AdapterCapability("static_oracle_analysis", u),
+            AdapterCapability("static_oracle_analysis", SupportLevel.UNKNOWN, "lexical JavaScript test facts (see test effectiveness)"),
         )
 
     def _blocked(self, reason: str, **fields) -> RunEvidence:

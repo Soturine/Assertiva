@@ -24,6 +24,7 @@ from assertiva.sanitize import sanitize_message
 from assertiva.verification import SupportLevel
 
 from .base import AdapterCapability
+from .pytest_native import collection_cause
 from .python_discovery import declared_invocations, declared_runners, python_runners
 from .python_static import PythonStatic, copy_identity_module, measured_coverage, session_facts
 
@@ -81,6 +82,11 @@ def normalize(records: list[dict], adapter_id: str, exit_code: int | None, expec
             run.metadata.setdefault("error_sources", {})[name] = name.replace(".", "/") + ".py"
             # exported text: sanitized like pytest's collection causes (credentials, tokens, e-mails, absolute paths)
             run.metadata.setdefault("load_errors", {})[name] = sanitize_message(record.get("message"), 1000)
+            # the same cause record as pytest's collection errors, so what reads them (the environment attribution of
+            # an unprepared interpreter) works for unittest projects too (VozNativa dogfood, issue #22)
+            detail = collection_cause(record.get("message"))
+            run.metadata.setdefault("collection_error_causes", {})[name] = detail["cause"]
+            run.metadata.setdefault("collection_error_details", {})[name] = detail
         elif kind == "fixture":
             outcome = _OUTCOMES.get(record.get("outcome"), Outcome.ERROR)
             run.invocations.append(TestInvocation(
@@ -161,15 +167,17 @@ class _RecordingRunner(PythonStatic):
         """The project's declared invocations of this runner, each with its arguments and directory, one per distinct
         (arguments, directory): the same suite declared by two steps runs once. Empty when nothing is declared or a
         declaration cannot be read (then the defaults run)."""
-        plan, seen = [], set()
+        plan, seen = [], {}
         for inv in declared_invocations(root).get(self.runner, []):
             args = self._args_from(inv["command"])
             if args is None:
                 return []
             key = (tuple(_strip_cosmetic(args)), inv["directory"])
-            if key not in seen:
-                seen.add(key)
-                plan.append({"command": inv["command"], "args": args, "directory": inv["directory"], "source": inv["source"]})
+            if key in seen:  # run once, but the evidence says where else it was declared (AXF-DF-03), not silently
+                seen[key].setdefault("also_declared_in", []).append(inv["source"])
+                continue
+            seen[key] = {"command": inv["command"], "args": args, "directory": inv["directory"], "source": inv["source"]}
+            plan.append(seen[key])
         return plan
 
     def _declared_args(self, root: Path) -> tuple[list[str], str | None]:
@@ -191,6 +199,8 @@ class _RecordingRunner(PythonStatic):
         parts, statuses, identities = [], [], []
         for part in plan:
             record = {"command": part["command"], "declared_in": part["source"], "directory": part["directory"] or "."}
+            if part.get("also_declared_in"):
+                record["also_declared_in"] = list(part["also_declared_in"])
             if part["directory"]:
                 record |= {"status": "NOT_RUN", "reason": "runs in another working directory, which is not reproduced"}
                 statuses.append(StageStatus.UNKNOWN)
@@ -200,7 +210,7 @@ class _RecordingRunner(PythonStatic):
             identities.append(run.metadata)
             merged.invocations += run.invocations
             merged.collection_errors += run.collection_errors
-            for key in ("error_sources", "load_errors"):
+            for key in ("error_sources", "load_errors", "collection_error_causes", "collection_error_details"):
                 merged.metadata.setdefault(key, {}).update(run.metadata.get(key) or {})
             merged.limitations += [f"{part['command']}: {lim}" for lim in run.limitations if lim != self.collect_limit()]
             merged.wall_clock_s = (merged.wall_clock_s or 0) + (run.wall_clock_s or 0)

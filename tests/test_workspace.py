@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from assertiva.candidate import CandidateChangeKind
@@ -243,6 +245,58 @@ def test_node_adapters_keep_their_caches_in_the_copy_through_runnable_copy(tmp_p
     try:
         assert not is_link(copy / "node_modules") and is_link(copy / "node_modules" / "vitest")
         write(copy / "node_modules" / ".vite" / "deps" / "_metadata.json", '{"changed": true}')
+    finally:
+        remove_tree(copy)
+    assert tree_fingerprint(origin) == before
+
+
+def test_vitest_5_module_cache_stays_in_the_copy(tmp_path):
+    """Found dogfooding a TypeScript monorepo on Vitest 5.1: its file-system module cache defaults to
+    node_modules/.vitest-cache at the workspace root (DEFAULT_CACHE_DIRNAME in vitest's cli-api). The entry was
+    not declared, so the copy linked it and the run wrote 235 cache files into the audited project; the
+    read-only guard then stopped the audit (exit 3, no report)."""
+    from assertiva.adapters.vitest import VitestAdapter
+    from assertiva.evidence import local_cache_entries
+    from assertiva.workspace import is_link, link_installed, remove_tree, tree_fingerprint
+
+    assert ".vitest-cache" in local_cache_entries([VitestAdapter()])
+    origin = tmp_path / "project"
+    write(origin / "node_modules" / "vitest" / "index.js", "")
+    write(origin / "node_modules" / ".vite" / "deps" / "_metadata.json", "{}")
+    write(origin / "node_modules" / ".vitest-cache" / "0a1b", "cached module")
+    before = tree_fingerprint(origin)
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    link_installed(copy, origin, ["node_modules"], local_only=tuple(local_cache_entries([VitestAdapter()])))
+    try:
+        assert not os.path.lexists(copy / "node_modules" / ".vitest-cache")
+        assert is_link(copy / "node_modules" / "vitest")
+        write(copy / "node_modules" / ".vitest-cache" / "0a1b", "rewritten by the run")
+        write(copy / "node_modules" / ".vitest-cache" / "ffee", "new entry")
+    finally:
+        remove_tree(copy)
+    assert tree_fingerprint(origin) == before
+
+
+def test_caches_created_by_the_first_run_stay_in_the_copy(tmp_path):
+    """A freshly installed node_modules has no cache yet. Linking it whole then let the first run create
+    .vite / .vitest-cache inside the project through the link: the declared caches must stay local whether or
+    not they already exist."""
+    from assertiva.workspace import is_link, link_installed, remove_tree, tree_fingerprint
+
+    origin = tmp_path / "project"
+    write(origin / "node_modules" / "vitest" / "index.js", "")
+    write(origin / "node_modules" / ".bin" / "vitest", "#!/bin/sh")
+    before = tree_fingerprint(origin)
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    assert link_installed(copy, origin, ["node_modules"], local_only=(".vite", ".vitest-cache")) == ["node_modules"]
+    modules = copy / "node_modules"
+    try:
+        assert modules.is_dir() and not is_link(modules)
+        assert is_link(modules / "vitest") and is_link(modules / ".bin")
+        write(modules / ".vitest-cache" / "0a1b", "created by the first run")
+        write(modules / ".vite" / "deps" / "_metadata.json", "{}")
     finally:
         remove_tree(copy)
     assert tree_fingerprint(origin) == before

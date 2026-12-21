@@ -419,6 +419,9 @@ def _imported_files(tree, path: Path, root: Path) -> dict[str, str]:
     return out
 
 
+_OUTPUT_CAPTURE = frozenset({"builtins.print", "print", "sys.stdout", "sys.stderr"})
+
+
 def _in_uncalled_stub(item: ast.AST, node: ast.AST, parents: dict) -> bool:
     """Whether ``item`` sits in a function defined inside the test that the test never calls itself: it stands in for
     a slow or stuck collaborator handed to the code under test, so its sleep is the stimulus, not a wait."""
@@ -440,6 +443,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
     oracles = tuple(dict.fromkeys(_PY_ORACLES.get(k, "VALUE") for k in kinds))
     parents = {child: parent for parent in ast.walk(node) for child in ast.iter_child_nodes(parent)}
     asserts, signature, doubles, smells = [], [], [], []
+    replaced: set[str] = set()  # distinct things replaced, for EXCESSIVE_MOCKING (the same patch in two blocks is one)
     boundaries, simulated, surfaces = set(), set(), set()
     basis = _basis_signals(ast.unparse(node))
     # a snapshot fixture (syrupy, snapshottest) is a parameter; a local variable named snapshot is not one
@@ -474,6 +478,9 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
             if leaf in ("patch", "object", "setattr") or name.endswith(("mock.patch", "mocker.patch")):
                 target = ast.unparse(item.args[0]) if item.args else name
                 doubles.append(target.strip("'\""))
+                # `patch.object(mod, "A")` and `patch.object(mod, "B")` replace two things, not one `mod`
+                attribute = item.args[1].value if leaf == "object" and len(item.args) > 1 and isinstance(item.args[1], ast.Constant) else None
+                replaced.add(f"{target.strip(chr(39) + chr(34))}.{attribute}" if isinstance(attribute, str) else target.strip(chr(39) + chr(34)))
             lowered = name.lower()
             if re.search(r"(^|\.)(client|async_client|api_client)\.(get|post|put|patch|delete|head|options)$", lowered):
                 boundaries.add("HTTP")
@@ -499,6 +506,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
         text = ast.unparse(deco)
         if "patch" in text:
             doubles.append(text)
+            replaced.add(text)
         if re.search(r"responses\.activate|respx\.mock", text):
             simulated.add("NETWORK")
             boundaries.add("NETWORK")
@@ -544,7 +552,9 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
     _, _, unobserved = negative_path_evidence(node)
     if unobserved:
         smells.append("UNAWAITED_ASYNC")
-    if len([d for d in doubles if d]) >= 4:
+    # capturing or silencing output (print, sys.stdout, sys.stderr) replaces no collaborator of the code under test;
+    # counted, a test that runs the real code with its output captured in three blocks looked over-mocked (AXF-DF-02)
+    if len({r for r in replaced if r and r not in _OUTPUT_CAPTURE}) >= 4:
         smells.append("EXCESSIVE_MOCKING")
     if oracles == ("SNAPSHOT",):
         smells.append("SNAPSHOT_ONLY")
@@ -858,6 +868,12 @@ def _js_files(root: Path) -> list[Path]:
     return _walk(root, lambda p: bool(_JS_FILE.search("/" + p.relative_to(root).as_posix())))
 
 
+# An HTTP status as the expected value: a 1xx-5xx literal or a named status constant (StatusCodes.OK, HttpStatus.CREATED).
+_JS_HTTP_STATUS = re.compile(r"^(?:[1-5]\d\d|[\w.]*(?:Status|HTTP|Http)\w*\.\w+)$")
+# A size or position: the only arguments for which "> 0" / ">= 1" / "> -1" means "something is there".
+_JS_COUNT_LIKE = re.compile(r"(?:\.(?:length|size|count|childElementCount)\b|\bcount\w*\s*\(|Count\b|\.(?:indexOf|lastIndexOf|findIndex|search)\s*\()")
+
+
 def _js_oracle(arg: str, matcher: str, expected: str) -> str:
     if matcher in _JS_ORACLES:
         return _JS_ORACLES[matcher]
@@ -865,9 +881,16 @@ def _js_oracle(arg: str, matcher: str, expected: str) -> str:
         return "SPECIFIC_ERROR" if expected.strip(" )") else "BROAD_ERROR"
     if matcher == "not" or matcher in ("toBeNull", "toBeUndefined"):
         return "VALUE"
-    if re.search(r"\.status(Code)?\s*(\(\))?\s*$", arg.strip()) and matcher in ("toBe", "toEqual", "toStrictEqual"):
+    # `expect(res.status).toBe(200)` checks only the status; `expect(result.status).toBe('region-only')` checks a domain
+    # state with a specific value (found dogfooding a TypeScript monorepo, where every such test was mislabeled)
+    if (re.search(r"\.status(Code)?\s*(\(\))?\s*$", arg.strip()) and matcher in ("toBe", "toEqual", "toStrictEqual")
+            and _JS_HTTP_STATUS.match(expected.strip(" )"))):
         return "STATUS_ONLY"
-    if matcher in ("toBeGreaterThan", "toBeGreaterThanOrEqual", "toBeLessThan") and expected.strip(" )") in ("0", "-1"):
+    # `expect(items.length).toBeGreaterThan(0)` only says something exists; `expect(screenX(p)).toBeLessThan(0)` or
+    # `expect(signedArea(poly)).toBeGreaterThan(0)` is a sign contract and is classified like any other comparison
+    bound = expected.strip(" )")
+    if _JS_COUNT_LIKE.search(arg) and (
+            (matcher == "toBeGreaterThan" and bound in ("0", "-1")) or (matcher == "toBeGreaterThanOrEqual" and bound in ("0", "1"))):
         return "EXISTENCE"
     return "VALUE"
 

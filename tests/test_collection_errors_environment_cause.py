@@ -85,3 +85,60 @@ def test_the_audit_attributes_them_end_to_end(tmp_path, capsys):
     assert collection["evidence"]["dominant_cause"]["origin"] == "ENVIRONMENT"
     assert collection["evidence"]["dominant_cause"]["missing_modules"] == {"assertiva_missing_thirdparty_xyz": 1}
     assert collection["recommendation"].startswith("all 1 collection errors are third-party modules missing")
+
+
+def test_a_unittest_project_gets_the_same_attribution(tmp_path):
+    """Found in the VozNativa dogfood (2026-12-20): a unittest project whose interpreter lacks a declared dependency
+    (PyYAML) had 61 load errors and no cause. The unittest adapter kept the loader's message under ``load_errors``
+    only, so the attribution, which reads ``collection_error_details``, never saw it."""
+    import sys
+
+    from assertiva.adapters.unittest_native import UnittestAdapter
+
+    project = tmp_path / "p"
+    (project / "tests").mkdir(parents=True)
+    (project / "tests" / "test_config.py").write_text(
+        "import unittest\nimport missing_dependency_xyz\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
+        "        self.assertTrue(True)\n", encoding="utf-8")
+    run = UnittestAdapter(python=sys.executable).run(project, args=["discover", "-s", "tests"])
+    assert run.collection_errors == ["test_config"]
+    cause = environment_collection_cause([run], BLOCKED_ENV, project)
+    assert cause is not None and cause["missing_modules"] == {"missing_dependency_xyz": 1}
+
+
+def test_a_long_import_traceback_keeps_the_exception_that_ended_it():
+    """VozNativa dogfood: 21 of 61 unittest load errors had the missing-module line beyond the first 1000 characters
+    of the loader's traceback (a deep import chain), so it was cut and the attribution saw another line."""
+    from assertiva.adapters._unittest_evidence import _message
+
+    frames = "".join(f'  File "pkg/module_{i}.py", line {i}, in <module>\n    from pkg import module_{i + 1}\n'
+                     for i in range(30))
+    err = ImportError("Failed to import test module: test_deep\nTraceback (most recent call last):\n" + frames
+                      + "ModuleNotFoundError: No module named 'missing_dependency_xyz'\n")
+    message = _message((ImportError, err, None))
+    assert len(message) <= 1000
+    assert message.startswith("ImportError: Failed to import test module: test_deep")
+    assert message.rstrip().endswith("No module named 'missing_dependency_xyz'")
+
+
+def test_failing_tests_most_of_which_lack_a_third_party_module_are_attributed_with_their_count(tmp_path):
+    """VozNativa dogfood: 404 of 482 failing invocations (setUpClass and imports inside tests) said
+    "No module named 'yaml'" with no file and line, so grouping by raise site never named the cause."""
+    from assertiva.audit import environment_failure_cause
+    from assertiva.models import Outcome
+
+    def inv(message, outcome=Outcome.ERROR):
+        return SimpleNamespace(outcome=outcome, message=message)
+
+    missing = [inv("ModuleNotFoundError: No module named 'yaml'") for _ in range(3)]
+    other = [inv("AssertionError: 3 != 4", Outcome.FAILED)]
+    run = SimpleNamespace(invocations=[*missing, *other, inv(None, Outcome.PASSED)], mode="execute")
+    cause = environment_failure_cause([run], BLOCKED_ENV, tmp_path)
+    assert cause["origin"] == "ENVIRONMENT" and cause["count"] == 3 and cause["of"] == 4
+    assert cause["missing_modules"] == {"yaml": 3}
+    # a prepared environment, a minority, or the project's own package decide nothing
+    assert environment_failure_cause([run], [], tmp_path) is None
+    minority = SimpleNamespace(invocations=[missing[0], *other * 2], mode="execute")
+    assert environment_failure_cause([minority], BLOCKED_ENV, tmp_path) is None
+    (tmp_path / "yaml").mkdir()
+    assert environment_failure_cause([run], BLOCKED_ENV, tmp_path) is None

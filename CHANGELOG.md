@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.
+
 ### Added
 
 - **API collections in the test model** (AS-API-01/02, PR #20 proposal): Hurl files are read into the shared test facts with their entries, oracle kinds (status-only, presence, value, implicit header/body checks, self-captured tautology, no assertion) and a target policy (loopback ALLOWED, outside host REFUSED, variable UNKNOWN) decided before anything would run. API collection runners (`hurl`, `bru run`, `newman run`, `postman collection`, `inso run`) are test checks in CI, and reproducing one needs consent for the exact command. Assertiva does not execute Hurl itself; its JUnit output is read with `--test-results`.

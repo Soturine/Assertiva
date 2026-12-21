@@ -341,3 +341,23 @@ def test_a_report_write_that_fails_leaves_the_previous_report_whole(two_weak, mo
         report_module.write_report({**report, "run_id": "f" * 16}, folder, "audit")
     assert (folder / "audit.json").read_bytes() == json_before and (folder / "audit.html").read_bytes() == html_before
     assert not list(folder.glob("*.tmp"))
+
+
+def test_accented_and_non_latin_text_round_trips_through_a_legacy_console_encoding(two_weak, tmp_path, capsys):
+    """AQ-14: an assessment written in Portuguese with symbols outside cp1252 survives the CLI's JSON output, the stored
+    report and the page, with the console encoding a Windows pipe gets (cp1252)."""
+    import os
+    import subprocess
+
+    report = _audit(two_weak, capsys)
+    summary = "Avaliação: ação ✓ 測試 — ok"
+    path = _write_assessment(tmp_path, _assess(report, summary=summary))
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    done = subprocess.run([sys.executable, "-m", "assertiva.cli", "audit", str(two_weak), "--assessment", path, "--output", "json"],
+                          capture_output=True, env=env, timeout=600)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-800:]
+    out = json.loads(done.stdout.decode("cp1252"))
+    assert out["assessment"]["summary"] == summary
+    stored = Path(out["report_path"]).with_suffix(".json")
+    assert json.loads(stored.read_text(encoding="utf-8"))["assessment"]["summary"] == summary
+    assert "ação ✓ 測試" in Path(out["report_path"]).read_text(encoding="utf-8")

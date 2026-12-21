@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .adapters import artifact_adapters, runner_adapters, static_providers
 from .adapters.coverage_reports import load_coverage_report
+from .sanitize import named_path
 from .adapters.junit import load_junit  # noqa: F401  (kept for callers importing it from here)
 from .adapters.portable_results import load_results, to_ctrf
 from .adapters.accessibility import findings as accessibility_findings, load_accessibility
@@ -209,7 +210,7 @@ def environment_summary(prepared: environment.Prepared, executed: bool) -> dict:
         if executed else [],
         "requirements": prepared.requirements, "steps": [step.__dict__ for step in prepared.steps], "services": prepared.services,
         "tools": prepared.tools, "interpreter": prepared.python,
-        "workspace": {"path": str(prepared.workspace), "removed_at_end": True} if prepared.workspace else None,
+        "workspace": {"path": named_path(prepared.workspace), "removed_at_end": True} if prepared.workspace else None,
     }
 
 

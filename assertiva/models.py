@@ -252,6 +252,10 @@ class CoverageSummary:
     product_counts: dict[str, dict[str, int]] = field(default_factory=dict)  # counts without test files, when per-file data exists
     files: int | None = None
     test_files: int | None = None
+    # covered/total per kind for every file the report names (#18): the totals alone cannot answer "what about this module"
+    per_file: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
+    source_sha256: str | None = None  # of the raw report bytes as read; not of any sanitized form
+    source_retained: bool | None = None  # whether `source` still exists when the report is written (None: not checked)
 
     def percent(self, kind: str) -> float | None:
         count = self.counts.get(kind)

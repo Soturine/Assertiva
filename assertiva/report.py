@@ -104,7 +104,7 @@ def state_summary(state: StateEvidence | None) -> dict | None:
                 "matrix": dict(run.metadata.get("matrix") or {}),
                 "attachments": sum(len(v) for v in (run.metadata.get("attachments") or {}).values()),
                 # what the run really used: the copy of the code it imported, its temp root, its interpreter, its limits
-                "source_identity": run.metadata.get("source_identity"), "temp_root": run.metadata.get("temp_root"),
+                "source_identity": run.metadata.get("source_identity"), "temp_root": _named_temp_root(run.metadata.get("temp_root")),
                 "interpreter": run.metadata.get("interpreter"), "limits": run.metadata.get("limits"),
                 # each invocation's outcome, so one test's evidence can be read back (assertiva explain)
                 "outcomes_by_invocation": {inv.invocation_id: inv.outcome.value for inv in run.invocations if inv.outcome is not None},
@@ -117,10 +117,42 @@ def state_summary(state: StateEvidence | None) -> dict | None:
         "mutation": [_mutation_summary(run) for run in state.mutation],
         "artifacts": to_jsonable(state.artifacts),
         "negative_paths": {k: list(v) for k, v in state.negative_paths.items()},
-        "coverage": [{**to_jsonable(c), "origin": c.origin or origin} for c, origin in
+        "coverage": [_coverage_entry(c, c.origin or origin) for c, origin in
                      ([(c, "INGESTED") for c in state.coverage] or [(run.coverage, "MEASURED") for run in state.runs if run.coverage])],
         "limitations": list(state.limitations),
     }
+
+
+RAW_NOT_RETAINED = ("the raw coverage report was temporary and is not retained (its sha256 is kept); the per-file numbers are kept in "
+                    "this report")
+
+
+def _coverage_entry(summary, origin: str) -> dict:
+    """A coverage record that says whether its raw report still exists and does not carry the local profile (#18): a
+    pointer to a deleted temporary file is replaced by its named-root form, and the loss is a stated limitation."""
+    from .sanitize import named_path
+
+    entry = {**to_jsonable(summary), "origin": origin}
+    if summary.source and summary.error is None:
+        sources = [s.strip() for s in str(summary.source).split(",")]  # a merged record names several reports
+        retained = all(Path(s).exists() for s in sources)
+        entry["source_retained"] = retained if summary.source_retained is None else summary.source_retained and retained
+        if not entry["source_retained"] and RAW_NOT_RETAINED not in entry["limitations"]:
+            entry["limitations"] = [*entry["limitations"], RAW_NOT_RETAINED]
+        entry["source"] = ", ".join(named_path(s) for s in sources)
+    elif summary.source:
+        entry["source"] = named_path(summary.source)
+    entry["per_file"] = {named_path(k) if Path(k).is_absolute() else k: v for k, v in (summary.per_file or {}).items()}
+    entry["paths"] = "named-roots"  # redaction state: absolute paths under the temp or home directory are written relative to them
+    return entry
+
+
+def _named_temp_root(record):
+    from .sanitize import named_path
+
+    if not isinstance(record, dict) or not record.get("path"):
+        return record
+    return {**record, "path": named_path(record["path"])}
 
 
 def survivor_sites(run) -> list[dict]:

@@ -6,7 +6,9 @@ whenever the format has them; a report with rates only says its denominators are
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -44,6 +46,18 @@ def _per_file(per_file: dict[str, dict[str, dict[str, int]]]) -> dict:
     return {"product_counts": product, "files": len(per_file), "test_files": tests}
 
 
+def _relative(name: str, root: Path | None) -> str:
+    """A per-file key relative to the run's root when it lies inside it (Istanbul and Cobertura write absolute paths of
+    the disposable copy); otherwise as the report wrote it, with forward slashes."""
+    name = str(name)
+    if root is not None and os.path.isabs(name):
+        try:
+            return Path(os.path.normcase(name)).relative_to(Path(os.path.normcase(str(root)))).as_posix()
+        except ValueError:
+            pass
+    return name.replace("\\", "/")
+
+
 def _summary(path: Path, tool: str, counts: dict, line=None, branch=None, limitations=(), per_file=None) -> CoverageSummary:
     summary = CoverageSummary(line_percent=line, branch_percent=branch, source=str(path), counts=counts, tool=tool,
                               limitations=tuple(limitations))
@@ -51,7 +65,8 @@ def _summary(path: Path, tool: str, counts: dict, line=None, branch=None, limita
     if not per_file:
         limitations = (*limitations, "the report has no per-file numbers: coverage of product code apart from test code is unknown")
     return CoverageSummary(line_percent=summary.percent("line"), branch_percent=summary.percent("branch"),
-                           source=str(path), counts=counts, tool=tool, limitations=tuple(limitations), **extra)
+                           source=str(path), counts=counts, tool=tool, limitations=tuple(limitations), per_file=dict(per_file or {}),
+                           **extra)
 
 
 def _coverage_py(path: Path, data: dict) -> CoverageSummary:
@@ -115,7 +130,17 @@ def _cobertura(path: Path, root: ET.Element) -> CoverageSummary:
         line = float(root.get("line-rate")) * 100 if root.get("line-rate") is not None else None
         branch = float(root.get("branch-rate")) * 100 if root.get("branch-rate") is not None else None
         limitations.append("the Cobertura report has rates but no counts: its denominators are unknown")
-    return _summary(path, "cobertura", counts, line=line, branch=branch, limitations=limitations)
+    per_file: dict[str, dict[str, dict[str, int]]] = {}
+    for cls in root.iter("class"):  # a file can hold several classes: their lines are summed, a line counted once
+        name = cls.get("filename")
+        if not name:
+            continue
+        hits: dict = per_file.setdefault(name, {"_lines": {}})["_lines"]
+        for line_node in cls.iter("line"):
+            number = line_node.get("number")
+            hits[number] = hits.get(number, False) or int(line_node.get("hits") or 0) > 0
+    per_file = {name: {"line": {"covered": sum(v["_lines"].values()), "total": len(v["_lines"])}} for name, v in per_file.items()}
+    return _summary(path, "cobertura", counts, line=line, branch=branch, limitations=limitations, per_file=per_file)
 
 
 def _jacoco(path: Path, root: ET.Element) -> CoverageSummary:
@@ -134,28 +159,38 @@ def _jacoco(path: Path, root: ET.Element) -> CoverageSummary:
     return _summary(path, "jacoco", counts, per_file=per_file)
 
 
-def load_coverage_report(path: str | Path) -> CoverageSummary:
-    """Detect the format and normalize; unreadable or unknown reports carry an error, never numbers."""
+def load_coverage_report(path: str | Path, root: str | Path | None = None) -> CoverageSummary:
+    """Detect the format and normalize; unreadable or unknown reports carry an error, never numbers. The digest of the
+    raw bytes is kept (#18), and per-file keys inside ``root`` (the run's copy) are made relative to it."""
     path = Path(path)
     try:
-        text = path.read_text(encoding="utf-8")
-        stripped = text.lstrip()
-        if stripped.startswith("<"):
-            root = ET.fromstring(stripped)
-            if root.tag == "coverage":
-                return _cobertura(path, root)
-            if root.tag == "report":
-                return _jacoco(path, root)
-            raise ValueError(f"unsupported XML coverage report <{root.tag}>")
-        if stripped.startswith("{"):
-            data = json.loads(text)
-            if isinstance(data.get("totals"), dict):
-                return _coverage_py(path, data)
-            if isinstance(data.get("total"), dict):
-                return _istanbul(path, data)
-            raise ValueError("unsupported JSON coverage report")
-        if "SF:" in text or "end_of_record" in text:
-            return _lcov(path, text)
-        raise ValueError("unsupported coverage report format")
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        summary = _load(path, raw.decode("utf-8"))
+        per_file = {_relative(name, Path(root) if root else None): kinds for name, kinds in summary.per_file.items()}
+        from dataclasses import replace
+
+        return replace(summary, source_sha256=digest, per_file=per_file)
     except (OSError, ValueError, KeyError, TypeError, IndexError, ET.ParseError) as exc:
         return CoverageSummary(source=str(path), error=f"{type(exc).__name__}: {exc}"[:300])
+
+
+def _load(path: Path, text: str) -> CoverageSummary:
+    stripped = text.lstrip()
+    if stripped.startswith("<"):
+        root = ET.fromstring(stripped)
+        if root.tag == "coverage":
+            return _cobertura(path, root)
+        if root.tag == "report":
+            return _jacoco(path, root)
+        raise ValueError(f"unsupported XML coverage report <{root.tag}>")
+    if stripped.startswith("{"):
+        data = json.loads(text)
+        if isinstance(data.get("totals"), dict):
+            return _coverage_py(path, data)
+        if isinstance(data.get("total"), dict):
+            return _istanbul(path, data)
+        raise ValueError("unsupported JSON coverage report")
+    if "SF:" in text or "end_of_record" in text:
+        return _lcov(path, text)
+    raise ValueError("unsupported coverage report format")

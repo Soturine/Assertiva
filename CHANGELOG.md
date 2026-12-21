@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.0] — 2026-12-21 — Evidence Integrity & API Test Effectiveness
 
-Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.
+[Release notes](docs/releases/v1.3.0.md). Merged through PR #29 and PR #30. Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.
 
 ### Added
 

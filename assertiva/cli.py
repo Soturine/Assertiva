@@ -550,6 +550,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except ProjectModifiedError as exc:
         print(f"assertiva: READ-ONLY VIOLATION: {exc}", file=sys.stderr)
+        if args.command == "audit" and not getattr(args, "execute", False) and not getattr(args, "run_check", None):
+            print("assertiva: this static audit ran no project code: another process changed these files while it read "
+                  "the tree; no report was written (rerun when the project is idle)", file=sys.stderr)
         return 3
     finally:
         process.TRACE_PATH = None

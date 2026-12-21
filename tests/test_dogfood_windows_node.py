@@ -194,3 +194,29 @@ def test_a_multiline_ci_step_covers_the_script_it_runs(tmp_path):
 
 def test_a_single_line_step_still_covers_and_an_unrun_script_is_still_missing(tmp_path):
     assert _not_observed(tmp_path, "npm run e2e\n") == {"package-script:build"}
+
+
+# AXF-TSM-09: the guard cannot tell who changed the tree; its message says what it knows
+def test_a_changed_tree_is_reported_as_changed_during_the_audit_with_its_ignored_share(tmp_path):
+    root = _ignored_project(tmp_path)
+    with pytest.raises(ProjectModifiedError) as caught:
+        with read_only_guard(root):
+            write(root / "node_modules" / "lib" / "trace.zip", "x")  # an ignored path, as a concurrent E2E run writes
+            write(root / "app.js", "changed\n")
+    error = caught.value
+    assert sorted(error.paths) == ["app.js", "node_modules/lib/trace.zip"] and error.ignored == ["node_modules/lib/trace.zip"]
+    assert "changed during the audit" in str(error) and "1 of 2 ignored by Git" in str(error)
+
+
+def test_a_static_audit_says_it_ran_no_project_code_when_the_tree_changed(tmp_path, monkeypatch, capsys):
+    from assertiva import cli
+
+    root = _ignored_project(tmp_path)
+
+    def changing_audit(*args, **kwargs):
+        raise ProjectModifiedError(["node_modules/lib/trace.zip"], ignored=["node_modules/lib/trace.zip"])
+
+    monkeypatch.setattr(cli, "run_audit", changing_audit)
+    assert cli.main(["audit", str(root)]) == 3  # still refused: no report on a tree that changed under the audit
+    err = capsys.readouterr().err
+    assert "ran no project code" in err and "another process" in err

@@ -31,9 +31,13 @@ _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
 class ProjectModifiedError(RuntimeError):
-    def __init__(self, paths: list[str]):
-        self.paths = paths
-        super().__init__(f"read-only project was modified: {', '.join(paths[:10])}")
+    """The audited tree changed between the guard's two fingerprints. Who changed it is not known: this run, or another
+    process (an editor, a watcher, the project's own suite in another terminal) (AXF-TSM-09). No report is written."""
+
+    def __init__(self, paths: list[str], ignored: list[str] | None = None):
+        self.paths, self.ignored = paths, list(ignored or [])
+        share = f" ({len(self.ignored)} of {len(paths)} ignored by Git)" if self.ignored else ""
+        super().__init__(f"the project changed during the audit{share}: {', '.join(paths[:10])}")
 
 
 class ApprovalRequiredError(PermissionError):
@@ -269,7 +273,9 @@ def read_only_guard(root: str | Path) -> Iterator[None]:
     after = tree_fingerprint(root)
     if after != before:
         changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
-        raise ProjectModifiedError(changed)
+        # only what Git ignores is fingerprinted by metadata: that prefix is the ignored share, read without another walk
+        ignored = [p for p in changed if str(before.get(p) or after.get(p) or "").startswith("meta:")]
+        raise ProjectModifiedError(changed, ignored)
 
 
 def _git(root: Path, *args: str) -> str | None:

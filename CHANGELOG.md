@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A tree that changes during an audit is reported as such, not as something the audit did: the message says how many changed paths Git ignores, and a static audit says it ran no project code (another process wrote them). Exit 3 and no report, as before (AXF-TSM-09 proposals 1–2; the optional "report marked changed" is not implemented).
 - A status unpacked into a local name (`status, body = client.post(...)`; `assert status == 201`) is a status-only check like `r.status_code == 201`; a non-HTTP value compared with `status` is not (found while building the API false-green example).
 - `CI_PYTEST_NOT_OBSERVED` no longer calls unittest `TestCase` tests "pytest-style": the text names both runners and the evidence states `test_style` (AQ-03 / DG12-02).
 - **Coverage evidence pointed at a deleted temporary file, dropped per-file numbers and kept personal paths** (#18): every coverage record now keeps `per_file` (covered/total per kind for each file coverage.py, Istanbul, LCOV, Cobertura and JaCoCo name), the sha256 of the raw report bytes and `source_retained`; a raw report that no longer exists when the report is written is stated as a limitation instead of a dangling pointer. Paths under the temporary or home directory (coverage source, a run's temp root, the environment workspace) are written as `<TEMP>/…` / `<HOME>/…`, with the redaction state `paths: named-roots`. The HTML lists coverage per file, least covered first, bounded with the remaining count. Reports written before this read back unchanged.

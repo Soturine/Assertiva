@@ -1187,11 +1187,14 @@ def collect(root: str | Path) -> tuple[list[TestFacts], dict[str, list[str]]]:
 
     root = Path(root)
     facts, limits = [], {}
-    for language, extractor in (("python", _python_facts), ("javascript", _javascript_facts), ("jvm", _jvm_facts)):
+    from .hurl import LIMITS as HURL_LIMITS, hurl_facts
+
+    for language, extractor, language_limits in (("python", _python_facts, LIMITS["python"]), ("javascript", _javascript_facts, LIMITS["javascript"]),
+                                                 ("jvm", _jvm_facts, LIMITS["jvm"]), ("hurl", hurl_facts, HURL_LIMITS)):
         found = extractor(root)
         if found:
             facts += found
-            limits[language] = LIMITS[language]
+            limits[language] = language_limits
     components: dict[str, str] = {}
 
     def component(rel: str) -> str:

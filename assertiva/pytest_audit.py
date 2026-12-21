@@ -76,16 +76,25 @@ def _expected_failure_kind(call: ast.Call) -> str | None:
     return None
 
 
+_STATUS_NAMES = frozenset({"status_code", "status"})
+
+
+def _is_status(node: ast.AST) -> bool:
+    """`r.status_code`, or a local `status_code` / `status` (`status, body = client.post(...)`): compared with an HTTP
+    code literal, a response status. `r.status` alone is not taken (often a domain state)."""
+    return (isinstance(node, ast.Attribute) and node.attr == "status_code") or (isinstance(node, ast.Name) and node.id in _STATUS_NAMES)
+
+
+def _http_codes(nodes) -> list[int]:
+    return [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, int) and not isinstance(n.value, bool)
+            and 100 <= n.value <= 599]
+
+
 def _assertion_kind(node: ast.Assert) -> str:
     test = node.test
     if isinstance(test, ast.Compare):
-        if isinstance(test.left, ast.Attribute) and test.left.attr == "status_code":
-            statuses = [
-                comparator.value
-                for comparator in test.comparators
-                if isinstance(comparator, ast.Constant)
-                and isinstance(comparator.value, int)
-            ]
+        if _is_status(test.left) and _http_codes(test.comparators):
+            statuses = _http_codes(test.comparators)
             if any(200 <= status <= 299 for status in statuses):
                 return "HTTP_STATUS_ONLY"
             if any(status >= 400 for status in statuses):
@@ -228,7 +237,7 @@ def _unittest_assertion_kind(call: ast.Call) -> str | None:
         return "EXISTENCE_ONLY"
     if func.attr == "assertEqual" and len(call.args) == 2:
         left, right = call.args
-        if isinstance(left, ast.Attribute) and left.attr == "status_code" and isinstance(right, ast.Constant) and isinstance(right.value, int):
+        if _is_status(left) and _http_codes([right]):
             return "HTTP_STATUS_ONLY" if 200 <= right.value <= 299 else "ERROR_STATUS_ONLY" if right.value >= 400 else "BEHAVIORAL_ASSERTION"
     return "BEHAVIORAL_ASSERTION"
 
@@ -763,8 +772,10 @@ def audit_pytest_project(root: str | Path, coverage_json: str | Path | None = No
         findings.append(
             Finding(
                 "CI_PYTEST_NOT_OBSERVED",
-                "Pytest-style test evidence exists, but no pytest invocation was observed in CI configuration.",
-                {"direct_test_count": len(tests), "static_materialization_count": len(materializations)},
+                "Python test evidence exists, but no test runner invocation (pytest or unittest) was observed in CI configuration.",
+                # the style the definitions are written in: TestCase methods run under unittest as well as pytest (AQ-03)
+                {"direct_test_count": len(tests), "static_materialization_count": len(materializations),
+                 "test_style": "pytest" if unittest_uncollected(root) else "unittest"},
                 severity="medium",
                 recommendation="Add the test suite to the delivery pipeline or record where it is enforced.",
             )

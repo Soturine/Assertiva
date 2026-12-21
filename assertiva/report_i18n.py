@@ -1294,8 +1294,8 @@ FINDINGS: dict[str, dict] = {
     "CI_PYTEST_NOT_OBSERVED": F(
         category="delivery", tier="E2",
         title=("Test runner not observed in CI", "Executor de testes não observado no CI"),
-        summary=("Pytest-style test evidence exists, but no pytest invocation was observed in CI configuration.",
-                 "Existe evidência de testes no estilo pytest, mas nenhuma invocação foi observada na configuração de CI."),
+        summary=("Python test evidence exists, but no test runner invocation (pytest or unittest) was observed in CI configuration.",
+                 "Existe evidência de testes Python, mas nenhuma invocação de executor (pytest ou unittest) foi observada na configuração de CI."),
         why=("A green pipeline may not include this test suite.", "Um pipeline verde pode não incluir esta suíte de testes."),
         close=("The CI configuration runs the suite, or the place where it is enforced is recorded.",
                "A configuração de CI executa a suíte, ou o local onde ela é exigida fica registrado."),

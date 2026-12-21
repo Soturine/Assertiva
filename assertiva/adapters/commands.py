@@ -45,7 +45,12 @@ _TOOLS: dict[tuple[str, str | None], K] = {
     ("mysql", None): K.CUSTOM, ("mysqladmin", None): K.CUSTOM,
     ("twine", "upload"): K.DEPLOY, ("docker", "push"): K.DEPLOY, ("kubectl", "apply"): K.DEPLOY, ("helm", "upgrade"): K.DEPLOY,
     ("helm", "install"): K.DEPLOY, ("gh", "release"): K.DEPLOY,
+    # API collection runners (AS-API-01): tests, but of a service they reach over the network
+    ("hurl", None): K.TEST, ("bru", "run"): K.TEST, ("newman", "run"): K.TEST, ("postman", "collection"): K.TEST, ("inso", "run"): K.TEST,
 }
+# Their requests go to the hosts the collection or its environment names, outside the disposable copy: reproducing one
+# needs the user's consent for that exact command, even though it is a test (see hurl.target_policy for Hurl files).
+API_COLLECTION_TOOLS = frozenset({"hurl", "bru run", "newman run", "postman collection", "inso run"})
 # Kinds whose recognized tools only read the (disposable) copy: reproducible without asking.
 SAFE_KINDS = frozenset({K.LINT, K.FORMAT, K.TYPECHECK, K.STATIC_ANALYSIS, K.PACKAGE, K.BUILD})
 # Kinds that run when named: the safe kinds and test runners (running the tests is what an audit asks for;
@@ -213,6 +218,9 @@ def reproduction_plan(check, python: str) -> ReproductionPlan:
                                              "test tasks with a prepared distribution, and this step names none it can run")
     if argv and PurePosixPath(argv[0].replace("\\", "/")).name in {"python", "python3", "py", "python.exe"}:
         argv[0] = python
+    if check.tool in API_COLLECTION_TOOLS:
+        return ReproductionPlan(tuple(argv), True, "API collection run: it sends requests to the hosts the collection and its "
+                                                   "environment name, outside the disposable copy; it runs only with consent for this command")
     return ReproductionPlan(tuple(argv), kind not in RUN_WHEN_NAMED, f"{kind.value} check")
 
 

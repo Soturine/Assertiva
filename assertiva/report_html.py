@@ -1491,7 +1491,7 @@ def _per_file_coverage(r: _R) -> str:
             more = len(ordered) - PER_FILE_SHOWN
             note = f'<p class="muted">{r.t("cov.files.more", shown=PER_FILE_SHOWN, total=len(ordered), rest=more)}</p>' if more > 0 else ""
             out.append(f'<details class="per-file"><summary>{r.t("cov.files.title", tool=_e(c.get("tool") or "unknown"), n=len(ordered))}</summary>'
-                       f'<div class="table-wrap"><table><thead><tr><th scope="col">{r.t("cov.files.file")}</th><th scope="col">{r.t("cov.files.line")}</th>'
+                       f'<div class="table-wrap"><table><caption class="sr-only">{r.t("cov.files.title", tool=_e(c.get("tool") or "unknown"), n=len(ordered))}</caption><thead><tr><th scope="col">{r.t("cov.files.file")}</th><th scope="col">{r.t("cov.files.line")}</th>'
                        f'<th scope="col">{r.t("cov.files.branch")}</th></tr></thead><tbody>{rows}</tbody></table></div>{note}</details>')
     return "".join(out)
 

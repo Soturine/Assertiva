@@ -197,6 +197,35 @@ def _module(path: str, top: str) -> str:
     return ".".join(parts)
 
 
+def django_label(selection: str, root: Path, manage: str) -> str:
+    """A selection as a label `manage.py test` accepts (AQ-01 / DG12-06). Django refuses a path to a file, so a file
+    (or a pytest-style node id ``file.py::Class::method``) becomes a dotted name relative to manage.py's directory,
+    where the runner imports from; a directory stays a directory (Django discovers it); a dotted label is kept. A
+    selection outside the project, or a path that does not exist, is refused here, before any baseline runs."""
+    text = str(selection).strip()
+    path_part, _, rest = text.replace("\\", "/").partition("::")
+    looks_like_path = "/" in path_part or path_part.endswith(".py") or bool(rest)
+    if not looks_like_path:
+        return text  # a dotted label, or Django's own syntax: passed as written
+    root = Path(root).resolve()
+    target = (root / path_part).resolve()
+    if target != root and root not in target.parents:
+        raise ValueError(f"Django selection {selection}: outside the project; select tests inside it")
+    if target.is_dir() and not rest:
+        return target.relative_to(root).as_posix()
+    if not target.is_file() or target.suffix != ".py":
+        raise ValueError(f"Django selection {selection}: test file not found in the project")
+    base = (root / manage).resolve().parent
+    if base != target.parent and base not in target.parents:
+        raise ValueError(f"Django selection {selection}: not under manage.py's directory ({_posix(str(Path(manage).parent))}), "
+                         "so it cannot be named as a module the runner imports")
+    parts = list(target.relative_to(base).with_suffix("").parts) + [p for p in rest.split("::") if p]
+    if not all(p.isidentifier() for p in parts):
+        raise ValueError(f"Django selection {selection}: cannot be named as a module (each part must be a Python identifier); "
+                         "select its directory instead")
+    return ".".join(parts)
+
+
 def test_plan(python: str, runner: str, test_paths: list[str], root: Path, context: dict | None = None) -> list[dict]:
     """The parts the baseline and each mutant run: ``argv``, import path entries (``pythonpath``) and where the part
     comes from. One part with no import path entry is run directly; anything else through ``_mutation_test_plan.py``.
@@ -211,8 +240,8 @@ def test_plan(python: str, runner: str, test_paths: list[str], root: Path, conte
     py = _posix(python)
     if runner == "django":
         part = context["parts"][0]
-        argv = [py, _posix(part["manage"]), "test", "--noinput", "--failfast", *[_posix(a) for a in part["args"]],
-                *[_posix(t) for t in test_paths]]
+        labels = [django_label(t, root, part["manage"]) for t in test_paths]
+        argv = [py, _posix(part["manage"]), "test", "--noinput", "--failfast", *[_posix(a) for a in part["args"]], *labels]
         return [{"argv": argv, "pythonpath": [], "label": part["from"], "counts_tests": True}]
     if runner != "unittest":
         return [{"argv": test_command_for(python, runner, test_paths, root), "pythonpath": [],

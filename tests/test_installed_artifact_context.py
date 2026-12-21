@@ -67,10 +67,13 @@ def test_the_context_really_is_gitless_sourceless_and_installed(installed_contex
     assert identity["install"] == "installed-package" and identity["revision"] is None and identity["dirty"] is None
 
 
-def test_self_tests_that_read_the_repository_hold_without_git_source_or_editable_install(installed_context):
+def test_self_tests_that_read_the_repository_hold_without_git_source_or_editable_install(installed_context, tmp_path):
     python, copy = installed_context
+    # the inner run's own temporary root: a machine whose shared pytest-of-<user> is unusable (WinError 5) is not a
+    # failure of the code under test (the same rule the pytest adapter follows, AXF-WN-02)
     run = PythonPackageAdapter()._run(
-        [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rs", "-m", FAST_ONLY, *CONTEXT_SENSITIVE_TESTS], copy
+        [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rs", f"--basetemp={tmp_path / 'inner'}", "-m", FAST_ONLY,
+         *CONTEXT_SENSITIVE_TESTS], copy
     )
     assert run.ok, run.summary() + "\n" + run.stdout[-2500:]
     assert re.search(r"\d+ passed", run.stdout) and "failed" not in run.stdout.splitlines()[-1] and "error" not in run.stdout.splitlines()[-1]

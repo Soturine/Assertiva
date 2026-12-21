@@ -161,3 +161,150 @@ def test_audit_ingests_any_coverage_format_for_any_stack(tmp_path):
     metrics = report["states"]["current"]["metrics"]
     assert metrics["branch_covered"]["value"] == 5 and metrics["branch_total"]["value"] == 10
     assert "lcov" in render_html(report)
+
+
+# --- #18: per-file evidence, raw digest, retention and named roots ---------------------------------------------------
+
+COVERAGE_PY = {"meta": {"version": "7.16.2"},
+               "files": {"pkg/voice.py": {"summary": {"covered_lines": 0, "num_statements": 12, "covered_branches": 0, "num_branches": 4}},
+                         "pkg/core.py": {"summary": {"covered_lines": 30, "num_statements": 30, "covered_branches": 6, "num_branches": 6}},
+                         "tests/test_core.py": {"summary": {"covered_lines": 9, "num_statements": 9}}},
+               "totals": {"covered_lines": 39, "num_statements": 51, "covered_branches": 6, "num_branches": 10, "percent_covered": 75.0}}
+
+
+def test_per_file_numbers_survive_the_aggregation(tmp_path):
+    import hashlib
+
+    raw = json.dumps(COVERAGE_PY)
+    summary = load_coverage_report(write(tmp_path / "coverage.json", raw))
+    assert summary.per_file["pkg/voice.py"]["line"] == {"covered": 0, "total": 12}  # a 0% module stays answerable
+    assert summary.per_file["pkg/core.py"]["branch"] == {"covered": 6, "total": 6}
+    assert summary.product_counts["line"] == {"covered": 30, "total": 42} and summary.test_files == 1
+    assert summary.source_sha256 == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def test_per_file_keys_are_relative_to_the_run_root(tmp_path):
+    root = tmp_path / "copy"
+    data = {"total": {"lines": {"total": 4, "covered": 1}},
+            str(root / "src" / "a.js"): {"lines": {"total": 4, "covered": 1}}}
+    summary = load_coverage_report(write(root / "coverage" / "coverage-summary.json", json.dumps(data)), root=root)
+    assert list(summary.per_file) == ["src/a.js"]
+
+
+@pytest.mark.parametrize("name,content,expected", [
+    ("lcov.info", LCOV, {"src/price.js": (8, 10), "src/cart.js": (6, 10)}),
+    ("jacoco.xml", JACOCO.replace('<package name="com/example"><counter type="LINE" missed="1" covered="1"/></package>',
+                                  '<package name="com/example"><sourcefile name="Shop.java"><counter type="LINE" missed="1" covered="3"/></sourcefile></package>'),
+     {"com/example/Shop.java": (3, 4)}),
+    ("coverage.xml", """<?xml version="1.0" ?><coverage lines-covered="1" lines-valid="3" version="7"><packages><package name="p"><classes>
+<class name="a" filename="p/a.py"><lines><line number="1" hits="1"/><line number="2" hits="0"/></lines></class>
+<class name="b" filename="p/b.py"><lines><line number="1" hits="0"/></lines></class></classes></package></packages></coverage>""",
+     {"p/a.py": (1, 2), "p/b.py": (0, 1)}),
+])
+def test_every_format_with_per_file_data_keeps_it(tmp_path, name, content, expected):
+    summary = load_coverage_report(write(tmp_path / name, content))
+    assert {f: (c["line"]["covered"], c["line"]["total"]) for f, c in summary.per_file.items()} == expected
+
+
+def test_a_report_whose_raw_file_is_gone_says_so_and_keeps_the_detail(tmp_path):
+    import tempfile
+    from pathlib import Path
+
+    from assertiva.evidence import StateEvidence
+    from assertiva.report import state_summary
+
+    scratch = Path(tempfile.mkdtemp(prefix="assertiva-unittest-"))
+    raw = write(scratch / "coverage.json", json.dumps(COVERAGE_PY))
+    summary = load_coverage_report(raw)
+    raw.unlink()
+    scratch.rmdir()  # the run's temporary folder is removed before the report is written
+    state = StateEvidence("current", "test")
+    state.coverage.append(summary)
+    entry = state_summary(state)["coverage"][0]
+    assert entry["source_retained"] is False
+    assert entry["source"].startswith("<TEMP>/") and str(scratch) not in json.dumps(entry)
+    assert entry["source_sha256"] == summary.source_sha256
+    assert any("not retained" in item for item in entry["limitations"])
+    assert entry["per_file"]["pkg/voice.py"]["line"]["covered"] == 0
+    assert entry["paths"] == "named-roots"
+
+
+def test_a_retained_report_is_marked_retained(tmp_path):
+    from assertiva.evidence import StateEvidence
+    from assertiva.report import state_summary
+
+    state = StateEvidence("current", "test")
+    state.coverage.append(load_coverage_report(write(tmp_path / "coverage.json", json.dumps(COVERAGE_PY))))
+    entry = state_summary(state)["coverage"][0]
+    assert entry["source_retained"] is True and not any("not retained" in item for item in entry["limitations"])
+
+
+def test_named_path_maps_temp_and_home_and_keeps_other_paths():
+    import tempfile
+    from pathlib import Path
+
+    from assertiva.sanitize import named_path
+
+    assert named_path(Path(tempfile.gettempdir()) / "x" / "c.json") == "<TEMP>/x/c.json"
+    assert named_path(Path.home() / "proj" / "a.py") == "<HOME>/proj/a.py"
+    assert named_path("pkg/a.py") == "pkg/a.py"
+    assert named_path(None) is None
+    elsewhere = Path(Path.cwd().anchor) / "opt" / "w"
+    assert named_path(elsewhere / "Src" / "a.py", {"<WORKSPACE>": elsewhere}) == "<WORKSPACE>/Src/a.py"  # case kept
+    assert named_path(elsewhere / "a.py") == str(elsewhere / "a.py")  # under no root: unchanged
+
+
+def test_reports_written_before_per_file_evidence_still_read_back():
+    from assertiva.evidence import _coverage_from
+
+    old = {"line_percent": 75.0, "branch_percent": None, "source": "/tmp/x/coverage.json", "counts": {"line": {"covered": 3, "total": 4}},
+           "tool": "coverage.py", "scope": None, "limitations": [], "error": None, "origin": "MEASURED", "product_counts": {},
+           "files": None, "test_files": None}
+    summary = _coverage_from(old)
+    assert summary.per_file == {} and summary.source_sha256 is None and summary.source_retained is None
+    assert _coverage_from({**old, "paths": "named-roots", "future_field": 1}).counts == old["counts"]  # serialized-only keys
+
+
+@pytest.mark.integration
+def test_a_measured_run_keeps_a_zero_coverage_module_answerable_after_its_temp_folder_is_gone(tmp_path):
+    """The #18 scenario end to end: unittest under coverage.py in Assertiva's own temporary folder, removed after the run."""
+    from pathlib import Path
+
+    from assertiva.adapters.unittest_native import UnittestAdapter
+    from assertiva.evidence import StateEvidence
+    from assertiva.report import state_summary
+
+    root = tmp_path / "proj"
+    write(root / "pkg" / "__init__.py", "")
+    write(root / "pkg" / "core.py", "def add(a, b):\n    return a + b\n")
+    write(root / "pkg" / "voice.py", "def speak(x):\n    if x:\n        return 'a'\n    return 'b'\n")
+    write(root / "tests" / "__init__.py", "")
+    write(root / "tests" / "test_core.py", "import unittest\nfrom pkg.core import add\n\n\nclass T(unittest.TestCase):\n"
+          "    def test_add(self):\n        import pkg.voice  # imported, never called: 0 of its body lines run\n"
+          "        self.assertEqual(add(2, 3), 5)\n")
+    run = UnittestAdapter(python=sys.executable).run(root, coverage=True)
+    assert run.coverage is not None, run.limitations
+    assert not Path(run.coverage.source).exists()  # the temporary folder is gone, as in the dogfood
+    state = StateEvidence("current", "test")
+    state.runs.append(run)
+    entry = state_summary(state)["coverage"][0]
+    assert entry["source_retained"] is False and entry["source"].startswith("<TEMP>/")
+    assert entry["source_sha256"] and len(entry["source_sha256"]) == 64
+    voice = entry["per_file"]["pkg/voice.py"]["line"]
+    assert voice["total"] >= 3 and voice["covered"] < voice["total"]
+    assert entry["per_file"]["pkg/core.py"]["line"]["covered"] == entry["per_file"]["pkg/core.py"]["line"]["total"]
+    assert str(tmp_path) not in json.dumps(entry["per_file"])
+
+
+def test_the_page_lists_per_file_coverage_bounded_and_says_how_many_more(tmp_path):
+    from assertiva.audit import run_audit
+    from assertiva.report import render_html
+    from assertiva.report_html import PER_FILE_SHOWN
+
+    data = {"meta": {}, "totals": {"covered_lines": 0, "num_statements": 70},
+            "files": {f"pkg/m{i:02}.py": {"summary": {"covered_lines": i % 2, "num_statements": 1}} for i in range(70)}}
+    write(tmp_path / "p" / "app.py", "X = 1\n")
+    report = run_audit(tmp_path / "p", coverage_reports=[write(tmp_path / "coverage.json", json.dumps(data))])
+    page = render_html(report)
+    assert "pkg/m00.py" in page and f"Showing {PER_FILE_SHOWN} of 70" in page
+    assert len(report["states"]["current"]["coverage"][0]["per_file"]) == 70  # the JSON keeps all of them

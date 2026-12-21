@@ -445,7 +445,9 @@ def _run_from(data: dict) -> RunEvidence:
 
 
 def _coverage_from(data: dict) -> CoverageSummary:
-    return CoverageSummary(**{**data, "limitations": tuple(data.get("limitations") or ())})
+    # keys written only by the report (`paths`) or by a later version are not fields: read what this version knows
+    known = {f.name for f in fields(CoverageSummary)}
+    return CoverageSummary(**{**{k: v for k, v in data.items() if k in known}, "limitations": tuple(data.get("limitations") or ())})
 
 
 def state_from_dict(data: dict) -> StateEvidence:

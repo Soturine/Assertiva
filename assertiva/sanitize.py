@@ -5,7 +5,10 @@ Versioned rules; truncation is not sanitization, so these run first and the boun
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
+from pathlib import Path
 
 from .process import redact
 
@@ -26,3 +29,29 @@ def sanitize_message(text: str | None, limit: int = 300) -> str | None:
     out = _BEARER.sub(r"\1 ***", _TOKEN_SHAPES.sub("***", out))
     out = _ABSOLUTE_PATH.sub("<path>", _EMAIL.sub("<email>", out))
     return out[:limit]
+
+
+def _under(path: Path, root: Path) -> str | None:
+    try:
+        rel = Path(os.path.normcase(os.path.abspath(path))).relative_to(Path(os.path.normcase(os.path.abspath(root))))
+    except ValueError:
+        return None
+    # the relative part in the original case: normcase lowers it on Windows
+    return Path(os.path.abspath(path)).as_posix()[-len(rel.as_posix()):] if rel.parts else ""
+
+
+def named_path(path, roots: dict | None = None) -> str | None:
+    """A path written relative to a named root (`<WORKSPACE>`, `<TEMP>`, `<HOME>`) when it lies under one, so a report
+    does not carry the local user profile (#18). Most specific first: the caller's roots, then the temporary directory
+    (inside the profile on Windows), then the home directory. A relative path, or one under no root, is kept."""
+    if path is None:
+        return None
+    path = Path(str(path))
+    if not path.is_absolute():
+        return path.as_posix()
+    candidates = [*(roots or {}).items(), ("<TEMP>", Path(tempfile.gettempdir())), ("<HOME>", Path.home())]
+    for name, root in candidates:
+        rel = _under(path, Path(root))
+        if rel is not None:
+            return f"{name}/{rel}" if rel else name
+    return str(path)

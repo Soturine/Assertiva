@@ -13,13 +13,16 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from assertiva.candidate import StageStatus
+from assertiva.failures import _frames
 from assertiva.models import Outcome, RunEvidence, TestInvocation
 
 MESSAGE_LIMIT = 1000
+# Said of an imported report only: an adapter that ran the tool itself and read its JUnit output removes it.
+PRODUCED_OUTSIDE = "results were produced outside Assertiva; the revision and environment they ran against are not verified"
 FORMAT_LIMITS = [
     "JUnit XML has no parameter identity, xfail/xpass, retry or materialization semantics; those are unknown",
     "no coverage, fixture graph or declaration provenance is available from JUnit XML",
-    "results were produced outside Assertiva; the revision and environment they ran against are not verified",
+    PRODUCED_OUTSIDE,
     "JUnit XML names executed cases, not declarations: how many distinct tests were declared is unknown",
     "case durations are summed as accumulated test time; the real duration of a parallel run is shorter and is not in the report",
 ]
@@ -32,6 +35,25 @@ def _float(value: str | None) -> float | None:
         return float(value) if value not in (None, "") else None
     except ValueError:
         return None
+
+
+def _failure_text(node: ET.Element) -> str | None:
+    """The `message` attribute, or the element's text when there is none. Writers split them differently: Node puts the
+    short message in the attribute and the stack, with every file:line frame, in the text; keeping only the attribute
+    leaves the failure without a location. So the text is added when it has frames the attribute does not."""
+    # bounded before any pattern runs: a failure can carry megabytes of output, and the frame search is per position
+    message = (node.get("message") or "").strip()[:MESSAGE_LIMIT]
+    text = (node.text or "").strip()[:MESSAGE_LIMIT * 2]
+    if not message or not text:
+        combined = message or text
+    elif _frames(text) and not _frames(message):
+        combined = text if message in text else f"{message}\n{text}"
+    else:
+        combined = message
+    if len(combined) > MESSAGE_LIMIT:  # cut at a line boundary: a frame cut in half reads as another file
+        cut = combined.rfind("\n", 0, MESSAGE_LIMIT)
+        combined = combined[:cut if cut > 0 else MESSAGE_LIMIT]
+    return combined or None
 
 
 def load_junit(path: str | Path) -> RunEvidence:
@@ -66,7 +88,7 @@ def load_junit(path: str | Path) -> RunEvidence:
                     node = child.find(tag)
                     if node is not None:
                         outcome = state
-                        message = (node.get("message") or (node.text or "")).strip()[:MESSAGE_LIMIT] or None
+                        message = _failure_text(node)
                         break
                 for stream in ("system-out", "system-err"):
                     system_out += sum(len(s.text or "") for s in child.findall(stream))

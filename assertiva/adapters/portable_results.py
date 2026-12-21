@@ -129,7 +129,7 @@ def load_results(path: str | Path) -> RunEvidence:
     from assertiva.adapters.junit import load_junit
 
     path = Path(path)
-    if path.is_dir():
+    if path.is_dir():  # one run per path: a directory that is not Allure results is read with load_result_paths
         return load_allure(path)
     try:
         head = path.read_text(encoding="utf-8", errors="replace")[:4096].lstrip()
@@ -138,6 +138,39 @@ def load_results(path: str | Path) -> RunEvidence:
     if head.startswith("{") and '"results"' in head:
         return load_ctrf(path)
     return load_junit(path)
+
+
+_RESULT_SUFFIXES = (".xml", ".json")
+
+
+def load_result_paths(path: str | Path) -> list[RunEvidence]:
+    """Every result a path holds, one run per result file (DG12-05). A file is read by its shape; an Allure result
+    directory (``*-result.json``) is one run; any other directory is walked, and each file it holds is parsed, rejected
+    with its reason or listed as unrecognized. An empty directory is an UNKNOWN run that says so, never a silent pass."""
+    path = Path(path)
+    if not path.is_dir():
+        return [load_results(path)]
+    if any(path.glob("*-result.json")):
+        return [load_allure(path)]
+    files = sorted(p for p in path.rglob("*") if p.is_file())
+    candidates = [p for p in files if p.suffix.lower() in _RESULT_SUFFIXES]
+    unrecognized = [p.relative_to(path).as_posix() for p in files if p not in candidates]
+    runs: list[RunEvidence] = []
+    for file in candidates:
+        run = load_results(file)
+        run.metadata["ingested_from"] = {"directory": path.name, "file": file.relative_to(path).as_posix()}
+        runs.append(run)
+    summary = {"discovered": len(files), "parsed": sum(r.status is not StageStatus.BLOCKED for r in runs),
+               "rejected": [r.metadata["ingested_from"]["file"] for r in runs if r.status is StageStatus.BLOCKED],
+               "unrecognized": unrecognized}
+    if not runs:
+        empty = RunEvidence(adapter_id="test-results", mode="report", status=StageStatus.UNKNOWN, command=[f"read {path}"],
+                            limitations=[*_LIMITS, f"no test result file (JUnit XML, CTRF JSON, Allure results) in this directory; "
+                                                   f"{len(files)} other file(s): this is not evidence of a passing suite"])
+        empty.metadata["ingested_from"] = {"directory": path.name, "file": None}
+        runs = [empty]
+    runs[0].metadata["ingested_from"]["directory_summary"] = summary
+    return runs
 
 
 _TO_CTRF = {Outcome.PASSED: "passed", Outcome.FAILED: "failed", Outcome.ERROR: "failed", Outcome.SKIPPED: "skipped",

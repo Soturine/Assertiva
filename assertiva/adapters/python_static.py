@@ -21,7 +21,7 @@ def measured_coverage(python: str, root: Path, env: dict, out_dir: Path, timeout
     run_command([python, "-m", "coverage", "json", "-q", "-o", str(report)], root, env=env, timeout_s=timeout_s)
     if not report.exists():
         return None
-    summary = load_coverage_report(report)
+    summary = load_coverage_report(report, root=root)
     return replace(summary, scope="project coverage configuration") if summary.error is None else None
 
 

@@ -160,3 +160,13 @@ Each milestone is its own checkpoint with acceptance criteria, positive and nega
 - **M8 — Ecosystem coverage:** executable adapters for .NET, Go, Rust, PHP and Ruby, each with real-run qualification; capability classes EXECUTABLE, REPORT_INGESTION, STATIC_ANALYSIS, AGENT_ASSESSMENT, BLOCKED, UNSUPPORTED shown in the report; no empty adapters.
 - **M9 — Competitive qualification:** a permanent lab on synthetic fixtures and suitably licensed public repositories, with known cases and separate confirmation cases (against overfitting); precision/recall of findings, false greens found, mutation sensitivity, consolidation safety, selection misses, cost; agent-led evals and polyglot dogfood.
 - **M10 — Release qualification:** security, documentation, compatibility, performance, CI and publication criteria.
+
+## Proposed cross-tool journey and delivery qualification
+
+[Qualification addendum](docs/assurance/CROSS_TOOL_JOURNEY_DELIVERY_QUALIFICATION.md) (XA-01–08, NOT_RUN) extends current semantic UI, pipeline, evidence and interoperability owners. Reconcile against existing findings and regressions before implementation; no runtime or release claim.
+
+The same [qualification addendum](docs/assurance/CROSS_TOOL_JOURNEY_DELIVERY_QUALIFICATION.md#post-v120-dogfood-intake--native-execution-evidence-completeness-and-efficiency) now includes DG12-01–12 (native execution, CI identity, result ingestion, mutation selectors, planning cost, semantic assurance and inventory/report fidelity), plus DG12-13 (installation identity observation) and DG12-14 (resource-aware optimization intake). Synthetic reproduction specifications are NOT_RUN; reconcile with the v1.2 ledger, earlier dogfood and #20 before implementation. No release commitment or runtime fix is claimed.
+
+## Proposed corrective qualification
+
+See [corrective qualification plan](docs/assurance/CORRECTIVE_QUALIFICATION_PLAN.md) for synthetic regression specifications and tentative 1.2.1 / 1.3.0 sequencing. Existing release status and evidence remain unchanged.

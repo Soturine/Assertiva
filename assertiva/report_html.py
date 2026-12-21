@@ -1447,7 +1447,12 @@ def _artifacts_table(r: _R) -> str:
             name = a["artifact"] or r.s("art.not_built")
             rows.append((r.t("arts.wheel", kind=a["kind"]), f"<code>{_e(name)}</code>", f'<code title="{_e(a["sha256"] or "")}">{_e((a["sha256"] or "—")[:16])}</code>', r.pill(a["status"])))
         for c in state.get("coverage") or []:
-            rows.append((r.t("arts.coverage"), f'<code>{_e(c.get("tool") or "unknown")}</code>', f'<code class="wrap">{_e(c.get("source") or "—")}</code>',
+            identity = f'<code class="wrap">{_e(c.get("source") or "—")}</code>'
+            if c.get("source_sha256"):
+                identity += f' <code title="{_e(c["source_sha256"])}">sha256 {_e(c["source_sha256"][:16])}</code>'
+            if c.get("source_retained") is False:
+                identity += f' <span class="muted">{r.t("arts.not_retained")}</span>'
+            rows.append((r.t("arts.coverage"), f'<code>{_e(c.get("tool") or "unknown")}</code>', identity,
                          r.pill("FAIL" if c.get("error") else "PASS")))
     prov = report.get("provenance") or {}
     if prov.get("trace"):
@@ -1459,7 +1464,36 @@ def _artifacts_table(r: _R) -> str:
     body = "".join(f'<tr><th scope="row">{a}</th><td {r.label_attr("arts.name")}>{b}</td><td {r.label_attr("arts.identity")}>{c}</td><td {r.label_attr("arts.status")}>{d}</td></tr>'
                    for a, b, c, d in rows)
     return (f'<div class="table-wrap arts"><table class="responsive"><caption>{r.t("arts.title")}</caption><thead><tr><th scope="col">{r.t("arts.kind")}</th>'
-            f'<th scope="col">{r.t("arts.name")}</th><th scope="col">{r.t("arts.identity")}</th><th scope="col">{r.t("arts.status")}</th></tr></thead><tbody>{body}</tbody></table></div>')
+            f'<th scope="col">{r.t("arts.name")}</th><th scope="col">{r.t("arts.identity")}</th><th scope="col">{r.t("arts.status")}</th></tr></thead><tbody>{body}</tbody></table></div>'
+            + _per_file_coverage(r))
+
+
+PER_FILE_SHOWN = 50
+
+
+def _per_file_coverage(r: _R) -> str:
+    """Per-file coverage (#18), least covered first. The page shows a bounded number and says how many more the JSON
+    report holds: nothing is dropped silently."""
+    out = []
+    for _key, state in _states(r.report):
+        for c in state.get("coverage") or []:
+            files = c.get("per_file") or {}
+            if not files:
+                continue
+            def ratio(kinds):
+                line = kinds.get("line") or next(iter(kinds.values()), None) or {}
+                return (line["covered"] / line["total"]) if line.get("total") else 2.0  # no denominator sorts last
+            ordered = sorted(files.items(), key=lambda item: (ratio(item[1]), item[0]))
+            rows = "".join(
+                f'<tr><td><code class="wrap">{_e(name)}</code></td>'
+                + "".join(f'<td>{(kinds[k]["covered"]) if k in kinds else "—"}/{(kinds[k]["total"]) if k in kinds else "—"}</td>' for k in ("line", "branch"))
+                + "</tr>" for name, kinds in ordered[:PER_FILE_SHOWN])
+            more = len(ordered) - PER_FILE_SHOWN
+            note = f'<p class="muted">{r.t("cov.files.more", shown=PER_FILE_SHOWN, total=len(ordered), rest=more)}</p>' if more > 0 else ""
+            out.append(f'<details class="per-file"><summary>{r.t("cov.files.title", tool=_e(c.get("tool") or "unknown"), n=len(ordered))}</summary>'
+                       f'<div class="table-wrap"><table><caption class="sr-only">{r.t("cov.files.title", tool=_e(c.get("tool") or "unknown"), n=len(ordered))}</caption><thead><tr><th scope="col">{r.t("cov.files.file")}</th><th scope="col">{r.t("cov.files.line")}</th>'
+                       f'<th scope="col">{r.t("cov.files.branch")}</th></tr></thead><tbody>{rows}</tbody></table></div>{note}</details>')
+    return "".join(out)
 
 
 def _run_command(report: dict) -> str:

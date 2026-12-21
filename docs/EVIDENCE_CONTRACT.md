@@ -20,6 +20,13 @@ Preserve when material:
 ## Raw artifacts
 Compression is not deletion. Raw stdout/stderr, traces, screenshots, videos, coverage reports, profiler output, and structured reports should remain retrievable when practical.
 
+Coverage records (since v1.3, #18) say what happened to their raw report instead of pointing at a file that is gone:
+
+- `source_sha256`: digest of the raw report bytes as read (never of a sanitized form);
+- `source_retained`: whether `source` still exists when the report is written; when `false`, a limitation says the raw report was temporary and is not retained;
+- `per_file`: covered/total per kind for every file the format names (coverage.py JSON, Istanbul json-summary, LCOV, Cobertura classes, JaCoCo source files), keys relative to the run's copy when they were inside it. A 0% module stays answerable after the run's temporary folder is removed. The HTML page shows the least covered files first, bounded, and says how many more the JSON holds;
+- `paths: "named-roots"`: the redaction state of the record. Absolute paths under the temporary or home directory are written as `<TEMP>/…` or `<HOME>/…` (also `temp_root.path` of a run). The project root, the environment workspace and the interpreter inside it stay absolute in local reports (they are read together, and the workspace's removal is checked by its path); sanitize before exporting (see the dogfood export).
+
 ## Secret handling
 Never blindly expose all locals or environment values to a coding agent. Prefer relevant/allowlisted values and redaction.
 

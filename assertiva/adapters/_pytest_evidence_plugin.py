@@ -27,7 +27,7 @@ def _relative(path, root):
 
 def pytest_collectreport(report):
     if report.failed:
-        _emit({"type": "collect_error", "nodeid": report.nodeid, "message": str(report.longrepr)[-2000:]})
+        _emit({"type": "collect_error", "nodeid": report.nodeid, "message": _tail(str(report.longrepr), 2000)})
 
 
 def pytest_deselected(items):
@@ -61,6 +61,17 @@ def pytest_collection_finish(session):
         )
 
 
+def _tail(text, limit):
+    """The end of a failure text, cut at a line boundary. A cut inside a line can leave half a path as the first frame
+    (``e-packages/_pytest/pathlib.py:272`` from ``site-packages/...``), which no longer reads as an installed library's
+    and gets attributed to the project."""
+    if len(text) <= limit:
+        return text
+    tail = text[-limit:]
+    cut = tail.find("\n")
+    return tail[cut + 1:] if 0 <= cut < len(tail) - 1 else tail
+
+
 def pytest_sessionfinish(session):
     """What the run really used (see assertiva_session_identity, copied next to this plugin)."""
     from assertiva_session_identity import session_record
@@ -77,6 +88,6 @@ def pytest_runtest_logreport(report):
             "outcome": report.outcome,
             "wasxfail": hasattr(report, "wasxfail"),
             "duration": report.duration,
-            "message": str(report.longrepr)[-1000:] if report.failed else None,
+            "message": _tail(str(report.longrepr), 1000) if report.failed else None,
         }
     )

@@ -133,8 +133,8 @@ def node_executable() -> str | None:
     return shutil.which("node")
 
 
-def _coverage(summary_file: Path) -> CoverageSummary | None:
-    summary = load_coverage_report(summary_file)
+def _coverage(summary_file: Path, root: Path | None = None) -> CoverageSummary | None:
+    summary = load_coverage_report(summary_file, root=root)
     return summary if summary.error is None else None
 
 
@@ -185,7 +185,7 @@ class JestAdapter:
             run = parse_jest_results(out.read_text(encoding="utf-8"), root)
             run.command, run.exit_code, run.wall_clock_s = command, result.returncode, result.duration_s
             if coverage:
-                run.coverage = _coverage(cov / "coverage-summary.json")
+                run.coverage = _coverage(cov / "coverage-summary.json", root)
                 if run.coverage is None:
                     run.limitations.append("coverage was requested but Jest produced no json-summary")
         return run

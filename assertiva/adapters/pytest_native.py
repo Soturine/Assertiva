@@ -30,7 +30,7 @@ _PLUGIN_MODULE = "assertiva_pytest_evidence"
 _PLUGIN_SOURCE = Path(__file__).with_name("_pytest_evidence_plugin.py")
 _CONFIG_MARKERS = ("pytest.ini", "conftest.py")
 _COSMETIC = {"-q", "-qq", "-v", "-vv", "-vvv", "-s", "-ra", "-rA", "-rN", "--quiet", "--verbose", "--disable-warnings", "--no-header"}
-_COSMETIC_PREFIXES = ("--tb=", "--color=", "--junitxml=", "--junit-xml=", "--durations=")
+_COSMETIC_PREFIXES = ("--tb=", "--color=", "--junitxml=", "--junit-xml=", "--durations=", "--basetemp=")
 _REPORT_OPTIONS = {"--junitxml", "--junit-xml", "--html", "--cov-report", "--result-log", "--report-log"}
 _SECTION_MARKERS = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]", "tox.ini": "[pytest]"}
 
@@ -223,7 +223,11 @@ class PytestNativeAdapter(PythonStatic):
             env["PYTHONPYCACHEPREFIX"] = str(Path(tempfile.gettempdir()) / "assertiva-pycache")
             env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(plugin_dir), env.get("PYTHONPATH")]))
             env["COVERAGE_FILE"] = str(plugin_dir / ".coverage")
-            pytest_args = ["-p", _PLUGIN_MODULE, "-p", "no:cacheprovider", "-q", *args]
+            # tmp_path and friends live in this run's temporary folder, removed with it: never the machine's shared
+            # pytest-of-<user> directory, whose permissions another process may have left unusable (Windows: WinError 5
+            # on every test that asks for a temporary path). A --basetemp the caller passes wins.
+            own_basetemp = [] if any(a == "--basetemp" or a.startswith("--basetemp=") for a in args) else [f"--basetemp={plugin_dir / 'basetemp'}"]
+            pytest_args = ["-p", _PLUGIN_MODULE, "-p", "no:cacheprovider", "-q", *own_basetemp, *args]
             measure_coverage = coverage and module_available(self.python, "coverage")
             if measure_coverage:
                 command = [self.python, "-m", "coverage", "run", "--branch", "-m", "pytest", *pytest_args]

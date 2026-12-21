@@ -98,7 +98,7 @@ class VitestAdapter:
             run.command, run.exit_code, run.wall_clock_s = command, result.returncode, result.duration_s
             run.metadata["vitest"] = version
             if coverage and provider:
-                summary = load_coverage_report(cov / "coverage-summary.json")
+                summary = load_coverage_report(cov / "coverage-summary.json", root=root)
                 run.coverage = summary if summary.error is None else None
                 if run.coverage is None:
                     run.limitations.append("coverage was requested but Vitest produced no json-summary")

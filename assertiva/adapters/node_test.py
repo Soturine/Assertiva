@@ -21,7 +21,7 @@ from assertiva.verification import SupportLevel
 from .node_caches import NODE_TOOL_CACHE_ENTRIES
 from .base import AdapterCapability
 from .jest import _package, node_executable
-from .junit import load_junit
+from .junit import PRODUCED_OUTSIDE, load_junit
 
 _NODE_TEST = re.compile(r"(?:^|[\s;&|])node\b(?P<options>(?:\s+--?[\w-]+(?:=\S+)?)*)\s+--test(?=\s|$)(?P<rest>[^;&|]*)")
 _OPTIONS_WITH_VALUES = {"--test-name-pattern", "--test-reporter", "--test-reporter-destination", "--test-concurrency",
@@ -152,7 +152,7 @@ class NodeTestAdapter:
         run.exit_code, run.wall_clock_s = result.returncode, result.duration_s
         run.metadata["provenance"] = "ENGINE_EXECUTED"
         run.metadata["node"] = (probe.stdout or "").strip()
-        run.limitations = [lim for lim in run.limitations if "not executed by Assertiva" not in lim] + FORMAT_LIMITS
+        run.limitations = [lim for lim in run.limitations if lim != PRODUCED_OUTSIDE] + FORMAT_LIMITS
         outcomes = {inv.outcome for inv in run.invocations}
         if not run.invocations or outcomes <= {Outcome.SKIPPED, Outcome.NOT_RUN}:
             run.status = StageStatus.UNKNOWN

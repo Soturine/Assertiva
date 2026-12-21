@@ -198,15 +198,30 @@ def _listing(root: Path) -> _Listing:
     return listing
 
 
+def metadata_digest(path: Path) -> str | None:
+    """Identity of a file from its metadata: size, modification and change times (ns) and file id. Any write moves the
+    modification time; on POSIX the change time cannot be set back by the writer. Reads nothing of the content."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return f"meta:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}:{st.st_mode}"
+
+
 def tree_fingerprint(root: str | Path) -> dict[str, str]:
     """Strict fingerprint of every entry below ``root`` except Git metadata.
 
-    Includes ignored files and caches on purpose: a read-only run must not create them.
+    Includes ignored files and caches on purpose: a read-only run must not create, delete or change them. The
+    project's own files (Git tracked and untracked-not-ignored, or every file without Git) are digested by content;
+    what Git ignores (dependencies, caches, build output: often tens of thousands of files) by metadata, so a static
+    audit of a large tree does not open every file twice. Creating, deleting or writing any entry still changes it.
     """
     root = Path(root)
     listing = _Listing()
     _walk(root, root, listing)
-    return {rel: entry_digest(root, rel) for rel in listing.files}
+    own = set(project_files(root)) if _git_toplevel(root) is not None else None
+    return {rel: entry_digest(root, rel) if own is None or rel in own or is_link(root / rel) else metadata_digest(root / rel)
+            for rel in listing.files}
 
 
 def project_files(root: str | Path) -> list[str]:

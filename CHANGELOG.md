@@ -30,6 +30,18 @@ Derivanta Engine dogfood ([record](docs/dogfood/derivanta-engine-m4/README.md)):
 - The dependency closure counts a module provided by one of the wheel's optional extras as declared and names the extra; only what neither a dependency nor an extra provides fails (DG-ENG-M4-04).
 - The artifact environment processes the `.pth` files of the target sites it borrows (`site.addsitedir`), so a dependency importable only through one (pywin32 on Windows) is no longer missing and the project's tests no longer fail to collect against their own wheel (DG-ENG-M4-05).
 
+Windows / node:test dogfood (AXF-WN-01 to 06; [intake](docs/assurance/WINDOWS_NODE_DOGFOOD_INTAKE_2026-12-20.md)):
+
+- A pytest failure text is cut at a line boundary: the last 1000 characters could begin inside a frame (`e-packages/_pytest/pathlib.py:272` from `site-packages`), which no longer read as an installed library's, so 94 temporary-directory permission errors were attributed to the PRODUCT instead of the INFRASTRUCTURE (AXF-WN-01).
+- pytest runs get their own `--basetemp` inside the run's temporary folder (removed with it) unless the caller passes one: a machine whose shared `pytest-of-<user>` directory is unusable (Windows `WinError 5`) no longer errors every test that asks for `tmp_path`. `--basetemp=` in a declared command is cosmetic for equivalence (AXF-WN-02).
+- JUnit failures keep the stack the element's text carries when the `message` attribute has no `file:line` frame (Node puts the stack in the text): node:test failures had no location, no signature and no origin. Both parts are bounded before any pattern runs (AXF-WN-03).
+- A `node --test` run no longer lists "results were produced outside Assertiva": the filter meant to drop that imported-report limitation never matched it (AXF-WN-04).
+- A package script run on a later line of a multi-line CI step (`run: |`) counts as run by CI: `LOCAL_CHECK_NOT_OBSERVED_IN_CI` listed it because only `&&`, `||`, `;` and `&` separated commands; a backslash-newline still continues a line (AXF-WN-06).
+
+### Changed
+
+- The read-only guard digests the project's files by content and what Git ignores (dependencies, caches, build output) by metadata (size, modification and change times, file id, mode): a static audit of a tree with 45 thousand files took 16 minutes on Windows, opening every file twice; writing, creating or deleting any entry is still detected. Without Git every file is still digested by content (AXF-WN-05).
+
 ## [1.2.0] — 2026-11-30 — Adaptive Mutation & Evaluation Assurance
 
 [Release notes](docs/releases/v1.2.0.md). Merged through PR #16, which integrates PR #14 and PR #15 (intakes and proposals). Evidence: [V1_2_LEDGER](docs/assurance/V1_2_LEDGER.md), [REMEDIATION_1_2](docs/assurance/REMEDIATION_1_2.md), [V1_2_RELEASE_READINESS](docs/assurance/V1_2_RELEASE_READINESS.md); migration: [MIGRATION_V1_2](docs/MIGRATION_V1_2.md).

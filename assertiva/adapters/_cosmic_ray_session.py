@@ -12,11 +12,14 @@ results of executed mutants and of Cosmic Ray's filters are never touched. Only 
 import json
 import sys
 
-from cosmic_ray.work_db import WorkDB, WorkResultStorage, use_db
-from cosmic_ray.work_item import WorkerOutcome, WorkResult
-
 
 def main(argv):
+    # Cosmic Ray belongs to the project's interpreter, which runs this file; Assertiva's own wheel neither imports this
+    # module nor depends on Cosmic Ray, so its declared dependency closure holds (the v1.2.0 and v1.3.0 tag
+    # self-qualifications failed on a top-level import here)
+    from cosmic_ray.work_db import WorkDB, WorkResultStorage, use_db
+    from cosmic_ray.work_item import WorkerOutcome, WorkResult
+
     command, session = argv[1], argv[2]
     with use_db(session, WorkDB.Mode.open) as db:
         if command == "mark":

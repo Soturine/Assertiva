@@ -1,8 +1,16 @@
 # Changelog
 
-## [1.3.0] — 2026-12-21 — Evidence Integrity & API Test Effectiveness
+## [1.3.1] — 2026-12-21 — Declared dependency closure
 
-[Release notes](docs/releases/v1.3.0.md). Merged through PR #29 and PR #30. Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.
+[Release notes](docs/releases/v1.3.1.md). The first published release of the 1.3 line: `v1.3.0` was tagged but not published, because its tag self-qualification failed on the issue fixed here. 1.3.1 contains everything listed under 1.3.0.
+
+### Fixed
+
+- **The wheel's declared dependency closure failed on its own Cosmic Ray helper**: `assertiva/adapters/_cosmic_ray_session.py`, a file Assertiva copies next to a mutation run and the project's interpreter executes, imported `cosmic_ray` at module level, so the tag self-qualification (`DECLARED_DEPENDENCY_CLOSURE`) failed for v1.2.0 and v1.3.0 although Assertiva never imports it. The imports now run inside the helper's entry point, and `tests/test_declared_dependency_closure.py` holds every module of the package to the standard library, Assertiva and its declared dependencies at module level, in the fast suite.
+
+## [1.3.0] — 2026-12-21 — Evidence Integrity & API Test Effectiveness (tagged, not published)
+
+[Release notes](docs/releases/v1.3.0.md). Tagged as `v1.3.0` and not published as a release: the tag's runtime self-qualification failed (declared dependency closure, fixed in 1.3.1). Merged through PR #29 and PR #30. Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.
 
 ### Added
 

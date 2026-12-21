@@ -1,0 +1,33 @@
+meta {
+  name: transfer moves the amount (read back)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base}}/transfers
+  body: json
+}
+
+headers {
+  X-Owner: a
+}
+
+body:json {
+  {"from": "a", "to": "b", "amount": "30"}
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  const balance = await bru.sendRequest({method: "GET", url: bru.interpolate("{{base}}/accounts/b")});
+  bru.setVar("credited", balance.data.balance);
+}
+
+tests {
+  test("the target is credited", function () {
+    expect(bru.getVar("credited")).to.equal("30");
+  });
+}

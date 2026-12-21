@@ -1,0 +1,25 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Synthetic transfer service", "version": "1.0.0"},
+  "paths": {
+    "/transfers": {
+      "post": {
+        "parameters": [{"name": "X-Owner", "in": "header", "required": true, "schema": {"type": "string"}},
+                       {"name": "Idempotency-Key", "in": "header", "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object",
+          "required": ["from", "to", "amount"],
+          "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "amount": {"type": "string"}}}}}},
+        "responses": {"201": {"description": "applied"}, "200": {"description": "repeated key, applied once"},
+                      "403": {"description": "not the owner"}, "422": {"description": "invalid or insufficient funds"}}
+      }
+    },
+    "/transfers/{id}": {
+      "get": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+              "responses": {"200": {"description": "the transfer"}, "404": {"description": "unknown"}}}
+    },
+    "/accounts/{id}": {
+      "get": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+              "responses": {"200": {"description": "the balance"}, "404": {"description": "unknown"}}}
+    }
+  }
+}

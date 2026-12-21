@@ -1317,6 +1317,17 @@ FINDINGS: dict[str, dict] = {
         why=("They prove the code against doubles, not the integration their level claims.", "Eles provam o código contra dublês, não a integração que o nível afirma."),
         close=("One check of that behavior crosses the real boundary (a disposable service, browser or backend).",
                "Uma verificação desse comportamento atravessa o limite real (serviço descartável, navegador ou backend).")),
+    "API_OPERATION_NOT_EXERCISED": F(
+        category="tests", tier="E3",
+        title=("API operations no test calls", "Operações da API que nenhum teste chama"),
+        summary=("Some operations declared in the API document are called by no test request seen in the source.",
+                 "Algumas operações declaradas no documento da API não são chamadas por nenhuma requisição de teste vista no código."),
+        why=("A green suite says nothing about an operation it never calls: a regression there ships unseen.",
+             "Uma suíte verde não diz nada sobre uma operação que ela nunca chama: uma regressão ali passa despercebida."),
+        close=("Each listed operation is called by a test that checks its effect, or the audit records why it is out of scope.",
+               "Cada operação listada é chamada por um teste que verifica seu efeito, ou a auditoria registra por que está fora do escopo."),
+        rec=("Add a test that calls each listed operation and checks its effect (not only its status), or record why it is out of scope.",
+             "Adicione um teste que chame cada operação listada e verifique seu efeito (não só o status), ou registre por que está fora do escopo.")),
     "TEST_FILES_NOT_EXECUTED": F(
         category="tests", tier="E3",
         title=("Test files no run executed", "Arquivos de teste que nenhuma execução rodou"),

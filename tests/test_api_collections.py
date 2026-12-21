@@ -1,0 +1,135 @@
+"""Bruno and Postman collections (AS-API-01/02) and declared-vs-called API operations (AS-API-04, static part)."""
+
+import json
+
+from assertiva.adapters.api_collections import bru_request, bruno_facts, postman_facts, script_checks, target_policy
+from assertiva.api_surface import findings, path_of, surface
+
+from conftest import write
+
+BRU = """meta {{
+  name: n
+  type: http
+}}
+
+{method} {{
+  url: {url}
+}}
+
+{rest}
+"""
+
+
+def _bru(rest, method="post", url="{{base}}/orders"):
+    return BRU.format(method=method, url=url, rest=rest)
+
+
+def test_bruno_assert_lines_keep_their_strength():
+    request = bru_request(_bru("assert {\n  res.status: eq 201\n  res.body.id: isDefined\n  res.body.total: 30\n"
+                               "  ~res.body.skipped: eq 1\n  res.headers.location: isString\n  res.responseTime: lt 500\n}"))
+    assert request.method == "POST" and request.url == "{{base}}/orders"
+    assert request.checks == [("STATUS_ONLY", "RESPONSE_STATUS"), ("EXISTENCE", "RESPONSE_BODY"),  # eq is the default operator
+                              ("VALUE", "RESPONSE_BODY"), ("EXISTENCE", "RESPONSE_HEADER")]  # `~` disabled, timing not an oracle
+
+
+def test_bruno_tests_block_and_files_without_a_request(tmp_path):
+    write(tmp_path / "c" / "status.bru", _bru("tests {\n  test('ok', function () {\n    expect(res.getStatus()).to.equal(201);\n  });\n}"))
+    write(tmp_path / "c" / "value.bru", _bru("tests {\n  expect(res.getBody().total).to.equal(30);\n}", method="get"))
+    write(tmp_path / "c" / "none.bru", _bru(""))
+    write(tmp_path / "c" / "folder.bru", "meta {\n  name: folder\n}\n")  # folder settings: no request
+    write(tmp_path / "c" / "collection.bru", "headers {\n  X: y\n}\n")
+    write(tmp_path / "c" / "environments" / "local.bru", "vars {\n  base: http://localhost:3000\n}\n")
+    facts = {f.path: f for f in bruno_facts(tmp_path)}
+    assert set(facts) == {"c/status.bru", "c/value.bru", "c/none.bru"}
+    assert facts["c/status.bru"].oracles == ("STATUS_ONLY",) and facts["c/value.bru"].oracles == ("VALUE",)
+    assert facts["c/none.bru"].smells == ("NO_ASSERTION",) and facts["c/none.bru"].assertions == 0
+
+
+def test_script_checks_tell_status_existence_and_value_apart():
+    script = """pm.test("s", function () { pm.response.to.have.status(201); });
+pm.response.to.be.ok;
+pm.expect(pm.response.code).to.eql(200);
+pm.expect(json).to.have.property('id');
+pm.expect(json).to.have.property('id', 5);
+pm.response.to.have.header('Location');
+pm.response.to.have.header('Content-Type', 'application/json');
+pm.expect(json.items).to.be.an('array');
+// pm.expect(json.total).to.eql(1);
+pm.expect(pm.response.responseTime).to.be.below(200);
+pm.expect(json.total).to.eql(30);"""
+    assert [c[:2] for c in script_checks(script)] == [
+        ("STATUS_ONLY", "RESPONSE_STATUS"), ("STATUS_ONLY", "RESPONSE_STATUS"), ("STATUS_ONLY", "RESPONSE_STATUS"),
+        ("EXISTENCE", "RESPONSE_BODY"), ("VALUE", "RESPONSE_BODY"), ("EXISTENCE", "RESPONSE_HEADER"), ("VALUE", "RESPONSE_HEADER"),
+        ("EXISTENCE", "RESPONSE_BODY"), ("VALUE", "RESPONSE_BODY")]  # the comment and the timing are not checks
+
+
+def _test(*lines, disabled=False):
+    return [{"listen": "test", "disabled": disabled, "script": {"exec": list(lines)}}]
+
+
+def test_postman_requests_inherit_folder_and_collection_tests(tmp_path):
+    collection = {
+        "info": {"name": "c", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+        "event": _test("pm.response.to.have.status(200);"),
+        "item": [{"name": "orders", "event": _test("pm.expect(pm.response.json().total).to.eql(30);"),
+                  "item": [{"name": "read", "request": {"method": "GET", "url": {"raw": "{{base}}/orders/1"}}}]},
+                 {"name": "ping", "request": "http://localhost:3000/ping",  # string request: GET
+                  "event": _test("pm.expect(pm.response.json().total).to.eql(1);", disabled=True)}]}
+    write(tmp_path / "c.postman_collection.json", json.dumps(collection))
+    write(tmp_path / "package.json", json.dumps({"name": "x", "description": "getpostman.com/json/collection"}))  # not a collection
+    facts = {f.test_id: f for f in postman_facts(tmp_path)}
+    assert set(facts) == {"c.postman_collection.json::orders/read", "c.postman_collection.json::ping"}
+    assert facts["c.postman_collection.json::orders/read"].oracles == ("STATUS_ONLY", "VALUE")
+    assert facts["c.postman_collection.json::ping"].oracles == ("STATUS_ONLY",)  # its own test is disabled
+
+
+def test_collection_target_policy_follows_the_hurl_rule():
+    assert target_policy(["http://127.0.0.1:8000/x", "http://localhost/y"])["decision"] == "ALLOWED"
+    assert target_policy(["{{base}}/x"])["decision"] == "UNKNOWN"
+    refused = target_policy(["https://api.example.com/x", "{{base}}/y"])
+    assert refused["decision"] == "REFUSED" and refused["hosts"] == ["api.example.com"]
+
+
+def test_path_of_strips_base_variables_hosts_and_queries():
+    assert path_of("{{base}}/a/{{id}}?x=1") == "/a/{{id}}"
+    assert path_of("${base}/a") == "/a" and path_of("{base}/a") == "/a"
+    assert path_of("https://h:8080/v1/a#f") == "/v1/a"
+    assert path_of("{{url}}") is None and path_of("relative") is None
+
+
+SPEC = """swagger: "2.0"
+basePath: /v1
+paths:
+  /orders:
+    get: {}
+    post: {}
+  /orders/{id}:
+    get: {}
+    delete: {}
+  /health:
+    get: {}
+"""
+
+
+def test_declared_operations_are_matched_against_literal_test_requests(tmp_path):
+    write(tmp_path / "api.yaml", SPEC)
+    write(tmp_path / "tests" / "test_orders.py",
+          "def test_a(client):\n    client.post('/v1/orders', json={})\n    client.get(f'/orders/{order_id}')\n"
+          "    client.get(url_for('health'))\n")  # built at runtime: not seen, not claimed
+    write(tmp_path / "web" / "orders.test.js", "await request(app).delete(`/v1/orders/${id}`)\nconst d = data.get('/orders')\n")
+    view = surface(tmp_path, ["tests/test_orders.py", "web/orders.test.js"])
+    missing = {f"{o['method']} {o['path']}" for o in view["not_exercised"]}
+    # `data.get('/orders')` is a call shape the patterns accept: a lead may be wrong in this direction, never invented
+    assert missing == {"GET /health"}
+    [finding] = findings(view)
+    assert finding.code == "API_OPERATION_NOT_EXERCISED" and finding.evidence["basis"] == "INFERRED"
+    assert finding.evidence["operations_not_exercised"] == ["GET /health"]
+
+
+def test_no_literal_request_means_no_claim(tmp_path):
+    write(tmp_path / "openapi.json", json.dumps({"openapi": "3.1.0", "paths": {"/x": {"get": {}}}}))
+    write(tmp_path / "tests" / "test_x.py", "def test_x(client):\n    client.get(build())\n")
+    view = surface(tmp_path, ["tests/test_x.py"])
+    assert view["calls"] == 0 and findings(view) == []  # nothing was seen, so nothing is claimed
+    write(tmp_path / "notes.yaml", "openapi: maybe\n")  # not a document: no paths
+    assert surface(tmp_path, [])["operations"] == 1

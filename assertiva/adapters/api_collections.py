@@ -1,0 +1,260 @@
+"""Bruno and Postman collections (AS-API-01/02): requests, oracle facts and target policy, read from the files.
+
+Nothing here runs a collection or sends a request. The facts use the shared oracle vocabulary, as the Hurl reader does
+(``assertiva.adapters.hurl``): a checked status is STATUS_ONLY, a presence or type predicate is EXISTENCE, a compared
+value is VALUE.
+
+- Bruno (`.bru`, one request per file): the `assert` block (`res.status: eq 201`; `eq` is the default operator; a
+  line starting with `~` is disabled) and the JavaScript `tests` block. `collection.bru`, `folder.bru` and environment
+  files hold no request and are skipped.
+- Postman (collection format v2.x, JSON with `info.schema` on schema.getpostman.com): one fact per request; its `test`
+  scripts, and those of every folder and of the collection above it (Postman runs them for each request below).
+
+Test scripts are read as text, one check per `expect(...)`/`pm.response.to...` statement: a helper that wraps the
+assertions, or a check built at runtime, is not followed (the limit says so). The project or CI runs the collection
+(`bru run --reporter-junit`, `newman run -r junit`); the JUnit report is read with ``--test-results``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from assertiva.effectiveness import TestFacts
+
+from .hurl import _SKIP_DIRS, _host, _loopback
+
+LIMITS = [
+    "Bruno and Postman collections are read from the files, not executed by Assertiva: run them with the project's own "
+    "command (bru run --reporter-junit FILE, newman run -r junit) and pass the report with --test-results",
+    "test scripts are read as text: an assertion inside a helper function, or built at runtime, is not attributed",
+    "variables ({{name}}) are not resolved: a templated host or value is unknown, never guessed",
+]
+
+_BRU_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "connect", "trace")
+_BRU_SKIP = {"collection.bru", "folder.bru"}
+_BRU_EXISTENCE = {"isDefined", "isUndefined", "isNull", "isEmpty", "isNotEmpty", "isString", "isNumber", "isBoolean", "isArray",
+                  "isJson", "isTruthy", "isFalsy"}
+_STATUS_TO = re.compile(r"pm\.response\.to\.(?:not\.)?(?:have\.status|be\.(?:ok|success|info|redirection|clientError|serverError|error|"
+                        r"accepted|badRequest|unauthorized|forbidden|notFound|rateLimited))\b")
+_STATUS_SUBJECT = re.compile(r"expect\(\s*(?:pm\.response\.(?:code|status)|res\.(?:status|getStatus\(\))|res\.statusCode|"
+                             r"response\.(?:status|statusCode|code))\s*\)")
+_EXISTENCE_JS = re.compile(r"\.(?:exist|undefined|null|empty|ok)\b(?!\s*\()|\.(?:an?|jsonSchema|instanceOf|instanceof)\s*\(|"
+                           r"\.(?:property|header|jsonBody|keys)\(\s*(['\"`])[^'\"`]*\1\s*\)")
+_CHECK = re.compile(r"\bexpect\s*\(|pm\.response\.to\.|\bassert\.\w+\s*\(")
+
+
+@dataclass
+class Request:
+    name: str
+    method: str
+    url: str
+    checks: list[tuple[str, str]] = field(default_factory=list)  # (oracle, surface)
+    signature: list[str] = field(default_factory=list)
+
+
+def script_checks(script: str) -> list[tuple[str, str, str]]:
+    """(oracle, surface, normalized text) of each check statement in a test script."""
+    out = []
+    for raw in re.split(r";|\n", script):
+        line = raw.strip()
+        if not line or line.startswith("//") or not _CHECK.search(line):
+            continue
+        if _STATUS_TO.search(line) or _STATUS_SUBJECT.search(line):
+            out.append(("STATUS_ONLY", "RESPONSE_STATUS", _norm(line)))
+            continue
+        if re.search(r"responseTime|\.duration\b", line):
+            continue
+        surface = "RESPONSE_HEADER" if re.search(r"header|cookie", line, re.I) else "RESPONSE_BODY"
+        out.append(("EXISTENCE" if _EXISTENCE_JS.search(line) else "VALUE", surface, _norm(line)))
+    return out
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _facts(test_id: str, rel: str, language: str, requests: list[Request], body: str) -> TestFacts:
+    from .test_facts import _level
+
+    oracles = [o for r in requests for o, _ in r.checks]
+    surfaces = {s for r in requests for _, s in r.checks}
+    count = len(oracles)
+    return TestFacts(test_id=test_id, path=rel, language=language, oracles=tuple(dict.fromkeys(oracles)), assertions=count,
+                     boundaries=("HTTP",) if requests else (), surfaces=tuple(sorted(surfaces)),
+                     smells=() if count else ("NO_ASSERTION",), declared_level=_level(rel),
+                     oracle_signature=" ; ".join(sorted(s for r in requests for s in r.signature)), body_signature=_norm(body),
+                     rungs=("HTTP:REAL",) if requests else ())
+
+
+# --- Bruno -------------------------------------------------------------------------------------------------------------
+
+def bru_blocks(text: str) -> list[tuple[str, str]]:
+    """(name, body) of each top-level block: `name {` at the start of a line, closed by `}` alone at the start of one."""
+    blocks, name, lines = [], None, []
+    for line in text.splitlines():
+        if name is None:
+            match = re.match(r"^([\w:.-]+)\s*\{\s*$", line)
+            if match:
+                name, lines = match.group(1), []
+        elif line.rstrip() == "}":
+            blocks.append((name, "\n".join(lines)))
+            name = None
+        else:
+            lines.append(line)
+    return blocks
+
+
+def bru_request(text: str) -> Request | None:
+    blocks = bru_blocks(text)
+    method = next(((n, b) for n, b in blocks if n in _BRU_METHODS), None)
+    if method is None:
+        return None
+    url = next((m.group(1).strip() for m in re.finditer(r"^\s*url\s*:\s*(.*)$", method[1], re.M)), "")
+    meta = next((b for n, b in blocks if n == "meta"), "")
+    name = next((m.group(1).strip() for m in re.finditer(r"^\s*name\s*:\s*(.*)$", meta, re.M)), "")
+    request = Request(name=name, method=method[0].upper(), url=url)
+    for block, body in blocks:
+        if block == "assert":
+            for line in body.splitlines():
+                line = line.strip()
+                if not line or line.startswith("~") or ":" not in line:
+                    continue
+                subject, _, rest = line.partition(":")
+                subject, operator = subject.strip(), (rest.split() or ["eq"])[0]
+                if subject == "res.status":
+                    check = ("STATUS_ONLY", "RESPONSE_STATUS")
+                elif subject.startswith("res.responseTime"):
+                    continue
+                else:
+                    surface = "RESPONSE_HEADER" if subject.startswith(("res.headers", "res.cookies")) else "RESPONSE_BODY"
+                    check = ("EXISTENCE" if operator in _BRU_EXISTENCE else "VALUE", surface)
+                request.checks.append(check)
+                request.signature.append(_norm(line))
+        elif block == "tests":
+            for oracle, surface, line in script_checks(body):
+                request.checks.append((oracle, surface))
+                request.signature.append(line)
+    return request
+
+
+def bruno_files(root: Path) -> list[Path]:
+    out = []
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".") and d != "environments"]
+        out += [Path(current) / f for f in files if f.endswith(".bru") and f not in _BRU_SKIP]
+    return sorted(out)
+
+
+def bruno_facts(root: str | Path) -> list[TestFacts]:
+    root, out = Path(root), []
+    for path in bruno_files(root):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        request = bru_request(text)
+        if request is not None:
+            rel = path.relative_to(root).as_posix()
+            out.append(_facts(rel, rel, "bruno", [request], text))
+    return out
+
+
+# --- Postman -----------------------------------------------------------------------------------------------------------
+
+def _is_postman(data) -> bool:
+    info = data.get("info") if isinstance(data, dict) else None
+    return isinstance(info, dict) and "getpostman.com/json/collection" in str(info.get("schema", "")) and isinstance(data.get("item"), list)
+
+
+def _tests(node: dict) -> str:
+    out = []
+    for event in node.get("event") or []:
+        if isinstance(event, dict) and event.get("listen") == "test" and not event.get("disabled"):
+            exec_ = (event.get("script") or {}).get("exec", "")
+            out.append("\n".join(exec_) if isinstance(exec_, list) else str(exec_))
+    return "\n".join(out)
+
+
+def _url(request) -> str:
+    url = request.get("url", "") if isinstance(request, dict) else request
+    if isinstance(url, dict):
+        return str(url.get("raw") or "")
+    return str(url or "")
+
+
+def postman_requests(data: dict) -> list[tuple[str, Request, str]]:
+    """(folder path / name, request, its test scripts) for every request, with inherited folder and collection tests."""
+    out = []
+
+    def walk(items, prefix, inherited):
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = f"{prefix}{item.get('name', '')}"
+            scripts = "\n".join(s for s in (inherited, _tests(item)) if s)
+            if isinstance(item.get("item"), list):
+                walk(item["item"], name + "/", scripts)
+            elif "request" in item:
+                raw = item["request"]
+                method = (raw.get("method") if isinstance(raw, dict) else None) or "GET"
+                request = Request(name=name, method=str(method).upper(), url=_url(raw))
+                for oracle, surface, line in script_checks(scripts):
+                    request.checks.append((oracle, surface))
+                    request.signature.append(line)
+                out.append((name, request, scripts))
+
+    walk(data["item"], "", _tests(data))
+    return out
+
+
+def postman_collections(root: Path) -> list[tuple[Path, dict]]:
+    out = []
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            path = Path(current) / f
+            if not f.endswith(".json") or path.stat().st_size > 5_000_000:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "getpostman.com/json/collection" not in text:
+                continue
+            try:
+                data = json.loads(text)
+            except ValueError:
+                continue
+            if _is_postman(data):
+                out.append((path, data))
+    return sorted(out, key=lambda pair: pair[0])
+
+
+def postman_facts(root: str | Path) -> list[TestFacts]:
+    root, out = Path(root), []
+    for path, data in postman_collections(root):
+        rel = path.relative_to(root).as_posix()
+        for name, request, scripts in postman_requests(data):
+            out.append(_facts(f"{rel}::{name}", rel, "postman", [request], f"{request.method} {request.url}\n{scripts}"))
+    return out
+
+
+# --- shared ------------------------------------------------------------------------------------------------------------
+
+def collection_requests(root: str | Path) -> list[tuple[str, str, str]]:
+    """(file, method, url) of every Bruno and Postman request: the calls a collection makes, for surface matching."""
+    root, out = Path(root), []
+    for path in bruno_files(root):
+        request = bru_request(path.read_text(encoding="utf-8", errors="replace"))
+        if request is not None:
+            out.append((path.relative_to(root).as_posix(), request.method, request.url))
+    for path, data in postman_collections(root):
+        out += [(path.relative_to(root).as_posix(), r.method, r.url) for _, r, _ in postman_requests(data)]
+    return out
+
+
+def target_policy(urls: list[str]) -> dict:
+    """The Hurl rule for any list of request URLs: ALLOWED (loopback only), REFUSED (a literal host outside the
+    machine) or UNKNOWN (a variable decides the host)."""
+    hosts = [_host(u) for u in urls]
+    outside = sorted({h for h in hosts if h is not None and not _loopback(h)})
+    decision = "REFUSED" if outside else "UNKNOWN" if any(h is None for h in hosts) else "ALLOWED"
+    return {"decision": decision, "hosts": outside, "requests": len(urls), "templated": sum(h is None for h in hosts)}

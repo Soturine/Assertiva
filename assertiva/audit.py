@@ -677,6 +677,9 @@ def run_audit(
             findings.extend(dependency_findings(dependency_view))
         effectiveness, facts = _effectiveness(root, current)
         findings.extend(_effectiveness_findings(effectiveness))
+        from .api_surface import findings as api_findings, surface as api_view
+
+        findings.extend(api_findings(api_view(root, [f.path for f in facts])))
         # a selected-set run already says which mapped files it left out; this reconciles full runs only
         partial = selection is not None and not selection.full
         unexecuted = [] if partial else unexecuted_test_files(facts, current.runs)

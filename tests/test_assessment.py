@@ -305,3 +305,39 @@ def test_reports_written_before_assessments_still_render(calc_project):
     for rec in old["recommendations"]:
         rec.pop("finding_id")
     assert 'href="#finding-' in _rail(render_html(old))
+
+
+# --- AQ-07: a rejected attempt changes nothing; a write that fails leaves the previous report whole -------------
+
+def test_a_rejected_assessment_leaves_the_accepted_one_and_its_history_untouched(two_weak, tmp_path, capsys):
+    report = _audit(two_weak, capsys)
+    folder = Path(report["report_path"]).parent
+    good = _write_assessment(tmp_path, _assess(report, summary="Accepted."))
+    assert cli.main(["audit", str(two_weak), "--assessment", good]) == 0
+    capsys.readouterr()
+    stored_before = (folder / "audit.json").read_bytes()
+    history_before = sorted(p.name for p in (folder / "assessments").glob("*")) if (folder / "assessments").exists() else []
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(_assess(report, summary=" ")), encoding="utf-8")
+    assert cli.main(["audit", str(two_weak), "--assessment", str(bad)]) == 2
+    assert "summary" in capsys.readouterr().err
+    assert (folder / "audit.json").read_bytes() == stored_before  # the accepted assessment is still the stored one
+    history_after = sorted(p.name for p in (folder / "assessments").glob("*")) if (folder / "assessments").exists() else []
+    assert history_after == history_before  # no archive entry for an attempt that was never attached
+
+
+def test_a_report_write_that_fails_leaves_the_previous_report_whole(two_weak, monkeypatch, capsys):
+    from assertiva import report as report_module
+
+    report = _audit(two_weak, capsys)
+    folder = Path(report["report_path"]).parent
+    json_before, html_before = (folder / "audit.json").read_bytes(), (folder / "audit.html").read_bytes()
+
+    def broken(_report):
+        raise RuntimeError("renderer failed")
+
+    monkeypatch.setattr(report_module, "render_html", broken)
+    with pytest.raises(RuntimeError):
+        report_module.write_report({**report, "run_id": "f" * 16}, folder, "audit")
+    assert (folder / "audit.json").read_bytes() == json_before and (folder / "audit.html").read_bytes() == html_before
+    assert not list(folder.glob("*.tmp"))

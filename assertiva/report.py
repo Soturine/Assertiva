@@ -485,10 +485,25 @@ def write_report(report: dict, directory: Path, name: str) -> Path:
     from .dogfood import write as write_dogfood
 
     report["dogfood"] = write_dogfood(report, directory, name)  # feedback about Assertiva itself; never blocks the report
-    (directory / f"{name}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     target = directory / f"{name}.html"
-    target.write_text(render_html(report), encoding="utf-8")
+    # both texts exist before either file is touched, and each file is swapped whole: a renderer error or an interrupted
+    # write leaves the previous report readable and the JSON and the page of the same run (AQ-07)
+    texts = {directory / f"{name}.json": json.dumps(report, indent=2), target: render_html(report)}
+    for path, text in texts.items():
+        _replace_atomically(path, text)
     return target
+
+
+def _replace_atomically(path: Path, text: str) -> None:
+    import os
+
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 
 def selection_summary(selection) -> dict | None:

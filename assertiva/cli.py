@@ -89,11 +89,12 @@ def _attach(root: Path, directory: Path, args: argparse.Namespace) -> int:
         current = capture_baseline(root).digest
     if current != digest:
         raise UsageError("the project changed since the audited run; run `assertiva audit` again and assess that run")
-    if report.get("assessment"):  # the replaced assessment stays as history, never silently lost
+    previous = report
+    report = apply_assessment(report, load_assessment(args.assessment), root)  # validated before anything is written (AQ-07)
+    if previous.get("assessment"):  # the replaced assessment stays as history, never silently lost
         from .assessment import archive_assessment
 
-        archive_assessment(report, directory)
-    report = apply_assessment(report, load_assessment(args.assessment), root)
+        archive_assessment(previous, directory)
     report["report_path"] = str(write_report(report, directory, "audit"))
     a = report["assessment"]
     _emit(report, args.output, [

@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A rejected assessment no longer adds an entry to the assessment history (the previous assessment was archived before the new one was validated), and the report's JSON and HTML are swapped whole after both are rendered: a renderer error or an interrupted write leaves the previous report readable and consistent (AQ-07). The dogfood files beside it are still written first.
 - **A directory of test results lost every result in it** (DG12-05): `--test-results DIR` read any directory as Allure results, so a folder of JUnit XML files — a failure among them — became one empty UNKNOWN run with no diagnostic. A directory that is not Allure results is now walked and each file read by its shape (one run per file, its path kept); a file that cannot be parsed is BLOCKED with its reason, other files are listed as unrecognized, and an empty directory is an UNKNOWN run that says so.
 - A tree that changes during an audit is reported as such, not as something the audit did: the message says how many changed paths Git ignores, and a static audit says it ran no project code (another process wrote them). Exit 3 and no report, as before (AXF-TSM-09 proposals 1–2; the optional "report marked changed" is not implemented).
 - A status unpacked into a local name (`status, body = client.post(...)`; `assert status == 201`) is a status-only check like `r.status_code == 201`; a non-HTTP value compared with `status` is not (found while building the API false-green example).

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.6] — 2026-12-22 — Insomnia collections
+
+[Release notes](docs/releases/v1.3.6.md). Merged through PR #42.
+
 ### Added
 
 - **Insomnia collections are read** (AS-API-01). The v5 request collection file (YAML, `type: collection.insomnia.rest/5.x`, folders under `children`) and the v4 export (`_type: export`, `__export_format: 4`, resources linked by `parentId`): one test per HTTP request, with the `afterResponse` scripts of the request, its folders and the collection, and in v4 the legacy `unit_test` resources that name the request. `insomnia.expect(insomnia.response.code)` and `insomnia.response.to.have.status` are STATUS_ONLY, as their `pm.*` forms are; `insomnia.sendRequest` with a literal URL counts as a call. The shapes follow Kong/insomnia's own examples; Insomnia and Inso were not run, and an Inso run report is not read.

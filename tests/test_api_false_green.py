@@ -99,3 +99,47 @@ def test_no_ci_finding_does_not_call_unittest_tests_pytest_style(tmp_path):
     report = run_audit(_copy(tmp_path, "style"))
     [finding] = [f for f in report["findings"] if f["code"] == "CI_PYTEST_NOT_OBSERVED"]
     assert "pytest-style" not in finding["summary"].lower() and finding["evidence"]["test_style"] == "unittest"
+
+
+def _hurl():
+    import os
+
+    return os.environ.get("ASSERTIVA_HURL") or shutil.which("hurl")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _hurl(), reason="Hurl is not installed (set ASSERTIVA_HURL to a hurl binary to run this)")
+def test_hurl_itself_shows_the_same_false_green_and_the_audit_reads_it(tmp_path):
+    """Q-API-02: the same obligation through Hurl, run natively against a fresh loopback service per file; its JUnit
+    report, read with --test-results, names the project file that failed."""
+    import subprocess
+
+    def run(name, fault):
+        root = _copy(tmp_path, name, fault=fault)
+        reports = tmp_path / f"{name}-junit"
+        reports.mkdir()
+        sys.path.insert(0, str(root))
+        try:
+            from bank import app as bank_app
+
+            for hurl_file in sorted((root / "api").glob("*.hurl")):
+                server, base = bank_app.serve()
+                try:
+                    subprocess.run([_hurl(), "--test", "--variable", f"base={base}", "--report-junit",
+                                    str(reports / f"{hurl_file.stem}.xml"), str(hurl_file)], capture_output=True, timeout=60)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        finally:
+            sys.path.remove(str(root))
+            sys.modules.pop("bank.app", None)
+            sys.modules.pop("bank", None)
+        report = run_audit(root, junit_reports=[reports])
+        outcomes = {}
+        for r in report["states"]["current"]["runs"]:
+            if r["mode"] == "report":
+                outcomes.update(r["outcomes_by_invocation"])
+        return outcomes
+
+    assert run("hurl-clean", None) == {"api/transfer_accepted.hurl": "PASSED", "api/transfer_moves_amount.hurl": "PASSED"}
+    assert run("hurl-faulty", "persistence") == {"api/transfer_accepted.hurl": "PASSED", "api/transfer_moves_amount.hurl": "FAILED"}

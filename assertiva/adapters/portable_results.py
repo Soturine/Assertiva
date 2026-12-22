@@ -201,3 +201,40 @@ def to_ctrf(runs: list[RunEvidence], tool: str, generated_by: str) -> dict:
     counts = {k: sum(t["status"] == k for t in tests) for k in ("passed", "failed", "skipped", "pending", "other")}
     return {"reportFormat": "CTRF", "specVersion": "1.0.0", "generatedBy": generated_by,
             "results": {"tool": {"name": tool}, "summary": {"tests": len(tests), **counts, "start": 0, "stop": 0}, "tests": tests}}
+
+
+def relative_identities(runs: list[RunEvidence], root: str | Path) -> list[RunEvidence]:
+    """Imported test identities that are absolute paths inside the audited project, made relative to it (posix).
+
+    Some runners name a test by the absolute path of its file: Hurl's JUnit report (`hurl --test --report-junit`) uses
+    the path it was given, so a run from the project's parent folder or a script writes `C:\\Users\\<user>\\...\\api\\x.hurl`.
+    Kept as is, the identity carries the machine's profile path into the report and never matches the test file read
+    from the source (`api/x.hurl`). An identity, or its part before `::`, under the root is rewritten and becomes the
+    invocation's source path; anything else (a relative id, a path outside the project, a CI runner's checkout) is kept.
+    """
+    from dataclasses import replace
+
+    from assertiva.sanitize import _under
+
+    root = Path(root)
+
+    def rel(value: str) -> str:
+        head, sep, tail = value.partition("::")
+        if not head or not Path(head).is_absolute():
+            return value
+        inside = _under(Path(head), root)
+        return value if not inside else inside + sep + tail
+
+    out = []
+    for run in runs:
+        invocations = []
+        for inv in run.invocations:
+            ids = {name: rel(getattr(inv, name)) for name in ("invocation_id", "declaration_id", "materialization_id")}
+            if ids == {name: getattr(inv, name) for name in ids}:
+                invocations.append(inv)
+                continue
+            source = ids["declaration_id"].partition("::")[0]
+            paths = tuple(rel(p) for p in inv.source_paths) or ((source,) if (root / source).is_file() else ())
+            invocations.append(replace(inv, **ids, source_paths=paths))
+        out.append(replace(run, invocations=invocations))
+    return out

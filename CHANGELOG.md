@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Imported test identities carried the machine's path and matched no test file** (Q-API-02, found running Hurl 8.1.0 natively on `examples/api-false-green`): Hurl's JUnit report names each test by the absolute path of its file, so `--test-results` wrote `C:\Users\<user>\…\api\transfer_moves_amount.hurl` into the run outcomes and the `IMPORTED_TEST_RESULTS_FAILING` finding, and never matched `api/transfer_moves_amount.hurl` read from the source. An imported identity (or its part before `::`) that is an absolute path inside the audited project is now relative to it and becomes the invocation's source path; a relative id or a path outside the project is kept.
+
+### Added
+
+- `tests/test_api_false_green.py::test_hurl_itself_shows_the_same_false_green_and_the_audit_reads_it`: the persistence fault through Hurl itself (one fresh loopback service per file, `--report-junit`, read with `--test-results`). It runs when `ASSERTIVA_HURL` or `hurl` on the PATH names a Hurl binary, and is skipped otherwise.
+
 ## [1.3.1] — 2026-12-21 — Declared dependency closure
 
 [Release notes](docs/releases/v1.3.1.md). The first published release of the 1.3 line: `v1.3.0` was tagged but not published, because its tag self-qualification failed on the issue fixed here. 1.3.1 contains everything listed under 1.3.0.

@@ -15,7 +15,7 @@ from pathlib import Path
 from .adapters import artifact_adapters, runner_adapters, static_providers
 from .adapters.coverage_reports import load_coverage_report
 from .adapters.junit import load_junit  # noqa: F401  (kept for callers importing it from here)
-from .adapters.portable_results import load_result_paths, to_ctrf
+from .adapters.portable_results import load_result_paths, relative_identities, to_ctrf
 from .adapters.accessibility import findings as accessibility_findings, load_accessibility
 from .adapters.contracts import findings as contract_findings, load_contract_evidence
 from .adapters.mutation import load_mutation_report
@@ -642,7 +642,7 @@ def run_audit(
         findings.extend(declared_findings)
         if not current.runs:
             current.runs.extend(reproduced_runs)
-        current.runs.extend(run for report in junit_reports for run in load_result_paths(report))
+        current.runs.extend(relative_identities([run for report in junit_reports for run in load_result_paths(report)], root))
         accessibility = [load_accessibility(report) for report in accessibility_reports]
         for result in accessibility:
             findings.extend(accessibility_findings(result))

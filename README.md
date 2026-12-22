@@ -16,15 +16,15 @@ Assertiva audits whether a test suite provides meaningful evidence, selects the 
 
 *The Assurance Report from a real `assertiva audit --execute` run on [`tests/fixtures/django-site`](tests/fixtures/django-site): one self-contained, offline HTML page (English / Brazilian Portuguese, light / dark).*
 
-> **Assertiva v1.3.1** — Evidence Integrity & API Test Effectiveness ([release notes](docs/releases/v1.3.1.md), [CHANGELOG](CHANGELOG.md); from 1.2 no migration is needed: report fields are additive). It is distributed as its [GitHub Release](https://github.com/Soturine/Assertiva/releases/tag/v1.3.1) (wheel and sdist, with SHA-256 checksums) and from this repository's source. It is **not** published on PyPI or in any Skill marketplace. Python 3.11 or newer.
+> **Assertiva v1.3.2** — Evidence Integrity & API Test Effectiveness ([release notes](docs/releases/v1.3.2.md), [1.3 line](docs/releases/v1.3.1.md), [CHANGELOG](CHANGELOG.md); from 1.2 no migration is needed: report fields are additive). It is distributed as its [GitHub Release](https://github.com/Soturine/Assertiva/releases/tag/v1.3.2) (wheel and sdist, with SHA-256 checksums) and from this repository's source. It is **not** published on PyPI or in any Skill marketplace. Python 3.11 or newer.
 
 ## Quick start
 
 ```bash
 # 1. Install. From a clone of this repository, or from the wheel attached to the GitHub Release:
 python -m pip install -e .
-python -m pip install assertiva-1.3.1-py3-none-any.whl      # alternative: the release wheel
-assertiva --version                                          # assertiva 1.3.1
+python -m pip install assertiva-1.3.2-py3-none-any.whl      # alternative: the release wheel
+assertiva --version                                          # assertiva 1.3.2
 
 # 2. First audit: static. It reads the project, runs nothing and changes nothing.
 assertiva audit path/to/project

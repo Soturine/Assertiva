@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.2] — 2026-12-22 — Native Hurl qualification
+
+[Release notes](docs/releases/v1.3.2.md). Merged through PR #34.
 
 ### Fixed
 

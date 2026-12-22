@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from assertiva.config import load_config
-from assertiva.verification import SupportLevel, VerificationCheck, VerificationKind, VerificationOrigin
+from assertiva.verification import SupportLevel, VerificationCheck, VerificationOrigin
 
 from .commands import classify_command
 

@@ -70,9 +70,10 @@ def load_junit(path: str | Path) -> RunEvidence:
     retried: list[str] = []
     system_out = 0
 
-    def visit(element: ET.Element, prefix: str) -> None:
+    def visit(element: ET.Element, prefix: str, file: str | None = None) -> None:
         nonlocal system_out
         name = prefix
+        file = element.get("file") or file  # a suite's file (Bruno) applies to its cases; a case's own wins
         if element.tag in ("testsuite", "testsuites") and element.get("name"):
             name = f"{prefix}/{element.get('name')}" if prefix else element.get("name")
         if element.tag == "testsuite":
@@ -81,7 +82,7 @@ def load_junit(path: str | Path) -> RunEvidence:
                            "reported_time_s": _float(element.get("time"))})
         for child in element:
             if child.tag in ("testsuite", "testsuites"):
-                visit(child, name)
+                visit(child, name, file)
             elif child.tag == "testcase":
                 outcome, message = Outcome.PASSED, None
                 for tag, state in _OUTCOME_TAGS:
@@ -110,6 +111,7 @@ def load_junit(path: str | Path) -> RunEvidence:
                         invocation_id=invocation_id, declaration_id=match.group("base") if match else invocation_id,
                         materialization_id=invocation_id, parameters_id=match.group("params")[1:-1] if match else None,
                         outcome=outcome, duration_s=_float(child.get("time")), message=message, attempts=(1 + flaky + reruns) if flaky or reruns else None,
+                        source_paths=((child.get("file") or file),) if (child.get("file") or file) else (),
                     )
                 )
             elif child.tag in ("system-out", "system-err"):

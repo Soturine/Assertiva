@@ -143,3 +143,72 @@ def test_hurl_itself_shows_the_same_false_green_and_the_audit_reads_it(tmp_path)
 
     assert run("hurl-clean", None) == {"api/transfer_accepted.hurl": "PASSED", "api/transfer_moves_amount.hurl": "PASSED"}
     assert run("hurl-faulty", "persistence") == {"api/transfer_accepted.hurl": "PASSED", "api/transfer_moves_amount.hurl": "FAILED"}
+
+
+def _tool(variable, name):
+    import os
+
+    return os.environ.get(variable) or shutil.which(name)
+
+
+def _serve_and_run(tmp_path, name, fault, commands):
+    """Copy the example (with the fault), run each command against a fresh service, audit the JUnit reports."""
+    import subprocess
+
+    root = _copy(tmp_path, name, fault=fault)
+    reports = tmp_path / f"{name}-junit"
+    reports.mkdir()
+    sys.path.insert(0, str(root))
+    try:
+        from bank import app as bank_app
+
+        for index, (cwd, make) in enumerate(commands(root)):
+            server, base = bank_app.serve()
+            try:
+                subprocess.run(make(base, reports / f"r{index}.xml"), cwd=cwd, capture_output=True, timeout=120)
+            finally:
+                server.shutdown()
+                server.server_close()
+    finally:
+        sys.path.remove(str(root))
+        sys.modules.pop("bank.app", None)
+        sys.modules.pop("bank", None)
+    report = run_audit(root, junit_reports=[reports])
+    by_file = {}
+    for r in report["states"]["current"]["runs"]:
+        if r["mode"] == "report":
+            by_file.update(r["outcomes_by_invocation"])
+    failing = next((f["evidence"]["files"] for f in report["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"), [])
+    return by_file, failing
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_BRU", "bru"), reason="Bruno CLI is not installed (set ASSERTIVA_BRU to a bru binary to run this)")
+def test_bruno_cli_shows_the_same_false_green_and_the_audit_ties_it_to_the_file(tmp_path):
+    def commands(root):
+        folder = root / "api" / "bruno"
+        return [(folder, lambda base, out, f=f: [_tool("ASSERTIVA_BRU", "bru"), "run", f.name, "--env-var", f"base={base}",
+                                                  "--reporter-junit", str(out)]) for f in sorted(folder.glob("*.bru"))]
+
+    clean, failing = _serve_and_run(tmp_path, "bru-clean", None, commands)
+    assert clean and set(clean.values()) == {"PASSED"} and failing == []
+    faulty, failing = _serve_and_run(tmp_path, "bru-faulty", "persistence", commands)
+    accepted = {k: v for k, v in faulty.items() if k.startswith("transfer accepted")}
+    assert accepted and set(accepted.values()) == {"PASSED"}  # the false green
+    assert failing == ["api/bruno/transfer_moves_amount.bru"]
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_NEWMAN", "newman"), reason="Newman is not installed (set ASSERTIVA_NEWMAN to a newman binary to run this)")
+def test_newman_shows_the_same_false_green_and_the_audit_ties_it_to_the_collection(tmp_path):
+    def commands(root):
+        collection = root / "api" / "postman" / "transfers.postman_collection.json"
+        return [(root, lambda base, out: [_tool("ASSERTIVA_NEWMAN", "newman"), "run", str(collection), "--env-var", f"base={base}",
+                                          "-r", "junit", "--reporter-junit-export", str(out)])]
+
+    clean, failing = _serve_and_run(tmp_path, "newman-clean", None, commands)
+    assert len(clean) == 2 and set(clean.values()) == {"PASSED"} and failing == []
+    faulty, failing = _serve_and_run(tmp_path, "newman-faulty", "persistence", commands)
+    assert sorted(faulty.values()) == ["FAILED", "PASSED"]
+    assert next(v for k, v in faulty.items() if "transfer accepted" in k) == "PASSED"  # the false green
+    assert failing == ["api/postman/transfers.postman_collection.json"]

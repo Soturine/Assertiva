@@ -53,3 +53,50 @@ def test_the_failing_results_finding_names_the_project_file_not_the_machine_path
     assert finding["evidence"]["tests"] == ["api/moves.hurl"]
     [run] = [r for r in result["states"]["current"]["runs"] if r["mode"] == "report"]
     assert list(run["outcomes_by_invocation"]) == ["api/moves.hurl"]
+
+
+# Bruno 4.4.0 and Newman 6.2.3 JUnit shapes, as written on examples/api-false-green (hostname and ids shortened)
+BRUNO_JUNIT = """<?xml version="1.0"?><testsuites>
+  <testsuite name="moves (read back)" file="{file}" errors="0" failures="1" skipped="0" tests="2" hostname="H" time="0.3">
+    <testcase name="res.status eq 201" status="pass" classname="moves" time="0.1"/>
+    <testcase name="the target is credited" status="fail" classname="moves" time="0.1">
+      <failure type="failure" message="expected '0' to equal '30'"/></testcase></testsuite></testsuites>"""
+NEWMAN_JUNIT = """<?xml version="1.0" encoding="UTF-8"?><testsuites name="{collection}" tests="1" time="0.03">
+  <testsuite name="account b is credited (read back)" id="f3" tests="1" failures="1" errors="0" time="0.004">
+    <testcase name="credited" time="0.004" classname="AccountBIsCreditedReadBack">
+      <failure type="AssertionFailure" message="expected '0' to deeply equal '30'"><![CDATA[Failed 1 times.]]></failure>
+    </testcase></testsuite></testsuites>"""
+POSTMAN = ('{{"info": {{"name": "{name}", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}}, '
+           '"item": [{{"name": "account b is credited (read back)", "request": {{"method": "GET", "url": "{{{{base}}}}/accounts/b"}}}}]}}')
+
+
+def test_a_bruno_suite_file_relative_to_its_collection_is_resolved_to_the_project_file(tmp_path):
+    root = tmp_path / "proj"
+    write(root / "api" / "bruno" / "moves.bru", "get {\n  url: {{base}}/a\n}\n")
+    write(tmp_path / "r" / "bruno.xml", BRUNO_JUNIT.format(file="moves.bru"))
+    [run] = relative_identities(load_result_paths(tmp_path / "r" / "bruno.xml"), root)
+    assert {inv.source_paths for inv in run.invocations} == {("api/bruno/moves.bru",)}  # both cases of the suite
+
+
+def test_an_ambiguous_or_unknown_reported_file_is_dropped_not_guessed(tmp_path):
+    root = tmp_path / "proj"
+    write(root / "a" / "moves.bru", "x")
+    write(root / "b" / "moves.bru", "x")  # two candidates
+    write(tmp_path / "r" / "ambiguous.xml", BRUNO_JUNIT.format(file="moves.bru"))
+    write(tmp_path / "r2" / "unknown.xml", BRUNO_JUNIT.format(file="gone.bru"))
+    for report in (tmp_path / "r" / "ambiguous.xml", tmp_path / "r2" / "unknown.xml"):
+        [run] = relative_identities(load_result_paths(report), root)
+        assert all(inv.source_paths == () for inv in run.invocations)
+
+
+def test_a_newman_suite_is_tied_to_the_collection_that_declares_its_request(tmp_path):
+    from assertiva.adapters.api_collections import postman_names
+
+    root = tmp_path / "proj"
+    write(root / "api" / "transfers.postman_collection.json", POSTMAN.format(name="transfers"))
+    write(tmp_path / "r" / "newman.xml", NEWMAN_JUNIT.format(collection="transfers"))
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "newman.xml"])
+    [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
+    assert finding["evidence"]["files"] == ["api/transfers.postman_collection.json"]
+    write(root / "copy" / "other.postman_collection.json", POSTMAN.format(name="transfers"))  # same name twice
+    assert postman_names(root) == {}  # ambiguous: no link rather than a wrong one

@@ -203,20 +203,35 @@ def to_ctrf(runs: list[RunEvidence], tool: str, generated_by: str) -> dict:
             "results": {"tool": {"name": tool}, "summary": {"tests": len(tests), **counts, "start": 0, "stop": 0}, "tests": tests}}
 
 
-def relative_identities(runs: list[RunEvidence], root: str | Path) -> list[RunEvidence]:
-    """Imported test identities that are absolute paths inside the audited project, made relative to it (posix).
+def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict[str, str] | None = None) -> list[RunEvidence]:
+    """Imported test identities tied to the audited project's files, without the machine's paths.
 
-    Some runners name a test by the absolute path of its file: Hurl's JUnit report (`hurl --test --report-junit`) uses
-    the path it was given, so a run from the project's parent folder or a script writes `C:\\Users\\<user>\\...\\api\\x.hurl`.
-    Kept as is, the identity carries the machine's profile path into the report and never matches the test file read
-    from the source (`api/x.hurl`). An identity, or its part before `::`, under the root is rewritten and becomes the
-    invocation's source path; anything else (a relative id, a path outside the project, a CI runner's checkout) is kept.
+    - An identity, or its part before `::`, that is an absolute path inside the project becomes relative to it (posix)
+      and the invocation's source path. Hurl's JUnit report names each test by the absolute path of its file, which
+      carried the local profile into the report and matched no test file read from the source (Q-API-02).
+    - A reported source file (JUnit `file`, on the case or its suite) is kept when it names a project file; one relative
+      to something else (Bruno writes it relative to the collection) is resolved to the single project file ending
+      with that path; an ambiguous or unknown one is dropped, never guessed.
+    - ``by_name`` maps an identity prefix to the file that declares it (Newman reports `collection/request` and no
+      file; the Postman reader knows which collection declares that request).
+    Anything else (a relative id, a path outside the project, a CI runner's checkout) is kept as reported.
     """
+    import os
     from dataclasses import replace
 
     from assertiva.sanitize import _under
 
     root = Path(root)
+    files: list[str] | None = None
+
+    def project_files() -> list[str]:
+        nonlocal files
+        if files is None:
+            files = []
+            for current, dirs, names in os.walk(root):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__", "venv", "build", "dist", "target")]
+                files += [(Path(current) / n).relative_to(root).as_posix() for n in names]
+        return files
 
     def rel(value: str) -> str:
         head, sep, tail = value.partition("::")
@@ -225,16 +240,30 @@ def relative_identities(runs: list[RunEvidence], root: str | Path) -> list[RunEv
         inside = _under(Path(head), root)
         return value if not inside else inside + sep + tail
 
+    def source(path: str) -> str | None:
+        if Path(path).is_absolute():
+            return _under(Path(path), root) or None
+        path = path.replace("\\", "/").lstrip("./")
+        if (root / path).is_file():
+            return path
+        matches = [f for f in project_files() if f == path or f.endswith("/" + path)]
+        return matches[0] if len(matches) == 1 else None
+
     out = []
     for run in runs:
         invocations = []
         for inv in run.invocations:
             ids = {name: rel(getattr(inv, name)) for name in ("invocation_id", "declaration_id", "materialization_id")}
-            if ids == {name: getattr(inv, name) for name in ids}:
+            paths = tuple(dict.fromkeys(p for p in (source(p) for p in inv.source_paths) if p))
+            if not paths:
+                head = ids["declaration_id"].partition("::")[0]
+                if ids["declaration_id"] != inv.declaration_id and (root / head).is_file():
+                    paths = (head,)
+                elif by_name:
+                    paths = tuple(f for prefix, f in by_name.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
+            if ids == {name: getattr(inv, name) for name in ids} and paths == inv.source_paths:
                 invocations.append(inv)
-                continue
-            source = ids["declaration_id"].partition("::")[0]
-            paths = tuple(rel(p) for p in inv.source_paths) or ((source,) if (root / source).is_file() else ())
-            invocations.append(replace(inv, **ids, source_paths=paths))
+            else:
+                invocations.append(replace(inv, **ids, source_paths=paths))
         out.append(replace(run, invocations=invocations))
     return out

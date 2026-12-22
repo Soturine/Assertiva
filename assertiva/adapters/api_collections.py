@@ -258,3 +258,16 @@ def target_policy(urls: list[str]) -> dict:
     outside = sorted({h for h in hosts if h is not None and not _loopback(h)})
     decision = "REFUSED" if outside else "UNKNOWN" if any(h is None for h in hosts) else "ALLOWED"
     return {"decision": decision, "hosts": outside, "requests": len(urls), "templated": sum(h is None for h in hosts)}
+
+
+def postman_names(root: str | Path) -> dict[str, str]:
+    """`collection name/request path` -> the collection file declaring it: how Newman's JUnit names a request's suite
+    (no file is reported). A name two collections share is left out."""
+    root, seen, out = Path(root), {}, {}
+    for path, data in postman_collections(root):
+        rel = path.relative_to(root).as_posix()
+        for name, _, _ in postman_requests(data):
+            key = f"{data['info'].get('name', '')}/{name}"
+            seen[key] = seen.get(key, 0) + 1
+            out[key] = rel
+    return {k: v for k, v in out.items() if seen[k] == 1}

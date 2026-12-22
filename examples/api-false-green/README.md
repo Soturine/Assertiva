@@ -23,7 +23,8 @@ assertiva audit examples/api-false-green --output json
 ```
 
 - `WEAK_ORACLE_SIGNAL` names the status-only tests, in every form of the same pair: Python, Hurl
-  (`api/*.hurl`), Bruno (`api/bruno/*.bru`) and Postman (`api/postman/transfers.postman_collection.json`);
+  (`api/*.hurl`), Bruno (`api/bruno/*.bru`), Postman (`api/postman/transfers.postman_collection.json`) and Insomnia
+  (`api/insomnia/transfers.insomnia.yaml`, v5);
 - `API_OPERATION_NOT_EXERCISED` names `GET /transfers/{id}`: declared in `openapi.json`, called by no test request
   (matched by method and path against the literal requests of the tests and collections; INFERRED).
 

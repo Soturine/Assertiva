@@ -1187,12 +1187,13 @@ def collect(root: str | Path) -> tuple[list[TestFacts], dict[str, list[str]]]:
 
     root = Path(root)
     facts, limits = [], {}
-    from .api_collections import LIMITS as COLLECTION_LIMITS, bruno_facts, postman_facts
+    from .api_collections import LIMITS as COLLECTION_LIMITS, bruno_facts, insomnia_facts, postman_facts
     from .hurl import LIMITS as HURL_LIMITS, hurl_facts
 
     for language, extractor, language_limits in (("python", _python_facts, LIMITS["python"]), ("javascript", _javascript_facts, LIMITS["javascript"]),
                                                  ("jvm", _jvm_facts, LIMITS["jvm"]), ("hurl", hurl_facts, HURL_LIMITS),
-                                                 ("bruno", bruno_facts, COLLECTION_LIMITS), ("postman", postman_facts, COLLECTION_LIMITS)):
+                                                 ("bruno", bruno_facts, COLLECTION_LIMITS), ("postman", postman_facts, COLLECTION_LIMITS),
+                                                 ("insomnia", insomnia_facts, COLLECTION_LIMITS)):
         found = extractor(root)
         if found:
             facts += found

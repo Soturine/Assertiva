@@ -147,3 +147,68 @@ def test_a_request_a_script_sends_is_a_call_the_collection_makes():
               'bru.sendRequest({method: "delete", url: "http://127.0.0.1/accounts/b"});')
     assert script_requests(script) == [("GET", "{{base}}/accounts/b"), ("GET", "{{base}}/transfers/1"),
                                        ("DELETE", "http://127.0.0.1/accounts/b")]
+
+
+# Insomnia, in the shapes Insomnia writes (Kong/insomnia: a v5 request collection file, a v4 export with a legacy
+# unit test); ids and names invented
+INSOMNIA_V5 = """type: collection.insomnia.rest/5.0
+schema_version: '5.1'
+name: shop
+meta: {id: wrk_1}
+scripts:
+  afterResponse: |-
+    insomnia.test('json', () => { insomnia.expect(insomnia.response.headers.get('Content-Type')).to.exist; });
+collection:
+  - name: orders
+    meta: {id: fld_1}
+    scripts:
+      afterResponse: insomnia.expect(insomnia.response.code).to.eql(200);
+    children:
+      - url: "{{ _.base }}/orders/1"
+        name: read order
+        meta: {id: req_1}
+        method: GET
+        scripts:
+          afterResponse: |-
+            insomnia.test('total', () => {
+              insomnia.expect(insomnia.response.json().total).to.eql(30);
+            });
+  - url: "{{ _.base }}/orders"
+    name: place order
+    meta: {id: req_2}
+    method: POST
+    scripts:
+      afterResponse: |-
+        insomnia.response.to.have.status(201);
+        const r = await insomnia.sendRequest({url: '{{ _.base }}/stock/7', method: 'GET'});
+"""
+INSOMNIA_V4 = {"_type": "export", "__export_format": 4, "__export_source": "insomnia.desktop.app:v2023.5.8", "resources": [
+    {"_id": "wrk_1", "parentId": None, "_type": "workspace", "name": "shop"},
+    {"_id": "fld_1", "parentId": "wrk_1", "_type": "request_group", "name": "orders"},
+    {"_id": "req_1", "parentId": "fld_1", "_type": "request", "name": "read order", "method": "GET", "url": "{{ _.base }}/orders/1",
+     "afterResponseScript": ""},
+    {"_id": "uts_1", "parentId": "wrk_1", "_type": "unit_test_suite", "name": "orders"},
+    {"_id": "ut_1", "parentId": "uts_1", "_type": "unit_test", "name": "returns 200", "requestId": "req_1",
+     "code": "const response1 = await insomnia.send();\nexpect(response1.status).to.equal(200);"},
+]}
+
+
+def test_an_insomnia_v5_collection_inherits_folder_and_collection_scripts(tmp_path):
+    from assertiva.adapters.api_collections import collection_requests, insomnia_facts
+
+    write(tmp_path / "api" / "shop.insomnia.yaml", INSOMNIA_V5)
+    facts = {f.test_id: f for f in insomnia_facts(tmp_path)}
+    read, place = facts["api/shop.insomnia.yaml::orders/read order"], facts["api/shop.insomnia.yaml::place order"]
+    assert read.language == "insomnia" and set(read.oracles) == {"EXISTENCE", "STATUS_ONLY", "VALUE"} and read.assertions == 3
+    assert set(place.oracles) == {"EXISTENCE", "STATUS_ONLY"}  # its own status check and the collection's header check
+    calls = {(m, u) for f, m, u in collection_requests(tmp_path)}
+    assert {("GET", "{{ _.base }}/orders/1"), ("POST", "{{ _.base }}/orders"), ("GET", "{{ _.base }}/stock/7")} <= calls
+
+
+def test_an_insomnia_v4_export_reads_a_unit_test_as_the_check_of_its_request(tmp_path):
+    from assertiva.adapters.api_collections import insomnia_facts
+
+    write(tmp_path / "insomnia.json", json.dumps(INSOMNIA_V4))
+    write(tmp_path / "other.yaml", "type: something-else\n__export_format: 4\n")  # a marker alone is not an export
+    [fact] = insomnia_facts(tmp_path)
+    assert fact.test_id == "insomnia.json::orders/read order" and fact.oracles == ("STATUS_ONLY",)

@@ -1,0 +1,36 @@
+type: collection.insomnia.rest/5.0
+schema_version: "5.1"
+name: transfers
+meta:
+  id: wrk_00000000000000000000000000000001
+collection:
+  - url: "{{ _.base }}/transfers"
+    name: transfer accepted (status only)
+    meta:
+      id: req_00000000000000000000000000000001
+    method: POST
+    body:
+      mimeType: application/json
+      text: '{"from": "a", "to": "b", "amount": "30"}'
+    headers:
+      - name: X-Owner
+        value: a
+    scripts:
+      afterResponse: |-
+        insomnia.test("accepted", () => {
+          insomnia.expect(insomnia.response.code).to.eql(201);
+        });
+  - url: "{{ _.base }}/accounts/b"
+    name: account b is credited (read back)
+    meta:
+      id: req_00000000000000000000000000000002
+    method: GET
+    scripts:
+      afterResponse: |-
+        insomnia.test("credited", () => {
+          insomnia.expect(insomnia.response.json().balance).to.eql("30");
+        });
+environments:
+  name: Base Environment
+  data:
+    base: http://127.0.0.1:8000

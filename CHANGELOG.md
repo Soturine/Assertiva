@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Insomnia collections are read** (AS-API-01). The v5 request collection file (YAML, `type: collection.insomnia.rest/5.x`, folders under `children`) and the v4 export (`_type: export`, `__export_format: 4`, resources linked by `parentId`): one test per HTTP request, with the `afterResponse` scripts of the request, its folders and the collection, and in v4 the legacy `unit_test` resources that name the request. `insomnia.expect(insomnia.response.code)` and `insomnia.response.to.have.status` are STATUS_ONLY, as their `pm.*` forms are; `insomnia.sendRequest` with a literal URL counts as a call. The shapes follow Kong/insomnia's own examples; Insomnia and Inso were not run, and an Inso run report is not read.
+- `examples/api-false-green/api/insomnia/transfers.insomnia.yaml`: the same status-only / read-back pair in Insomnia, named by `WEAK_ORACLE_SIGNAL` and among the callers `API_REMOVED_OPERATION_STILL_CALLED` lists.
+
 ## [1.3.5] — 2026-12-22 — Callers of removed API operations
 
 [Release notes](docs/releases/v1.3.5.md). Merged through PR #40.

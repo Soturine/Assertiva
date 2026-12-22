@@ -1,4 +1,4 @@
-"""Bruno and Postman collections (AS-API-01/02): requests, oracle facts and target policy, read from the files.
+"""Bruno, Postman and Insomnia collections (AS-API-01/02): requests, oracle facts and target policy, read from the files.
 
 Nothing here runs a collection or sends a request. The facts use the shared oracle vocabulary, as the Hurl reader does
 (``assertiva.adapters.hurl``): a checked status is STATUS_ONLY, a presence or type predicate is EXISTENCE, a compared
@@ -9,8 +9,12 @@ value is VALUE.
   files hold no request and are skipped.
 - Postman (collection format v2.x, JSON with `info.schema` on schema.getpostman.com): one fact per request; its `test`
   scripts, and those of every folder and of the collection above it (Postman runs them for each request below).
+- Insomnia: the v5 YAML file (`type: collection.insomnia.rest/5.x`; folders nest requests under `children`) and the
+  v4 export (`_type: export`, `__export_format: 4`; resources linked by `parentId`). A request's `afterResponse`
+  script, with those of its folders and of the collection (Insomnia runs them for each request below), and in v4 the
+  legacy `unit_test` resources that name the request.
 
-Test scripts are read as text, one check per `expect(...)`/`pm.response.to...` statement: a helper that wraps the
+Test scripts are read as text, one check per `expect(...)`/`pm.response.to...`/`insomnia.response.to...` statement: a helper that wraps the
 assertions, or a check built at runtime, is not followed (the limit says so). The project or CI runs the collection
 (`bru run --reporter-junit`, `newman run -r junit`); the JUnit report is read with ``--test-results``.
 """
@@ -28,8 +32,9 @@ from assertiva.effectiveness import TestFacts
 from .hurl import _SKIP_DIRS, _host, _loopback
 
 LIMITS = [
-    "Bruno and Postman collections are read from the files, not executed by Assertiva: run them with the project's own "
-    "command (bru run --reporter-junit FILE, newman run -r junit) and pass the report with --test-results",
+    "Bruno, Postman and Insomnia collections are read from the files, not executed by Assertiva: run them with the "
+    "project's own command (bru run --reporter-junit FILE, newman run -r junit) and pass the report with --test-results; "
+    "an Inso run report is not read",
     "test scripts are read as text: an assertion inside a helper function, or built at runtime, is not attributed",
     "variables ({{name}}) are not resolved: a templated host or value is unknown, never guessed",
 ]
@@ -38,13 +43,13 @@ _BRU_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "con
 _BRU_SKIP = {"collection.bru", "folder.bru"}
 _BRU_EXISTENCE = {"isDefined", "isUndefined", "isNull", "isEmpty", "isNotEmpty", "isString", "isNumber", "isBoolean", "isArray",
                   "isJson", "isTruthy", "isFalsy"}
-_STATUS_TO = re.compile(r"pm\.response\.to\.(?:not\.)?(?:have\.status|be\.(?:ok|success|info|redirection|clientError|serverError|error|"
+_STATUS_TO = re.compile(r"(?:pm|insomnia)\.response\.to\.(?:not\.)?(?:have\.status|be\.(?:ok|success|info|redirection|clientError|serverError|error|"
                         r"accepted|badRequest|unauthorized|forbidden|notFound|rateLimited))\b")
-_STATUS_SUBJECT = re.compile(r"expect\(\s*(?:pm\.response\.(?:code|status)|res\.(?:status|getStatus\(\))|res\.statusCode|"
-                             r"response\.(?:status|statusCode|code))\s*\)")
+_STATUS_SUBJECT = re.compile(r"expect\(\s*(?:(?:pm|insomnia)\.response\.(?:code|status)|res\.(?:status|getStatus\(\))|res\.statusCode|"
+                             r"response\d*\.(?:status|statusCode|code))\s*\)")
 _EXISTENCE_JS = re.compile(r"\.(?:exist|undefined|null|empty|ok)\b(?!\s*\()|\.(?:an?|jsonSchema|instanceOf|instanceof)\s*\(|"
                            r"\.(?:property|header|jsonBody|keys)\(\s*(['\"`])[^'\"`]*\1\s*\)")
-_CHECK = re.compile(r"\bexpect\s*\(|pm\.response\.to\.|\bassert\.\w+\s*\(")
+_CHECK = re.compile(r"\bexpect\s*\(|(?:pm|insomnia)\.response\.to\.|\bassert\.\w+\s*\(")
 
 
 @dataclass
@@ -237,9 +242,107 @@ def postman_facts(root: str | Path) -> list[TestFacts]:
     return out
 
 
+# --- Insomnia ----------------------------------------------------------------------------------------------------------
+
+_INSOMNIA_MARKERS = ("collection.insomnia.rest/5", "__export_format")
+
+
+def _is_insomnia(data) -> str | None:
+    """"v5" (a request collection file), "v4" (an export) or None."""
+    if not isinstance(data, dict):
+        return None
+    if str(data.get("type", "")).startswith("collection.insomnia.rest/5") and isinstance(data.get("collection"), list):
+        return "v5"
+    if data.get("_type") == "export" and data.get("__export_format") == 4 and isinstance(data.get("resources"), list):
+        return "v4"
+    return None
+
+
+def insomnia_collections(root: Path) -> list[tuple[Path, dict]]:
+    import yaml
+
+    out = []
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            path = Path(current) / f
+            if not f.endswith((".yaml", ".yml", ".json")) or path.stat().st_size > 5_000_000:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not any(marker in text for marker in _INSOMNIA_MARKERS):
+                continue
+            try:
+                data = json.loads(text) if f.endswith(".json") else yaml.safe_load(text)
+            except (ValueError, yaml.YAMLError):
+                continue
+            if _is_insomnia(data):
+                out.append((path, data))
+    return sorted(out, key=lambda pair: pair[0])
+
+
+def _insomnia_request(name: str, method, url, scripts: str) -> Request:
+    request = Request(name=name, method=str(method or "GET").upper(), url=str(url or ""))
+    for oracle, surface, line in script_checks(scripts):
+        request.checks.append((oracle, surface))
+        request.signature.append(line)
+    return request
+
+
+def insomnia_requests(data: dict) -> list[tuple[str, Request, str]]:
+    """(folder path / name, request, its scripts) for every HTTP request, with inherited folder and collection scripts."""
+    out = []
+    if _is_insomnia(data) == "v5":
+        def after(node) -> str:
+            scripts = node.get("scripts") if isinstance(node, dict) else None
+            return str(scripts.get("afterResponse") or "") if isinstance(scripts, dict) else ""
+
+        def walk(items, prefix, inherited):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                name = f"{prefix}{item.get('name', '')}"
+                scripts = "\n".join(s for s in (inherited, after(item)) if s)
+                if isinstance(item.get("children"), list):
+                    walk(item["children"], name + "/", scripts)
+                elif "url" in item and "method" in item:
+                    out.append((name, _insomnia_request(name, item["method"], item["url"], scripts), scripts))
+
+        walk(data["collection"], "", after(data))
+        return out
+    resources = [r for r in data["resources"] if isinstance(r, dict)]
+    by_id = {r.get("_id"): r for r in resources}
+    unit_tests: dict[str, list[str]] = {}
+    for r in resources:
+        if r.get("_type") == "unit_test" and r.get("requestId"):
+            unit_tests.setdefault(r["requestId"], []).append(str(r.get("code") or ""))
+    for r in resources:
+        if r.get("_type") != "request":
+            continue
+        chain, parent, seen = [], by_id.get(r.get("parentId")), set()
+        while isinstance(parent, dict) and parent.get("_id") not in seen:  # folders and the workspace above it
+            seen.add(parent.get("_id"))
+            chain.insert(0, parent)
+            parent = by_id.get(parent.get("parentId"))
+        folders = [p.get("name", "") for p in chain if p.get("_type") == "request_group"]
+        name = "/".join([*folders, str(r.get("name", ""))])
+        scripts = "\n".join(s for s in [*(str(p.get("afterResponseScript") or "") for p in chain),
+                                         str(r.get("afterResponseScript") or ""), *unit_tests.get(r.get("_id"), [])] if s)
+        out.append((name, _insomnia_request(name, r.get("method"), r.get("url"), scripts), scripts))
+    return out
+
+
+def insomnia_facts(root: str | Path) -> list[TestFacts]:
+    root, out = Path(root), []
+    for path, data in insomnia_collections(root):
+        rel = path.relative_to(root).as_posix()
+        for name, request, scripts in insomnia_requests(data):
+            out.append(_facts(f"{rel}::{name}", rel, "insomnia", [request], f"{request.method} {request.url}\n{scripts}"))
+    return out
+
+
 # --- shared ------------------------------------------------------------------------------------------------------------
 
-_SEND = re.compile(r"\b(?:bru|pm)\.sendRequest\(")
+_SEND = re.compile(r"\b(?:bru|pm|insomnia)\.sendRequest\(")
 _SEND_URL = re.compile(r"""\burl\s*:\s*(?:\w+\.interpolate\(\s*)?["'`]([^"'`]+)["'`]""")
 _SEND_METHOD = re.compile(r"""\bmethod\s*:\s*["'`](\w+)["'`]""")
 _SEND_STRING = re.compile(r"""\s*(?:\w+\.interpolate\(\s*)?["'`]([^"'`]+)["'`]""")
@@ -289,6 +392,10 @@ def collection_requests(root: str | Path) -> list[tuple[str, str, str]]:
         rel = path.relative_to(root).as_posix()
         out += [(rel, r.method, r.url) for _, r, _ in postman_requests(data)]
         out += [(rel, m, u) for m, u in script_requests(_exec_text(data))]
+    for path, data in insomnia_collections(root):
+        rel = path.relative_to(root).as_posix()
+        for _, request, scripts in insomnia_requests(data):
+            out += [(rel, request.method, request.url), *((rel, m, u) for m, u in script_requests(scripts))]
     return out
 
 

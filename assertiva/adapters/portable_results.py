@@ -260,7 +260,7 @@ def to_ctrf(runs: list[RunEvidence], tool: str, generated_by: str) -> dict:
 
 
 def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict[str, str] | None = None,
-                        by_case: dict[str, str] | None = None) -> list[RunEvidence]:
+                        by_case: dict[str, str] | None = None, by_adapter: dict[str, dict[str, str]] | None = None) -> list[RunEvidence]:
     """Imported test identities tied to the audited project's files, without the machine's paths.
 
     - An identity, or its part before `::`, that is an absolute path inside the project becomes relative to it (posix)
@@ -271,6 +271,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
       with that path; an ambiguous or unknown one is dropped, never guessed.
     - ``by_name`` maps an identity prefix to the file that declares it (Newman reports `collection/request` and no
       file; the Postman reader knows which collection declares that request).
+    - ``by_adapter`` replaces ``by_name`` for the runs one adapter read: an Inso report names requests as Newman does,
+      but only an Insomnia file can declare them (a Postman collection mirroring it must not make the name ambiguous).
     - ``by_case`` maps a case name to the file that declares it (Schemathesis names each case `METHOD /path`, the
       operation of the API document it was generated from, and reports no file).
     Anything else (a relative id, a path outside the project, a CI runner's checkout) is kept as reported.
@@ -310,6 +312,7 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
 
     out = []
     for run in runs:
+        names = (by_adapter or {}).get(run.adapter_id, by_name)
         invocations = []
         for inv in run.invocations:
             ids = {name: rel(getattr(inv, name)) for name in ("invocation_id", "declaration_id", "materialization_id")}
@@ -318,8 +321,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
                 head = ids["declaration_id"].partition("::")[0]
                 if ids["declaration_id"] != inv.declaration_id and (root / head).is_file():
                     paths = (head,)
-                elif by_name:
-                    paths = tuple(f for prefix, f in by_name.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
+                elif names:
+                    paths = tuple(f for prefix, f in names.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
                 if not paths and by_case and inv.declaration_id.rpartition("::")[2] in by_case:
                     paths = (by_case[inv.declaration_id.rpartition("::")[2]],)
             if ids == {name: getattr(inv, name) for name in ids} and paths == inv.source_paths:

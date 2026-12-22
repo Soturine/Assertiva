@@ -425,12 +425,6 @@ def insomnia_names(root: str | Path) -> dict[str, str]:
     return {k: v for k, v in out.items() if seen[k] == 1}
 
 
-def result_names(root: str | Path) -> dict[str, str]:
-    """Newman's and Inso's names for a request, each tied to its file; a name both readers know is left out."""
-    postman, insomnia = postman_names(root), insomnia_names(root)
-    return {k: v for k, v in {**postman, **insomnia}.items() if not (k in postman and k in insomnia)}
-
-
 def postman_names(root: str | Path) -> dict[str, str]:
     """`collection name/request path` -> the collection file declaring it: how Newman's JUnit names a request's suite
     (no file is reported). A name two collections share is left out."""

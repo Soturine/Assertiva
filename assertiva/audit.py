@@ -645,13 +645,14 @@ def run_audit(
             current.runs.extend(reproduced_runs)
         diffs = []  # oasdiff's JUnit report given as test results: contract evidence, never failing tests
         if junit_reports:
-            from .adapters.api_collections import result_names
+            from .adapters.api_collections import insomnia_names, postman_names
             from .api_surface import operation_names
 
             imported = [run for report in junit_reports for run in load_result_paths(report)]
             diffs = [oasdiff_junit_evidence(run) for run in imported if run.metadata.get("producer") == "oasdiff"]
             imported = [run for run in imported if run.metadata.get("producer") != "oasdiff"]
-            current.runs.extend(relative_identities(imported, root, result_names(root), operation_names(root)))
+            current.runs.extend(relative_identities(imported, root, postman_names(root), operation_names(root),
+                                                   {"inso": insomnia_names(root)}))
         accessibility = [load_accessibility(report) for report in accessibility_reports]
         for result in accessibility:
             findings.extend(accessibility_findings(result))

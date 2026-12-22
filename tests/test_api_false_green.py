@@ -273,3 +273,19 @@ def test_oasdiff_removing_the_balance_read_names_every_test_that_still_calls_it(
     assert row["operation"] == "GET /accounts/{id}"
     assert {"tests/test_transfers.py", "api/transfer_moves_amount.hurl", "api/bruno/transfer_moves_amount.bru",
             "api/postman/transfers.postman_collection.json", "api/insomnia/transfers.insomnia.yaml"} <= set(row["tests"])
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_INSO", "inso"), reason="Inso is not installed (set ASSERTIVA_INSO to an inso binary to run this)")
+def test_inso_shows_the_same_false_green_and_the_audit_ties_it_to_the_insomnia_file(tmp_path):
+    def commands(root):
+        collection = root / "api" / "insomnia" / "transfers.insomnia.yaml"
+        return [(root, lambda base, out: [_tool("ASSERTIVA_INSO", "inso"), "run", "collection", "--ci", "-w", str(collection),
+                                          "--env-var", f"base={base}", "--output", str(out).replace(".xml", ".json")])]
+
+    clean, failing = _serve_and_run(tmp_path, "inso-clean", None, commands)
+    assert len(clean) == 2 and set(clean.values()) == {"PASSED"} and failing == []
+    faulty, failing = _serve_and_run(tmp_path, "inso-faulty", "persistence", commands)
+    assert faulty["transfers/transfer accepted (status only)::accepted"] == "PASSED"  # the false green
+    assert faulty["transfers/account b is credited (read back)::credited"] == "FAILED"
+    assert failing == ["api/insomnia/transfers.insomnia.yaml"]

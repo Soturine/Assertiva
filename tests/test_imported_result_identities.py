@@ -185,3 +185,17 @@ def test_an_inso_report_with_iterations_or_a_run_error_says_so(tmp_path):
     write(tmp_path / "r2.json", _inso_report(error="Collection not found in C:\\Users\\someone\\work"))
     [run] = load_result_paths(tmp_path / "r2.json")
     assert run.collection_errors and "someone" not in run.collection_errors[0]
+
+
+def test_a_postman_collection_mirroring_the_insomnia_one_does_not_hide_either_link(tmp_path):
+    """Found running Inso 13.5.0 on examples/api-false-green: its Postman and Insomnia collections share their names,
+    so one merged name table dropped both. An Inso result can only come from an Insomnia file, and a Newman one from a
+    Postman collection."""
+    root = tmp_path / "proj"
+    write(root / "api" / "transfers.insomnia.yaml", INSOMNIA_FILE.read_text(encoding="utf-8"))
+    write(root / "api" / "transfers.postman_collection.json",
+          (INSOMNIA_FILE.parents[1] / "postman" / "transfers.postman_collection.json").read_text(encoding="utf-8"))
+    write(tmp_path / "r" / "inso.json", _inso_report(credited="failed"))
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "inso.json"])
+    [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
+    assert finding["evidence"]["files"] == ["api/transfers.insomnia.yaml"]

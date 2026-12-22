@@ -4,7 +4,12 @@
 
 ### Added
 
-- **Inso run reports are read** (`inso run collection --output FILE`, given to `--test-results`; recognized by shape). One invocation per script test, `collection/request::testCase` (`[iteration=N]` when the run repeated), tied to the Insomnia file that declares the request by collection and request name, as Newman's results are, and to none when two requests share the name. A request execution that ran no test, and a run error, are said; the request, response, environment and proxy a full-data report carries are never copied. The shape follows Inso's own report writer; Inso was not run.
+- **Inso run reports are read** (`inso run collection --output FILE`, given to `--test-results`; recognized by shape). One invocation per script test, `collection/request::testCase` (`[iteration=N]` when the run repeated), tied to the Insomnia file that declares the request by collection and request name, as Newman's results are, and to none when two requests share the name. A request execution that ran no test, and a run error, are said; the request, response, environment and proxy a full-data report carries are never copied. Qualified with Inso 13.5.0 itself (official Windows release, sha256 verified, a disposable tools folder): on `examples/api-false-green` with persistence removed, the status-only request passed and the read-back failed, tied to `api/insomnia/transfers.insomnia.yaml`.
+
+### Fixed
+
+- **A Postman collection mirroring an Insomnia one hid both links.** Found running Inso on the example, whose two collections share their names: an Inso result is now matched only against Insomnia files, a Newman one only against Postman collections.
+- Optional integration test through Inso itself (`ASSERTIVA_INSO`, or `inso` on the PATH; skipped otherwise).
 
 ## [1.3.6] — 2026-12-22 — Insomnia collections
 

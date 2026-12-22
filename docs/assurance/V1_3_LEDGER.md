@@ -175,6 +175,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | `77461ec` | full minus browser/jvm, fixed worktree, Hurl 8.1.0 named by `ASSERTIVA_HURL` (the real-Hurl test ran) | 1679 passed, 19 skipped, 0 failed (9 min 55 s) |
 | `274b2d7` | full minus browser/jvm, fixed worktree, Hurl 8.1.0, Bruno CLI 4.4.0 and Newman 6.2.3 named (the three real-tool tests ran) | 1684 passed, 19 skipped, 0 failed (8 min 5 s) |
 | `ee37f7c` | full minus browser/jvm, fixed worktree, Hurl 8.1.0, Bruno CLI 4.4.0, Newman 6.2.3, Schemathesis 4.36.5 and oasdiff 1.46.0 named (the five real-tool tests ran) | 1690 passed, 19 skipped, 0 failed (8 min 39 s) |
+| `eaf2d84` | full minus browser/jvm, fixed worktree, the five API tools named (Hurl, Bruno CLI, Newman, Schemathesis, oasdiff; all real-tool tests ran) | 1693 passed, 19 skipped, 0 failed (9 min 18 s) |
 | `3e6c8ac` | PR #29 CI (run 50746991190): validate, Windows, Python 3.11 | success; browser, java, Gradle/Android, provisioning and runtime self-qualification skipped on pull requests by the workflow's policy (they run on `main`) |
 | candidate | `ruff check .`, `scripts/validate_repo.py` | pass |
 

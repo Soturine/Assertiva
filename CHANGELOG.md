@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.3] — 2026-12-22 — Native Bruno and Newman qualification
+
+[Release notes](docs/releases/v1.3.3.md). Merged through PR #36.
+
 ### Added
 
 - **Imported API results tied to the files that declare them** (Q-API-02, Bruno CLI 4.4.0 and Newman 6.2.3 run natively on `examples/api-false-green`; both reproduce the false green under the persistence fault). A JUnit `file` attribute, on a case or its suite, becomes the invocation's source path. Bruno writes it relative to the collection, so it is resolved to the single project file ending with that path, and an ambiguous or unknown one is dropped. Newman reports `collection/request` and no file, so it is tied to the Postman collection that declares that request, unless two collections declare the same name. `IMPORTED_TEST_RESULTS_FAILING` now lists the failing project `files`.

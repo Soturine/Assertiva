@@ -249,3 +249,26 @@ def test_oasdiff_reports_the_removed_operation_as_a_breaking_contract_change(tmp
     assert finding.code == "API_CONTRACT_BREAKING_CHANGE"
     assert any(c.startswith("GET /transfers/{id} [api-path-removed") for c in finding.evidence["breaking_changes"])
     assert str(tmp_path) not in json.dumps(finding.evidence)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_OASDIFF", "oasdiff"), reason="oasdiff is not installed (set ASSERTIVA_OASDIFF to an oasdiff binary to run this)")
+def test_oasdiff_removing_the_balance_read_names_every_test_that_still_calls_it(tmp_path):
+    """Q-API-03: the read-back tests are what catch the false green; a revision that drops GET /accounts/{id} would
+    break all of them, in each form (Python, Hurl, Bruno, Postman). GET /transfers/{id}, removed too, has no caller."""
+    import json
+    import subprocess
+
+    root = _copy(tmp_path, "removed")
+    revision = json.loads((root / "openapi.json").read_text(encoding="utf-8"))
+    del revision["paths"]["/accounts/{id}"], revision["paths"]["/transfers/{id}"]
+    (tmp_path / "revision.json").write_text(json.dumps(revision), encoding="utf-8")
+    out = subprocess.run([_tool("ASSERTIVA_OASDIFF", "oasdiff"), "breaking", str(root / "openapi.json"),
+                          str(tmp_path / "revision.json"), "-f", "json"], capture_output=True, text=True, timeout=60)
+    (tmp_path / "diff.json").write_text(out.stdout, encoding="utf-8")
+    report = run_audit(root, contract_reports=[tmp_path / "diff.json"])
+    [finding] = [f for f in report["findings"] if f["code"] == "API_REMOVED_OPERATION_STILL_CALLED"]
+    [row] = finding["evidence"]["operations"]
+    assert row["operation"] == "GET /accounts/{id}"
+    assert {"tests/test_transfers.py", "api/transfer_moves_amount.hurl", "api/bruno/transfer_moves_amount.bru",
+            "api/postman/transfers.postman_collection.json"} <= set(row["tests"])

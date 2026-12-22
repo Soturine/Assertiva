@@ -686,9 +686,10 @@ def run_audit(
             findings.extend(dependency_findings(dependency_view))
         effectiveness, facts = _effectiveness(root, current)
         findings.extend(_effectiveness_findings(effectiveness))
-        from .api_surface import findings as api_findings, surface as api_view
+        from .api_surface import findings as api_findings, removed_still_called, surface as api_view
 
         findings.extend(api_findings(api_view(root, [f.path for f in facts])))
+        findings.extend(removed_still_called(root, [f.path for f in facts], contracts))
         # a selected-set run already says which mapped files it left out; this reconciles full runs only
         partial = selection is not None and not selection.full
         unexecuted = [] if partial else unexecuted_test_files(facts, current.runs)
@@ -759,7 +760,7 @@ def run_audit(
     report["test_selection"] = selection_summary(selection)
     if accessibility_reports:
         report["accessibility"] = accessibility
-    if contract_reports:
+    if contracts:
         report["contracts"] = contracts
     executed = [run for run in current.runs if run.mode == "execute" and run.invocations]
     if executed and export_ctrf:  # portable results out, on request: beside the report (write_report), never in the project

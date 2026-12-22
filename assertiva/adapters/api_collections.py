@@ -239,15 +239,56 @@ def postman_facts(root: str | Path) -> list[TestFacts]:
 
 # --- shared ------------------------------------------------------------------------------------------------------------
 
+_SEND = re.compile(r"\b(?:bru|pm)\.sendRequest\(")
+_SEND_URL = re.compile(r"""\burl\s*:\s*(?:\w+\.interpolate\(\s*)?["'`]([^"'`]+)["'`]""")
+_SEND_METHOD = re.compile(r"""\bmethod\s*:\s*["'`](\w+)["'`]""")
+_SEND_STRING = re.compile(r"""\s*(?:\w+\.interpolate\(\s*)?["'`]([^"'`]+)["'`]""")
+
+
+def script_requests(script: str) -> list[tuple[str, str]]:
+    """(method, url) of each literal `bru.sendRequest` / `pm.sendRequest` in a script: a read-back is often made there,
+    not as a request of its own. A URL held in a variable is not seen."""
+    out = []
+    for match in _SEND.finditer(script):
+        rest = script[match.end():match.end() + 400]
+        following = _SEND.search(rest)
+        rest = rest[:following.start()] if following else rest  # never the next call's url
+        string = _SEND_STRING.match(rest)
+        if string:  # pm.sendRequest("url", callback): a GET
+            out.append(("GET", string.group(1)))
+            continue
+        url, method = _SEND_URL.search(rest), _SEND_METHOD.search(rest)
+        if url:
+            out.append(((method.group(1) if method else "GET").upper(), url.group(1)))
+    return out
+
+
+def _exec_text(node) -> str:
+    """Every script line of a Postman collection (collection, folder and request events)."""
+    if isinstance(node, dict):
+        lines = node.get("exec") if isinstance(node.get("exec"), (list, str)) else None
+        own = ("\n".join(map(str, lines)) if isinstance(lines, list) else lines or "") if lines is not None else ""
+        return "\n".join([own, *(_exec_text(v) for k, v in node.items() if k != "exec")])
+    if isinstance(node, list):
+        return "\n".join(_exec_text(v) for v in node)
+    return ""
+
+
 def collection_requests(root: str | Path) -> list[tuple[str, str, str]]:
-    """(file, method, url) of every Bruno and Postman request: the calls a collection makes, for surface matching."""
+    """(file, method, url) of every Bruno and Postman request, and of the literal requests their scripts send: the
+    calls a collection makes, for surface matching."""
     root, out = Path(root), []
     for path in bruno_files(root):
-        request = bru_request(path.read_text(encoding="utf-8", errors="replace"))
+        text = path.read_text(encoding="utf-8", errors="replace")
+        rel = path.relative_to(root).as_posix()
+        request = bru_request(text)
         if request is not None:
-            out.append((path.relative_to(root).as_posix(), request.method, request.url))
+            out.append((rel, request.method, request.url))
+        out += [(rel, m, u) for m, u in script_requests(text)]
     for path, data in postman_collections(root):
-        out += [(path.relative_to(root).as_posix(), r.method, r.url) for _, r, _ in postman_requests(data)]
+        rel = path.relative_to(root).as_posix()
+        out += [(rel, r.method, r.url) for _, r, _ in postman_requests(data)]
+        out += [(rel, m, u) for m, u in script_requests(_exec_text(data))]
     return out
 
 

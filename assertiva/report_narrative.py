@@ -331,6 +331,9 @@ NARRATIVE: list[tuple[str, str]] = [
      "testes repetidos mantêm o status final; as tentativas anteriores são contadas, e uma aprovação depois de tentativas falhas é instável, não limpa"),
     ("{name}: Allure status {status} has no outcome here; it stays unknown", "{name}: o status Allure {status} não tem resultado aqui; fica desconhecido"),
     ("{name}: CTRF status {status} has no outcome here; it stays unknown", "{name}: o status CTRF {status} não tem resultado aqui; fica desconhecido"),
+    ("{name}: Inso status {status} has no outcome here; it stays unknown", "{name}: o status Inso {status} não tem resultado aqui; fica desconhecido"),
+    ("{count} request execution(s) ran no script test: their responses were checked by nothing",
+     "{count} execução(ões) de requisição não rodaram nenhum teste de script: nada verificou suas respostas"),
     ("every change is cosmetic (comments or formatting): no test is selected for them; the full suite stays the release gate",
      "toda alteração é cosmética (comentários ou formatação): nenhum teste é selecionado por elas; a suíte completa continua "
      "sendo o gate de release"),

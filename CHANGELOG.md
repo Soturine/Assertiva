@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **API document diffs as contract evidence** (AS-API-04, oasdiff 1.46.0 run natively on `examples/api-false-green`). `--contract` reads oasdiff's `breaking` / `changelog` JSON; a breaking change is `API_CONTRACT_BREAKING_CHANGE` (medium, EXTERNAL_UNVERIFIED), listing the operation, rule and text, and keeping only the compared files' names. oasdiff's JUnit report given to `--test-results` is read the same way: before, its breaking changes were counted as failing tests.
+- **Schemathesis results tied to the API document** (Schemathesis 4.36.5). Its JUnit names each case `METHOD /path` and reports no file; the case is now tied to the single OpenAPI/Swagger document that declares that operation, and to none when two documents declare it.
+- Optional integration tests through Schemathesis and oasdiff themselves (`ASSERTIVA_SCHEMATHESIS` / `ASSERTIVA_OASDIFF`, or `st` / `oasdiff` on the PATH; skipped otherwise). Schemathesis passes the example with the persistence fault planted too: schema conformance does not observe the business effect, which only the read-back test catches.
+
+### Fixed
+
+- `examples/api-false-green`: the service no longer drops the connection on a body that is not a transfer object (now 422) or a non-numeric transfer id (404), and answers a method its document does not declare with 405 and `Allow` (Schemathesis found all three).
+
 ## [1.3.3] — 2026-12-22 — Native Bruno and Newman qualification
 
 [Release notes](docs/releases/v1.3.3.md). Merged through PR #36.

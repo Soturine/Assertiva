@@ -212,3 +212,40 @@ def test_newman_shows_the_same_false_green_and_the_audit_ties_it_to_the_collecti
     assert sorted(faulty.values()) == ["FAILED", "PASSED"]
     assert next(v for k, v in faulty.items() if "transfer accepted" in k) == "PASSED"  # the false green
     assert failing == ["api/postman/transfers.postman_collection.json"]
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_SCHEMATHESIS", "st"),
+                    reason="Schemathesis is not installed (set ASSERTIVA_SCHEMATHESIS to an st binary to run this)")
+def test_schemathesis_passes_the_schema_with_or_without_the_semantic_fault(tmp_path):
+    """AS-API-04: schema conformance is not business semantics. The service answers every generated request as its
+    document declares, so Schemathesis passes with the persistence fault planted too (the read-back test fails)."""
+
+    def commands(root):  # positive_data_acceptance is excluded: the service rejects schema-valid requests on purpose
+        return [(root, lambda base, out: [_tool("ASSERTIVA_SCHEMATHESIS", "st"), "run", "openapi.json", "--url", base,
+                                          "--report", "junit", "--report-junit-path", str(out), "--max-examples", "20",
+                                          "--seed", "1", "--exclude-checks", "positive_data_acceptance", "--no-color"])]
+
+    for name, fault in (("st-clean", None), ("st-faulty", "persistence")):
+        outcomes, failing = _serve_and_run(tmp_path, name, fault, commands)
+        assert len(outcomes) == 3 and set(outcomes.values()) == {"PASSED"} and failing == [], name
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _tool("ASSERTIVA_OASDIFF", "oasdiff"), reason="oasdiff is not installed (set ASSERTIVA_OASDIFF to an oasdiff binary to run this)")
+def test_oasdiff_reports_the_removed_operation_as_a_breaking_contract_change(tmp_path):
+    import json
+    import subprocess
+
+    from assertiva.adapters.contracts import findings, load_contract_evidence
+
+    revision = json.loads((EXAMPLE / "openapi.json").read_text(encoding="utf-8"))
+    del revision["paths"]["/transfers/{id}"]
+    (tmp_path / "revision.json").write_text(json.dumps(revision), encoding="utf-8")
+    out = subprocess.run([_tool("ASSERTIVA_OASDIFF", "oasdiff"), "breaking", str(EXAMPLE / "openapi.json"),
+                          str(tmp_path / "revision.json"), "-f", "json"], capture_output=True, text=True, timeout=60)
+    (tmp_path / "diff.json").write_text(out.stdout, encoding="utf-8")
+    [finding] = findings(load_contract_evidence(tmp_path / "diff.json"))
+    assert finding.code == "API_CONTRACT_BREAKING_CHANGE"
+    assert any(c.startswith("GET /transfers/{id} [api-path-removed") for c in finding.evidence["breaking_changes"])
+    assert str(tmp_path) not in json.dumps(finding.evidence)

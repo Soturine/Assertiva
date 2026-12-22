@@ -369,8 +369,9 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--ctrf", action="store_true",
                        help="also write the executed runs as CTRF JSON beside the report (audit.ctrf.json)")
     audit.add_argument("--contract", action="append", metavar="PATH",
-                       help="a Pact contract file or a provider verification result (JSON) to ingest (repeatable); an empty "
-                            "or pending-only verification is never counted as verified")
+                       help="a Pact contract file, a provider verification result or an oasdiff breaking/changelog report "
+                            "(JSON) to ingest (repeatable); an empty or pending-only verification is never counted as "
+                            "verified, and a breaking API change is reported as a contract change, not a test failure")
     audit.add_argument("--accessibility-report", action="append", metavar="PATH",
                        help="existing axe-core JSON results to ingest (repeatable); no violation is never proof of accessibility")
     audit.add_argument("--junit-xml", "--test-results", dest="junit_xml", action="append", metavar="PATH",

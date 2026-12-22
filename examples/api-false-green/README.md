@@ -31,6 +31,11 @@ Assertiva reads the collections without running them. Run them against a running
 command (`hurl --test --variable base=http://127.0.0.1:<port> --report-junit DIR`, `bru run --env-var base=... --reporter-junit FILE`,
 `newman run ... -r junit`) and pass the JUnit output to `assertiva audit --test-results`.
 
+Schemathesis (`st run openapi.json --url http://127.0.0.1:<port> --report junit --exclude-checks positive_data_acceptance`;
+the service rejects some schema-valid requests by rule) passes this service with the persistence fault planted too: every
+answer conforms to the document, and the amount still never moves. An oasdiff report (`oasdiff breaking OLD NEW -f json`)
+goes to `assertiva audit --contract`: a breaking change is reported as a contract change, not as a failing test.
+
 Whether a status-only check is enough is a contract question: a denied request can legitimately be checked by its
 status alone. Here the contract is "the amount moves once, only for its owner, and a refusal changes nothing", which
 only a read-back observes.

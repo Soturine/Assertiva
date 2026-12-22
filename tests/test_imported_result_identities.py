@@ -100,3 +100,30 @@ def test_a_newman_suite_is_tied_to_the_collection_that_declares_its_request(tmp_
     assert finding["evidence"]["files"] == ["api/transfers.postman_collection.json"]
     write(root / "copy" / "other.postman_collection.json", POSTMAN.format(name="transfers"))  # same name twice
     assert postman_names(root) == {}  # ambiguous: no link rather than a wrong one
+
+
+# Schemathesis 4.36.5's JUnit shape: one case per operation, named `METHOD /path`, no file (the machine's name and the
+# loopback port are in the report; neither may reach the audit's output)
+SCHEMATHESIS_JUNIT = ('<?xml version="1.0" encoding="utf-8"?><testsuites errors="0" failures="1" skipped="0" tests="2">'
+                      '<testsuite name="schemathesis" hostname="BUILD-HOST-7" errors="0" failures="1" tests="2">'
+                      '<testcase name="POST /transfers" time="0.6"><failure type="failure" message="ST101">- ST101 Server error'
+                      '\n\ncurl -X POST http://127.0.0.1:51234/transfers</failure></testcase>'
+                      '<testcase name="GET /accounts/{id}" time="0.3"/></testsuite></testsuites>')
+SPEC = ('{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {"/transfers": {"post": {"responses": {"201": '
+        '{"description": "ok"}}}}, "/accounts/{id}": {"get": {"responses": {"200": {"description": "ok"}}}}}}')
+
+
+def test_a_schemathesis_case_is_tied_to_the_api_document_that_declares_its_operation(tmp_path):
+    from assertiva.api_surface import operation_names
+
+    root = tmp_path / "proj"
+    write(root / "openapi.json", SPEC)
+    write(tmp_path / "r" / "schemathesis.xml", SCHEMATHESIS_JUNIT)
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "schemathesis.xml"])
+    [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
+    assert finding["evidence"]["files"] == ["openapi.json"] and finding["evidence"]["tests"] == ["schemathesis::POST /transfers"]
+    text = str(result)
+    assert "BUILD-HOST-7" not in text
+    write(root / "v2" / "openapi.yaml", "openapi: 3.0.3\ninfo: {title: t, version: '2'}\npaths:\n  /transfers:\n    post:\n"
+                                        "      responses: {'201': {description: ok}}\n")
+    assert operation_names(root) == {"GET /accounts/{id}": "openapi.json"}  # POST declared twice: no link, not a guess

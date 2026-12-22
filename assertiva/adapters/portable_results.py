@@ -203,7 +203,8 @@ def to_ctrf(runs: list[RunEvidence], tool: str, generated_by: str) -> dict:
             "results": {"tool": {"name": tool}, "summary": {"tests": len(tests), **counts, "start": 0, "stop": 0}, "tests": tests}}
 
 
-def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict[str, str] | None = None) -> list[RunEvidence]:
+def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict[str, str] | None = None,
+                        by_case: dict[str, str] | None = None) -> list[RunEvidence]:
     """Imported test identities tied to the audited project's files, without the machine's paths.
 
     - An identity, or its part before `::`, that is an absolute path inside the project becomes relative to it (posix)
@@ -214,6 +215,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
       with that path; an ambiguous or unknown one is dropped, never guessed.
     - ``by_name`` maps an identity prefix to the file that declares it (Newman reports `collection/request` and no
       file; the Postman reader knows which collection declares that request).
+    - ``by_case`` maps a case name to the file that declares it (Schemathesis names each case `METHOD /path`, the
+      operation of the API document it was generated from, and reports no file).
     Anything else (a relative id, a path outside the project, a CI runner's checkout) is kept as reported.
     """
     import os
@@ -261,6 +264,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
                     paths = (head,)
                 elif by_name:
                     paths = tuple(f for prefix, f in by_name.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
+                if not paths and by_case and inv.declaration_id.rpartition("::")[2] in by_case:
+                    paths = (by_case[inv.declaration_id.rpartition("::")[2]],)
             if ids == {name: getattr(inv, name) for name in ids} and paths == inv.source_paths:
                 invocations.append(inv)
             else:

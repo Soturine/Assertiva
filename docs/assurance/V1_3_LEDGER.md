@@ -124,7 +124,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | --- | --- | --- |
 | AS-API-01 | PARTIAL | Hurl, Bruno and Postman collections read; their runners recognized in CI. Insomnia collections and Bruno's OpenCollection YAML are not read |
 | AS-API-02 | PARTIAL | Hurl oracle kinds; Python status-only through a local name. Mock fidelity, tenant leakage, retries: not examined |
-| AS-API-03 | PARTIAL | Hurl's JUnit is read by the existing JUnit reader (not run here); result directories now ingested file by file. No Hurl JSON report parser: it would be written from documentation without a real report to qualify it |
+| AS-API-03 | PARTIAL | Hurl's JUnit is now qualified on real Hurl 8.1.0 reports (passing and failing). No Hurl JSON report parser; Bruno/Newman reports not run |
 | AS-API-04 | PARTIAL | static part delivered: declared operations no test calls (`API_OPERATION_NOT_EXERCISED`). Still BLOCKED for the tool part: no contract/diff or property tool is installed on this host and downloading one (Hurl 8.1.0 release zip, sha256-published) was refused by the host's permission policy in this session. Next: with the owner's consent, provision oasdiff or Schemathesis in a disposable tools folder and qualify on a local fixture |
 | AS-API-05 | PARTIAL | five seeded semantic faults (persistence, amount, authorization, idempotency, state after rejection) with clean control through the engine; tenant leakage and retries not run |
 | AS-API-06 | NOT_RUN | API-aware selection |
@@ -132,7 +132,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | AS-API-08 | NOT_RUN | mock fidelity, outage, performance |
 | AS-API-09 | NOT_RUN | GraphQL/gRPC/events |
 | Q-API-01 | PARTIAL | five faults on one service; a second, independent service not run |
-| Q-API-02 | BLOCKED | same obligation through a native runner and Hurl: Hurl not installed (see AS-API-04) |
+| Q-API-02 | PARTIAL | Hurl 8.1.0 (official Windows zip, published sha256 verified, extracted into a disposable tools folder with the owner's consent; not on PATH, nothing installed in the project) ran the example's two files, one fresh loopback service per file: clean, both PASSED; persistence removed, `transfer_accepted.hurl` PASSED (the false green) and `transfer_moves_amount.hurl` FAILED (`actual 100, expected 70`); its JUnit read with `--test-results` gave `IMPORTED_TEST_RESULTS_FAILING`. Found and fixed: imported identities were absolute machine paths matching no source file (`relative_identities`, `tests/test_imported_result_identities.py`). Optional regression `test_hurl_itself_…` runs when a Hurl binary is named. Bruno CLI and Newman not run |
 | Q-API-03 | BLOCKED | stale schema / Pact / property seed: no tool (see AS-API-04) |
 | Q-API-04 | PARTIAL | zero/malformed/unrecognized results in a directory (DG12-05); per-format retries and report versions not re-run |
 | Q-API-05 | NOT_RUN | mock vs real, in-process vs deployed |
@@ -172,6 +172,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | `e2f20d8` | mutation-related test files (19 files) | 235 passed, 2 skipped |
 | `e2f20d8` | full minus browser/jvm, fixed worktree | 1572 passed, 19 skipped, 0 failed (13 min 55 s) |
 | `05ed560` | full minus browser/jvm, fixed worktree (API depth: Bruno, Postman, API surface, five-fault matrix) | 1586 passed, 19 skipped, 0 failed (12 min 13 s) |
+| `77461ec` | full minus browser/jvm, fixed worktree, Hurl 8.1.0 named by `ASSERTIVA_HURL` (the real-Hurl test ran) | 1679 passed, 19 skipped, 0 failed (9 min 55 s) |
 | `3e6c8ac` | PR #29 CI (run 50746991190): validate, Windows, Python 3.11 | success; browser, java, Gradle/Android, provisioning and runtime self-qualification skipped on pull requests by the workflow's policy (they run on `main`) |
 | candidate | `ruff check .`, `scripts/validate_repo.py` | pass |
 

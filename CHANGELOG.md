@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.5] — 2026-12-22 — Callers of removed API operations
+
+[Release notes](docs/releases/v1.3.5.md). Merged through PR #40.
+
 ### Added
 
 - **Tests that still call an operation an API diff removes** (Q-API-03, oasdiff 1.46.0 on `examples/api-false-green`). An oasdiff report (`--contract`) that removes an operation (`api-path-removed-*`, `api-removed-*`) is crossed with the literal requests of the test files and API collections, the project document's server prefix tried too: `API_REMOVED_OPERATION_STILL_CALLED` (medium, INFERRED) names each removed operation and the tests calling it. On the example, removing `GET /accounts/{id}` names the read-back tests in every form (Python, Hurl, Bruno, Postman), the very tests that catch the false green. An oasdiff JUnit report names no operation and links nothing; a removal oasdiff does not report (one deprecated with a sunset already past) is not seen.

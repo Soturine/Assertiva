@@ -33,8 +33,8 @@ from .hurl import _SKIP_DIRS, _host, _loopback
 
 LIMITS = [
     "Bruno, Postman and Insomnia collections are read from the files, not executed by Assertiva: run them with the "
-    "project's own command (bru run --reporter-junit FILE, newman run -r junit) and pass the report with --test-results; "
-    "an Inso run report is not read",
+    "project's own command (bru run --reporter-junit FILE, newman run -r junit, inso run collection --output FILE) and "
+    "pass the report with --test-results",
     "test scripts are read as text: an assertion inside a helper function, or built at runtime, is not attributed",
     "variables ({{name}}) are not resolved: a templated host or value is unknown, never guessed",
 ]
@@ -59,6 +59,8 @@ class Request:
     url: str
     checks: list[tuple[str, str]] = field(default_factory=list)  # (oracle, surface)
     signature: list[str] = field(default_factory=list)
+    collection: str = ""  # Insomnia: the collection (workspace) name and the request's own name, as Inso reports them
+    leaf: str = ""
 
 
 def script_checks(script: str) -> list[tuple[str, str, str]]:
@@ -280,8 +282,8 @@ def insomnia_collections(root: Path) -> list[tuple[Path, dict]]:
     return sorted(out, key=lambda pair: pair[0])
 
 
-def _insomnia_request(name: str, method, url, scripts: str) -> Request:
-    request = Request(name=name, method=str(method or "GET").upper(), url=str(url or ""))
+def _insomnia_request(name: str, method, url, scripts: str, collection: str = "", leaf: str = "") -> Request:
+    request = Request(name=name, method=str(method or "GET").upper(), url=str(url or ""), collection=collection, leaf=leaf)
     for oracle, surface, line in script_checks(scripts):
         request.checks.append((oracle, surface))
         request.signature.append(line)
@@ -305,7 +307,8 @@ def insomnia_requests(data: dict) -> list[tuple[str, Request, str]]:
                 if isinstance(item.get("children"), list):
                     walk(item["children"], name + "/", scripts)
                 elif "url" in item and "method" in item:
-                    out.append((name, _insomnia_request(name, item["method"], item["url"], scripts), scripts))
+                    request = _insomnia_request(name, item["method"], item["url"], scripts, str(data.get("name") or ""), str(item.get("name", "")))
+                    out.append((name, request, scripts))
 
         walk(data["collection"], "", after(data))
         return out
@@ -327,7 +330,8 @@ def insomnia_requests(data: dict) -> list[tuple[str, Request, str]]:
         name = "/".join([*folders, str(r.get("name", ""))])
         scripts = "\n".join(s for s in [*(str(p.get("afterResponseScript") or "") for p in chain),
                                          str(r.get("afterResponseScript") or ""), *unit_tests.get(r.get("_id"), [])] if s)
-        out.append((name, _insomnia_request(name, r.get("method"), r.get("url"), scripts), scripts))
+        workspace = next((str(p.get("name") or "") for p in chain if p.get("_type") == "workspace"), "")
+        out.append((name, _insomnia_request(name, r.get("method"), r.get("url"), scripts, workspace, str(r.get("name", ""))), scripts))
     return out
 
 
@@ -406,6 +410,19 @@ def target_policy(urls: list[str]) -> dict:
     outside = sorted({h for h in hosts if h is not None and not _loopback(h)})
     decision = "REFUSED" if outside else "UNKNOWN" if any(h is None for h in hosts) else "ALLOWED"
     return {"decision": decision, "hosts": outside, "requests": len(urls), "templated": sum(h is None for h in hosts)}
+
+
+def insomnia_names(root: str | Path) -> dict[str, str]:
+    """`collection name/request name` -> the Insomnia file declaring it: how an Inso run report names a request (its
+    folders are not in the report). A name two requests or files share is left out."""
+    root, seen, out = Path(root), {}, {}
+    for path, data in insomnia_collections(root):
+        rel = path.relative_to(root).as_posix()
+        for _, request, _ in insomnia_requests(data):
+            key = f"{request.collection}/{request.leaf}" if request.collection else request.leaf
+            seen[key] = seen.get(key, 0) + 1
+            out[key] = rel
+    return {k: v for k, v in out.items() if seen[k] == 1}
 
 
 def postman_names(root: str | Path) -> dict[str, str]:

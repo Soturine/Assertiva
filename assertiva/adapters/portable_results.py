@@ -1,9 +1,13 @@
-"""Portable test results in and out: CTRF JSON and Allure result directories in; CTRF JSON out.
+"""Portable test results in and out: CTRF JSON, Allure result directories and Inso run reports in; CTRF JSON out.
 
 Like JUnit XML, they say "these results exist", not "this framework is understood". What each format carries is kept:
 CTRF's per-attempt retries and flaky flag, Allure's declaration (``testCaseId``) apart from each parameterized
 invocation (``historyId``) and its retries (repeated results of one invocation, first outcome kept). Host names,
 threads, absolute paths and environment variables in the results are never copied into Assertiva's evidence.
+
+An Inso run report (``inso run collection --output FILE``) holds one execution per request and iteration, each with its
+script tests (``testCase``, ``status``, ``errorMessage``); only names, outcomes and messages are read: the request,
+response, environment and proxy it may also carry (``--includeFullData``) are never copied.
 """
 
 from __future__ import annotations
@@ -124,8 +128,57 @@ def load_allure(directory: str | Path) -> RunEvidence:
     return _status(run)
 
 
+_INSO = {"passed": Outcome.PASSED, "failed": Outcome.FAILED, "skipped": Outcome.SKIPPED}
+
+
+def _is_inso(data) -> bool:
+    return isinstance(data, dict) and isinstance(data.get("executions"), list) and isinstance(data.get("stats"), dict)
+
+
+def load_inso(path: str | Path, data: dict | None = None) -> RunEvidence:
+    """An Inso run report: one invocation per script test, `collection/request::testCase` (`[iteration=N]` when the run
+    repeated), as Newman's suites are named, so the Insomnia file declaring the request can be found."""
+    path = Path(path)
+    run = RunEvidence(adapter_id="inso", mode="report", status=StageStatus.UNKNOWN, command=[f"read {path}"], limitations=list(_LIMITS))
+    try:
+        data = data if data is not None else json.loads(path.read_text(encoding="utf-8"))
+        collection = str((data.get("collection") or {}).get("name") or "")
+        repeated = int(data.get("iterationCount") or (data.get("stats", {}).get("iterations") or {}).get("total") or 1) > 1
+        untested = 0
+        for execution in data["executions"]:
+            request = str((execution.get("request") or {}).get("name") or "")
+            tests = execution.get("tests") or []
+            untested += not tests
+            iteration = execution.get("iteration")
+            for test in tests:
+                declaration = f"{collection}/{request}::{test.get('testCase')}" if collection else f"{request}::{test.get('testCase')}"
+                params = f"iteration={iteration}" if repeated and iteration is not None else None
+                raw = str(test.get("status"))
+                outcome = _INSO.get(raw)
+                run.invocations.append(TestInvocation(
+                    invocation_id=declaration + (f"[{params}]" if params else ""), declaration_id=declaration,
+                    materialization_id=declaration, parameters_id=params, outcome=outcome,
+                    duration_s=(test.get("executionTime") or 0) / 1000.0,
+                    message=_scrub(test.get("errorMessage")) if outcome is not Outcome.PASSED else None))
+                if outcome is None:
+                    run.limitations.append(f"{declaration}: Inso status {raw!r} has no outcome here; it stays unknown")
+        if untested:
+            run.limitations.append(f"{untested} request execution(s) ran no script test: their responses were checked by nothing")
+        if data.get("error"):
+            run.collection_errors.append(f"inso run: {_scrub(data['error'])[:200]}")
+        run.metadata = {"format": "Inso run report", "collection": collection or None, "stats": data.get("stats")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        run.status, run.limitations = StageStatus.BLOCKED, [f"Inso report could not be read: {type(exc).__name__}: {exc}"[:300]]
+        return run
+    run = _status(run)
+    if run.collection_errors:  # the run stopped (Inso exits non-zero): never a pass, whatever the tests before it said
+        run.status = StageStatus.FAIL
+        run.limitations.append("the Inso run stopped with an error: the requests after it did not run")
+    return run
+
+
 def load_results(path: str | Path) -> RunEvidence:
-    """Portable results by their shape: an Allure result directory, a CTRF JSON file, or JUnit XML."""
+    """Portable results by their shape: an Allure result directory, an Inso run report, a CTRF JSON file, or JUnit XML."""
     from assertiva.adapters.junit import load_junit
 
     path = Path(path)
@@ -135,6 +188,13 @@ def load_results(path: str | Path) -> RunEvidence:
         head = path.read_text(encoding="utf-8", errors="replace")[:4096].lstrip()
     except OSError:
         head = ""
+    if head.startswith("{") and '"executions"' in path.read_text(encoding="utf-8", errors="replace"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            data = None
+        if _is_inso(data):
+            return load_inso(path, data)
     if head.startswith("{") and '"results"' in head:
         return load_ctrf(path)
     return load_junit(path)
@@ -204,7 +264,7 @@ def to_ctrf(runs: list[RunEvidence], tool: str, generated_by: str) -> dict:
 
 
 def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict[str, str] | None = None,
-                        by_case: dict[str, str] | None = None) -> list[RunEvidence]:
+                        by_case: dict[str, str] | None = None, by_adapter: dict[str, dict[str, str]] | None = None) -> list[RunEvidence]:
     """Imported test identities tied to the audited project's files, without the machine's paths.
 
     - An identity, or its part before `::`, that is an absolute path inside the project becomes relative to it (posix)
@@ -215,6 +275,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
       with that path; an ambiguous or unknown one is dropped, never guessed.
     - ``by_name`` maps an identity prefix to the file that declares it (Newman reports `collection/request` and no
       file; the Postman reader knows which collection declares that request).
+    - ``by_adapter`` replaces ``by_name`` for the runs one adapter read: an Inso report names requests as Newman does,
+      but only an Insomnia file can declare them (a Postman collection mirroring it must not make the name ambiguous).
     - ``by_case`` maps a case name to the file that declares it (Schemathesis names each case `METHOD /path`, the
       operation of the API document it was generated from, and reports no file).
     Anything else (a relative id, a path outside the project, a CI runner's checkout) is kept as reported.
@@ -254,6 +316,7 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
 
     out = []
     for run in runs:
+        names = (by_adapter or {}).get(run.adapter_id, by_name)
         invocations = []
         for inv in run.invocations:
             ids = {name: rel(getattr(inv, name)) for name in ("invocation_id", "declaration_id", "materialization_id")}
@@ -262,8 +325,8 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
                 head = ids["declaration_id"].partition("::")[0]
                 if ids["declaration_id"] != inv.declaration_id and (root / head).is_file():
                     paths = (head,)
-                elif by_name:
-                    paths = tuple(f for prefix, f in by_name.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
+                elif names:
+                    paths = tuple(f for prefix, f in names.items() if inv.declaration_id.startswith(prefix + "::"))[:1]
                 if not paths and by_case and inv.declaration_id.rpartition("::")[2] in by_case:
                     paths = (by_case[inv.declaration_id.rpartition("::")[2]],)
             if ids == {name: getattr(inv, name) for name in ids} and paths == inv.source_paths:

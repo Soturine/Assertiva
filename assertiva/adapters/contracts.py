@@ -23,6 +23,7 @@ from pathlib import Path
 
 VERIFIED, FAILED, PENDING_FAILURES, EMPTY, NOT_VERIFIED = "VERIFIED", "FAILED", "PENDING_FAILURES", "EMPTY", "NOT_VERIFIED"
 BREAKING, NO_BREAKING = "BREAKING_CHANGES", "NO_BREAKING_CHANGE"
+_REMOVAL = ("api-path-removed-", "api-removed-")  # oasdiff's rules for an operation the revision no longer declares
 _LEVELS = {3: "ERR", 2: "WARN", 1: "INFO"}  # oasdiff's severity levels
 
 
@@ -60,8 +61,9 @@ def _is_oasdiff(data) -> bool:
 
 def _api_diff(changes: list[dict], source: str) -> dict:
     breaking = [c for c in changes if c["level"] in ("ERR", None)]
+    removed = sorted({c["operation"] for c in changes if c["operation"] and c["rule"].startswith(_REMOVAL)})
     return {"source": source, "kind": "api-diff", "tool": "oasdiff", "changes": len(changes), "breaking": len(breaking),
-            "breaking_changes": breaking[:30], "status": BREAKING if breaking else NO_BREAKING}
+            "breaking_changes": breaking[:30], "removed_operations": removed, "status": BREAKING if breaking else NO_BREAKING}
 
 
 def _oasdiff(data: list, source: str) -> dict:

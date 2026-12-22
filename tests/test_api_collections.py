@@ -133,3 +133,17 @@ def test_no_literal_request_means_no_claim(tmp_path):
     assert view["calls"] == 0 and findings(view) == []  # nothing was seen, so nothing is claimed
     write(tmp_path / "notes.yaml", "openapi: maybe\n")  # not a document: no paths
     assert surface(tmp_path, [])["operations"] == 1
+
+
+def test_a_request_a_script_sends_is_a_call_the_collection_makes():
+    """A read-back made with `bru.sendRequest` / `pm.sendRequest` inside a script was not seen, so the operation it
+    calls looked unexercised and a diff removing it named no caller. A URL in a variable stays unseen, never guessed
+    from the next call."""
+    from assertiva.adapters.api_collections import script_requests
+
+    script = ('const a = await bru.sendRequest({method: "GET", url: bru.interpolate("{{base}}/accounts/b")});\n'
+              'pm.sendRequest("{{base}}/transfers/1", cb);\n'
+              'pm.sendRequest({url: pm.variables.replaceIn(target), method: "POST"});\n'
+              'bru.sendRequest({method: "delete", url: "http://127.0.0.1/accounts/b"});')
+    assert script_requests(script) == [("GET", "{{base}}/accounts/b"), ("GET", "{{base}}/transfers/1"),
+                                       ("DELETE", "http://127.0.0.1/accounts/b")]

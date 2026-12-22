@@ -114,3 +114,30 @@ def test_oasdiff_junit_given_as_test_results_is_read_as_a_contract_change(tmp_pa
     [finding] = [f for f in result["findings"] if f["code"] == "API_CONTRACT_BREAKING_CHANGE"]
     assert finding["evidence"]["breaking_changes"] == ["[api-path-removed-without-deprecation] API path removed without deprecation"]
     assert not any(inv for run in result["states"]["current"]["runs"] for inv in run.get("outcomes_by_invocation", {}))
+
+
+def test_a_test_still_calling_an_operation_the_diff_removes_is_named(tmp_path):
+    """Q-API-03: the diff removes GET /transfers/{id} (and, without deprecation, GET /accounts/{id}); a test request
+    for /api/accounts/a (the project's document serves under /api) is tied to it; POST /transfers is untouched."""
+    from assertiva.audit import run_audit
+
+    root = tmp_path / "proj"
+    (root / "tests").mkdir(parents=True)
+    (root / "openapi.json").write_text(json.dumps({"openapi": "3.0.3", "info": {"title": "t", "version": "1"},
+                                                   "servers": [{"url": "http://localhost/api"}], "paths": {
+        "/accounts/{id}": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/transfers": {"post": {"responses": {"201": {"description": "ok"}}}}}}), encoding="utf-8")
+    (root / "tests" / "test_api.py").write_text(
+        "import requests\n\ndef test_balance():\n    assert requests.get(f'{BASE}/api/accounts/a').json()['balance'] == '70'\n\n"
+        "def test_pay():\n    assert requests.post(f'{BASE}/api/transfers', json={}).status_code == 201\n", encoding="utf-8")
+    diff = OASDIFF[:2] + [{"id": "api-removed-without-deprecation", "text": "api removed without deprecation", "level": 3,
+                           "operation": "GET", "path": "/accounts/{id}"}]
+    (tmp_path / "diff.json").write_text(json.dumps(diff), encoding="utf-8")
+    result = run_audit(root, contract_reports=[tmp_path / "diff.json"])
+    [finding] = [f for f in result["findings"] if f["code"] == "API_REMOVED_OPERATION_STILL_CALLED"]
+    assert finding["evidence"]["operations"] == [{"operation": "GET /accounts/{id}", "diff": "diff.json", "count": 1,
+                                                  "tests": ["tests/test_api.py"]}]  # GET /transfers/{id}: no caller
+    (tmp_path / "junit").mkdir()
+    (tmp_path / "junit" / "oasdiff.xml").write_text(OASDIFF_JUNIT, encoding="utf-8")
+    result = run_audit(root, junit_reports=[tmp_path / "junit"])  # the JUnit names no operation: nothing to link
+    assert "API_REMOVED_OPERATION_STILL_CALLED" not in [f["code"] for f in result["findings"]]

@@ -123,6 +123,37 @@ def test_calls(root: str | Path, files: list[str]) -> list[dict]:
     return out
 
 
+def removed_still_called(root: str | Path, test_files: list[str], contracts: list[dict]) -> list:
+    """Q-API-03: operations an API document diff removes that a test request seen in the source still calls. Either
+    the removal breaks these callers (and the consumers they stand for) or the tests exercise what no longer exists.
+    The diff's paths carry no server prefix, so each project document's prefix is tried too. An oasdiff JUnit report
+    names no operation and links nothing."""
+    from .models import Finding
+
+    removed = [(op, item["source"]) for item in contracts for op in item.get("removed_operations") or []]
+    if not removed:
+        return []
+    prefixes = sorted({op["prefix"] for op in spec_operations(root) if op["prefix"]})
+    calls = test_calls(root, test_files)
+    rows = []
+    for operation, source in removed:
+        method, _, path = operation.partition(" ")
+        routes = [_segments(path)] + [_segments(p + path) for p in prefixes]
+        files = sorted({c["file"] for c in calls if c["method"] == method and any(_matches(_segments(c["path"]), r) for r in routes)})
+        if files:
+            rows.append({"operation": operation, "diff": source, "count": len(files), "tests": files[:20]})
+    if not rows:
+        return []
+    return [Finding(
+        "API_REMOVED_OPERATION_STILL_CALLED", "Tests still call operations that an API document diff removes.",
+        {"count": len(rows), "operations": rows[:30], "basis": "INFERRED",
+         "why": "matched by method and path against literal requests in test files and API collections; which of the two "
+                "compared documents the project implements is not verified"},
+        severity="medium",
+        recommendation="if the removal ships, these tests (and the consumers they stand for) break: deprecate first or keep "
+                       "the operation; if it already shipped, move the tests to what replaces it")]
+
+
 def surface(root: str | Path, test_files: list[str]) -> dict | None:
     """Declared operations, the ones a test calls, and the ones none does; None when there is no API document."""
     operations = spec_operations(root)

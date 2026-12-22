@@ -1612,6 +1612,15 @@ FINDINGS: dict[str, dict] = {
         why=("A contract states what a consumer expects; without a provider verification it proves nothing about the provider.",
              "Um contrato declara o que um consumidor espera; sem verificação do provedor, não prova nada sobre o provedor."),
         close=("A provider verification of this contract is imported.", "Uma verificação do provedor para este contrato é importada.")),
+    "API_REMOVED_OPERATION_STILL_CALLED": F(
+        category="contracts", tier="E2",
+        title=("Tests call operations an API diff removes", "Testes chamam operações que uma diferença da API remove"),
+        summary=("Tests still call operations that an API document diff removes.",
+                 "Testes ainda chamam operações que uma diferença entre documentos da API remove."),
+        why=("Either the removal breaks these callers and the consumers they stand for, or the tests exercise an operation that no longer exists.",
+             "Ou a remoção quebra esses chamadores e os consumidores que eles representam, ou os testes exercitam uma operação que não existe mais."),
+        close=("No test calls a removed operation: it was kept or deprecated first, or the tests moved to what replaces it.",
+               "Nenhum teste chama uma operação removida: ela foi mantida ou descontinuada antes, ou os testes passaram para o que a substitui.")),
     "API_CONTRACT_BREAKING_CHANGE": F(
         category="contracts", tier="E2",
         title=("Breaking changes between two API documents", "Mudanças incompatíveis entre dois documentos da API"),

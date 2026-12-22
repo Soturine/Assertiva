@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Imported API results tied to the files that declare them** (Q-API-02, Bruno CLI 4.4.0 and Newman 6.2.3 run natively on `examples/api-false-green`; both reproduce the false green under the persistence fault). A JUnit `file` attribute, on a case or its suite, becomes the invocation's source path. Bruno writes it relative to the collection, so it is resolved to the single project file ending with that path, and an ambiguous or unknown one is dropped. Newman reports `collection/request` and no file, so it is tied to the Postman collection that declares that request, unless two collections declare the same name. `IMPORTED_TEST_RESULTS_FAILING` now lists the failing project `files`.
+- Optional integration tests through the Bruno CLI and Newman themselves. They run when `ASSERTIVA_BRU` / `ASSERTIVA_NEWMAN` (or `bru` / `newman` on the PATH) name a binary, and are skipped otherwise.
+
 ## [1.3.2] — 2026-12-22 — Native Hurl qualification
 
 [Release notes](docs/releases/v1.3.2.md). Merged through PR #34.

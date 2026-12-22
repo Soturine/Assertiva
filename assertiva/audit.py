@@ -56,7 +56,8 @@ def _imported_findings(imported: list) -> list[Finding]:
     return [Finding(
         "IMPORTED_TEST_RESULTS_FAILING",
         "Imported test results report failures; Assertiva did not run these tests.",
-        {"count": len(failed), "tests": [inv.invocation_id for _, inv in failed][:20], "collection_errors": len(errors),
+        {"count": len(failed), "tests": [inv.invocation_id for _, inv in failed][:20],
+         "files": sorted({p for _, inv in failed for p in inv.source_paths})[:20], "collection_errors": len(errors),
          "sources": sources, "provenance": "EXTERNAL_UNVERIFIED",
          "revision": "not verified: the file does not prove which revision or environment produced it"})]
 
@@ -642,7 +643,11 @@ def run_audit(
         findings.extend(declared_findings)
         if not current.runs:
             current.runs.extend(reproduced_runs)
-        current.runs.extend(relative_identities([run for report in junit_reports for run in load_result_paths(report)], root))
+        if junit_reports:
+            from .adapters.api_collections import postman_names
+
+            imported = [run for report in junit_reports for run in load_result_paths(report)]
+            current.runs.extend(relative_identities(imported, root, postman_names(root)))
         accessibility = [load_accessibility(report) for report in accessibility_reports]
         for result in accessibility:
             findings.extend(accessibility_findings(result))

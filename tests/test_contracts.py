@@ -62,3 +62,55 @@ def test_audit_reports_contract_evidence(calc_project, tmp_path, capsys):
     assert [c["status"] for c in report["contracts"]] == ["VERIFIED", "EMPTY", "PENDING_FAILURES"]
     assert {f["code"] for f in report["findings"]} >= {"CONTRACT_EMPTY", "CONTRACT_PENDING_FAILURES"}
     assert 'id="contracts"' in (tmp_path / "r" / "audit.html").read_text(encoding="utf-8")
+
+
+# AS-API-04: oasdiff 1.46.0's own output for the API false-green example's document against a revision that removes
+# GET /transfers/{id} and makes `amount` a number (the compared files given by absolute path, as a CI job may)
+OASDIFF = [
+    {"id": "request-property-type-changed", "text": "the `amount` request property `type` changed from `string` to `number`",
+     "level": 3, "operation": "POST", "path": "/transfers", "section": "paths",
+     "baseSource": {"file": "/home/someone/work/base.json", "line": 11, "column": 91},
+     "revisionSource": {"file": "/home/someone/work/revision.json", "line": 46, "column": 11}, "fingerprint": "dc43ed0dd944"},
+    {"id": "api-path-removed-without-deprecation", "text": "API path removed without deprecation", "level": 3,
+     "operation": "GET", "path": "/transfers/{id}", "section": "paths",
+     "baseSource": {"file": "/home/someone/work/base.json", "line": 17, "column": 7}, "fingerprint": "6ad271241ef2"},
+    {"id": "api-tag-added", "text": "api tag `x` added", "level": 1, "operation": "GET", "path": "/accounts/{id}"},
+]
+OASDIFF_JUNIT = ('<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite package="com.oasdiff" time="0" tests="1" '
+                 'errors="0" failures="1" name="OASDiff"><testcase name="api-path-removed-without-deprecation" '
+                 'classname="OASDiff" time="0"><failure message="Breaking change detected">API path removed without '
+                 'deprecation</failure></testcase></testsuite></testsuites>')
+
+
+def test_an_oasdiff_report_is_a_breaking_contract_change_not_a_test_failure(tmp_path):
+    path = tmp_path / "breaking.json"
+    path.write_text(json.dumps(OASDIFF), encoding="utf-8")
+    item = load_contract_evidence(path)
+    [finding] = findings(item)
+    assert item["kind"] == "api-diff" and item["changes"] == 3 and item["breaking"] == 2
+    assert finding.code == "API_CONTRACT_BREAKING_CHANGE" and finding.severity == "medium"
+    assert finding.evidence["breaking_changes"][1] == "GET /transfers/{id} [api-path-removed-without-deprecation] API path removed without deprecation"
+    assert "someone" not in json.dumps(item) + json.dumps(finding.evidence)  # the compared files' paths are not kept
+
+
+def test_an_oasdiff_report_without_a_breaking_change_says_nothing(tmp_path):
+    for name, data in (("none.json", []), ("info.json", OASDIFF[2:])):
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+        item = load_contract_evidence(tmp_path / name)
+        assert item["status"] == "NO_BREAKING_CHANGE" and findings(item) == []
+
+
+def test_oasdiff_junit_given_as_test_results_is_read_as_a_contract_change(tmp_path):
+    from assertiva.audit import run_audit
+
+    root = tmp_path / "proj"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_x.py").write_text("def test_x():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+    (tmp_path / "r").mkdir()
+    (tmp_path / "r" / "oasdiff.xml").write_text(OASDIFF_JUNIT, encoding="utf-8")
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "oasdiff.xml"])
+    codes = [f["code"] for f in result["findings"]]
+    assert "API_CONTRACT_BREAKING_CHANGE" in codes and "IMPORTED_TEST_RESULTS_FAILING" not in codes
+    [finding] = [f for f in result["findings"] if f["code"] == "API_CONTRACT_BREAKING_CHANGE"]
+    assert finding["evidence"]["breaking_changes"] == ["[api-path-removed-without-deprecation] API path removed without deprecation"]
+    assert not any(inv for run in result["states"]["current"]["runs"] for inv in run.get("outcomes_by_invocation", {}))

@@ -17,7 +17,7 @@ from .adapters.coverage_reports import load_coverage_report
 from .adapters.junit import load_junit  # noqa: F401  (kept for callers importing it from here)
 from .adapters.portable_results import load_result_paths, relative_identities, to_ctrf
 from .adapters.accessibility import findings as accessibility_findings, load_accessibility
-from .adapters.contracts import findings as contract_findings, load_contract_evidence
+from .adapters.contracts import findings as contract_findings, load_contract_evidence, oasdiff_junit_evidence
 from .adapters.mutation import load_mutation_report
 from .config import ProjectConfig, load_config
 from .evidence import StateEvidence, attach_mutation, measure, mutant_label, runnable_copy
@@ -643,15 +643,19 @@ def run_audit(
         findings.extend(declared_findings)
         if not current.runs:
             current.runs.extend(reproduced_runs)
+        diffs = []  # oasdiff's JUnit report given as test results: contract evidence, never failing tests
         if junit_reports:
             from .adapters.api_collections import postman_names
+            from .api_surface import operation_names
 
             imported = [run for report in junit_reports for run in load_result_paths(report)]
-            current.runs.extend(relative_identities(imported, root, postman_names(root)))
+            diffs = [oasdiff_junit_evidence(run) for run in imported if run.metadata.get("producer") == "oasdiff"]
+            imported = [run for run in imported if run.metadata.get("producer") != "oasdiff"]
+            current.runs.extend(relative_identities(imported, root, postman_names(root), operation_names(root)))
         accessibility = [load_accessibility(report) for report in accessibility_reports]
         for result in accessibility:
             findings.extend(accessibility_findings(result))
-        contracts = [load_contract_evidence(item) for item in contract_reports]
+        contracts = [load_contract_evidence(item) for item in contract_reports] + diffs
         for item in contracts:
             findings.extend(contract_findings(item))
         if current.runs:

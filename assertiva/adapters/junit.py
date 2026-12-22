@@ -78,7 +78,7 @@ def load_junit(path: str | Path) -> RunEvidence:
             name = f"{prefix}/{element.get('name')}" if prefix else element.get("name")
         if element.tag == "testsuite":
             props = {p.get("name"): p.get("value") for p in element.findall("properties/property")}
-            suites.append({"name": name, "timestamp": element.get("timestamp"), "properties": props,
+            suites.append({"name": name, "package": element.get("package"), "timestamp": element.get("timestamp"), "properties": props,
                            "reported_time_s": _float(element.get("time"))})
         for child in element:
             if child.tag in ("testsuite", "testsuites"):
@@ -90,6 +90,8 @@ def load_junit(path: str | Path) -> RunEvidence:
                     if node is not None:
                         outcome = state
                         message = _failure_text(node)
+                        if element.get("package") == "com.oasdiff":  # the change is in the text; the message is generic
+                            message = (node.text or "").strip()[:MESSAGE_LIMIT] or message
                         break
                 for stream in ("system-out", "system-err"):
                     system_out += sum(len(s.text or "") for s in child.findall(stream))
@@ -135,4 +137,6 @@ def load_junit(path: str | Path) -> RunEvidence:
     run.wall_clock_s = None
     times = [inv.duration_s for inv in run.invocations if inv.duration_s is not None]
     run.metadata["cases_duration_sum_s"] = round(sum(times), 6) if times else None
+    if suites and all(s["package"] == "com.oasdiff" for s in suites):  # an API document diff (contracts.py reads it)
+        run.metadata["producer"] = "oasdiff"
     return run

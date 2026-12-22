@@ -1612,6 +1612,13 @@ FINDINGS: dict[str, dict] = {
         why=("A contract states what a consumer expects; without a provider verification it proves nothing about the provider.",
              "Um contrato declara o que um consumidor espera; sem verificação do provedor, não prova nada sobre o provedor."),
         close=("A provider verification of this contract is imported.", "Uma verificação do provedor para este contrato é importada.")),
+    "API_CONTRACT_BREAKING_CHANGE": F(
+        category="contracts", tier="E2",
+        title=("Breaking changes between two API documents", "Mudanças incompatíveis entre dois documentos da API"),
+        why=("A consumer built against the earlier document can break; that is a decision about the contract, not a failing test.",
+             "Um consumidor feito para o documento anterior pode quebrar; isso é uma decisão sobre o contrato, não um teste falhando."),
+        close=("Each change is intended and handled (deprecated first, major version bumped, consumers told), or reverted.",
+               "Cada mudança é intencional e tratada (descontinuada antes, versão maior incrementada, consumidores avisados), ou desfeita.")),
     "ACCESSIBILITY_VIOLATION": F(
         category="accessibility", tier="E2",
         title=("Automated accessibility violation", "Violação de acessibilidade automática"),

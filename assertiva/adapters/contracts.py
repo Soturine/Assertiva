@@ -10,6 +10,10 @@ A verification run says "passed" in cases that verified nothing, and the evidenc
 A contract file read without verification results is NOT_VERIFIED: it states what a consumer expects, not that the
 provider does it. Results are verification JSON as the Pact Rust core writes it (``pact_verifier_cli --json``,
 pact-python's ``Verifier.results``); contract files are Pact JSON (V2 to V4).
+
+An API document diff (oasdiff's ``breaking`` or ``changelog`` JSON, or its JUnit report given as test results) is
+another kind of contract evidence: a breaking change is a decision about the contract, not a failing test, so it is
+reported apart from test results (AS-API-04). Only the compared files' names are kept, never their paths.
 """
 
 from __future__ import annotations
@@ -18,6 +22,8 @@ import json
 from pathlib import Path
 
 VERIFIED, FAILED, PENDING_FAILURES, EMPTY, NOT_VERIFIED = "VERIFIED", "FAILED", "PENDING_FAILURES", "EMPTY", "NOT_VERIFIED"
+BREAKING, NO_BREAKING = "BREAKING_CHANGES", "NO_BREAKING_CHANGE"
+_LEVELS = {3: "ERR", 2: "WARN", 1: "INFO"}  # oasdiff's severity levels
 
 
 def _contract(data: dict, source: str) -> dict:
@@ -48,8 +54,36 @@ def _verification(data: dict, source: str) -> dict:
             "tool_result": data.get("result"), "status": status, "results": rows}
 
 
+def _is_oasdiff(data) -> bool:
+    return isinstance(data, list) and all(isinstance(c, dict) and {"id", "level", "text"} <= set(c) for c in data)
+
+
+def _api_diff(changes: list[dict], source: str) -> dict:
+    breaking = [c for c in changes if c["level"] in ("ERR", None)]
+    return {"source": source, "kind": "api-diff", "tool": "oasdiff", "changes": len(changes), "breaking": len(breaking),
+            "breaking_changes": breaking[:30], "status": BREAKING if breaking else NO_BREAKING}
+
+
+def _oasdiff(data: list, source: str) -> dict:
+    return _api_diff([{"rule": str(c["id"]), "level": _LEVELS.get(c["level"], str(c["level"])),
+                       "operation": " ".join(str(c[k]) for k in ("operation", "path") if c.get(k)) or None,
+                       "text": str(c["text"])[:300]} for c in data], source)
+
+
+def oasdiff_junit_evidence(run) -> dict:
+    """oasdiff's JUnit report read as test results: each failing case is a breaking change (its rule id and message;
+    the report names no operation and no level)."""
+    read = next((str(c) for c in run.command if str(c).startswith("read ")), "")
+    source = (run.metadata.get("ingested_from") or {}).get("file") or Path(read.removeprefix("read ").strip()).name
+    changes = [{"rule": inv.invocation_id.rpartition("::")[2], "level": None, "operation": None, "text": (inv.message or "")[:300]}
+               for inv in run.invocations if inv.outcome.value in ("FAILED", "ERROR")]
+    item = _api_diff(changes, Path(source).name)
+    item["format"] = "junit"
+    return item
+
+
 def load_contract_evidence(path: str | Path) -> dict:
-    """A Pact contract file or a verification result, recognized by shape; ``error`` when neither."""
+    """A Pact contract file, a verification result or an oasdiff JSON report, recognized by shape; ``error`` when none."""
     path = Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -57,7 +91,9 @@ def load_contract_evidence(path: str | Path) -> dict:
             return _verification(data, path.name)
         if isinstance(data, dict) and "consumer" in data and "provider" in data and ("interactions" in data or "messages" in data):
             return _contract(data, path.name)
-        raise ValueError("neither a Pact contract nor a verification result")
+        if _is_oasdiff(data):  # `[]` too: oasdiff found no change
+            return _oasdiff(data, path.name)
+        raise ValueError("neither a Pact contract, a verification result nor an oasdiff report")
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         return {"source": path.name, "kind": None, "status": None, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
@@ -77,6 +113,17 @@ def findings(evidence: dict) -> list:
     from assertiva.models import Finding
 
     status = evidence.get("status")
+    if status == BREAKING:
+        listed = [" ".join(x for x in (c["operation"], f"[{c['rule']}]", c["text"]) if x) for c in evidence["breaking_changes"]]
+        return [Finding(
+            "API_CONTRACT_BREAKING_CHANGE", f"{evidence['source']}: oasdiff reports {evidence['breaking']} breaking change(s) between two API documents",
+            {"source": evidence["source"], "tool": "oasdiff", "breaking": evidence["breaking"], "changes": evidence["changes"],
+             "breaking_changes": listed[:20], "provenance": "EXTERNAL_UNVERIFIED",
+             "why": "a breaking change is a decision about the contract, not a failing test; which revisions the two documents "
+                    "are is not verified"},
+            severity="medium",
+            recommendation="confirm each change is intended; then deprecate before removing, bump the major version and tell "
+                           "the consumers, or restore what the revision removed")]
     if status not in _ADVICE:
         return []
     severity, recommendation = _ADVICE[status]

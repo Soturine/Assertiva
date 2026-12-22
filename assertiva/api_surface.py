@@ -57,6 +57,18 @@ def spec_operations(root: str | Path) -> list[dict]:
     return out
 
 
+def operation_names(root: str | Path) -> dict[str, str]:
+    """`METHOD /path` -> the API document declaring it: how Schemathesis names each case of its JUnit report (no file is
+    reported). An operation two documents declare is left out."""
+    seen: dict[str, int] = {}
+    out: dict[str, str] = {}
+    for op in spec_operations(root):
+        key = f"{op['method']} {op['path']}"
+        seen[key] = seen.get(key, 0) + 1
+        out[key] = op["file"]
+    return {k: v for k, v in out.items() if seen[k] == 1}
+
+
 def _prefix(data: dict) -> str:
     if data.get("basePath"):
         return str(data["basePath"]).rstrip("/")

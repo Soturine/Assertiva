@@ -172,6 +172,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | `e2f20d8` | mutation-related test files (19 files) | 235 passed, 2 skipped |
 | `e2f20d8` | full minus browser/jvm, fixed worktree | 1572 passed, 19 skipped, 0 failed (13 min 55 s) |
 | `05ed560` | full minus browser/jvm, fixed worktree (API depth: Bruno, Postman, API surface, five-fault matrix) | 1586 passed, 19 skipped, 0 failed (12 min 13 s) |
+| `77461ec` | full minus browser/jvm, fixed worktree, Hurl 8.1.0 named by `ASSERTIVA_HURL` (the real-Hurl test ran) | 1679 passed, 19 skipped, 0 failed (9 min 55 s) |
 | `3e6c8ac` | PR #29 CI (run 50746991190): validate, Windows, Python 3.11 | success; browser, java, Gradle/Android, provisioning and runtime self-qualification skipped on pull requests by the workflow's policy (they run on `main`) |
 | candidate | `ruff check .`, `scripts/validate_repo.py` | pass |
 

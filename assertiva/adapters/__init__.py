@@ -14,6 +14,7 @@ from assertiva.verification import SupportLevel
 def surface_adapters() -> list:
     """Adapters that discover declared/observed verification checks."""
     from .azure_pipelines import AzurePipelinesAdapter
+    from .declared_checks import DeclaredChecksAdapter
     from .github_actions import GitHubActionsAdapter
     from .gitlab_ci import GitLabCiAdapter
     from .jenkins import JenkinsAdapter
@@ -22,7 +23,7 @@ def surface_adapters() -> list:
     from .pre_commit import PreCommitAdapter
 
     return [GitHubActionsAdapter(), AzurePipelinesAdapter(), GitLabCiAdapter(), JenkinsAdapter(),
-            PreCommitAdapter(), PackageScriptsAdapter(), MavenBuildSurfaceAdapter()]
+            PreCommitAdapter(), PackageScriptsAdapter(), MavenBuildSurfaceAdapter(), DeclaredChecksAdapter()]
 
 
 def _python_package(python=None):

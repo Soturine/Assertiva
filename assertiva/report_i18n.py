@@ -1301,6 +1301,17 @@ FINDINGS: dict[str, dict] = {
                "A configuração de CI executa a suíte, ou o local onde ela é exigida fica registrado."),
         rec=("Add the test suite to the delivery pipeline or record where it is enforced.",
              "Adicione a suíte de testes ao pipeline de entrega ou registre onde ela é exigida.")),
+    "TESTS_ENFORCED_BY_LOCAL_GATE_ONLY": F(
+        category="delivery", tier="E2",
+        title=("Tests enforced only by a declared local gate", "Testes exigidos só por um gate local declarado"),
+        summary=("No CI runs the Python tests; the project declares a local gate that runs them (.assertiva.toml [[checks]]).",
+                 "Nenhum CI executa os testes Python; o projeto declara um gate local que os executa (.assertiva.toml [[checks]])."),
+        why=("The gate is the project's statement: whether it runs before each delivery is not observable from the repository.",
+             "O gate é uma declaração do projeto: se ele roda antes de cada entrega não é observável pelo repositório."),
+        close=("A CI configuration runs the suite, or the declaration stays in step with what the gate runs.",
+               "Uma configuração de CI executa a suíte, ou a declaração acompanha o que o gate executa."),
+        rec=("audit --execute reproduces the runner commands the gate declares; keep its `runs` in step with what the script really runs.",
+             "audit --execute reproduz os comandos de executor que o gate declara; mantenha seus `runs` iguais ao que o script realmente executa.")),
     "FALSE_GREEN_CANDIDATE": F(
         category="tests", tier="E3",
         title=("Tests that can pass while the behavior is broken", "Testes que podem passar com o comportamento quebrado"),

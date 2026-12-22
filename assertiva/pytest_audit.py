@@ -715,6 +715,20 @@ def _negative_path_findings(tests: list[TestDefinition]) -> list[Finding]:
     return findings
 
 
+def _declared_test_gates(root: Path) -> list[dict]:
+    """Local gates the project declares (`[[checks]]`) whose declared runs invoke pytest or unittest."""
+    from .adapters.declared_checks import DeclaredChecksAdapter
+    from .verification import SupportLevel
+
+    adapter = DeclaredChecksAdapter()
+    if adapter.supports(root) is not SupportLevel.SUPPORTED:
+        return []
+    return [{"check": check.check_id, "command": check.command, "runs": check.metadata["runs"],
+             "enforced": check.metadata["enforced"]}
+            for check in adapter.discover(root)
+            if any(inv.get("tool") in ("pytest", "unittest") for inv in check.metadata["invocations"])]
+
+
 def audit_pytest_project(root: str | Path, coverage_json: str | Path | None = None) -> PytestAssuranceReport:
     root = Path(root)
     tests = discover_pytest_definitions(root)
@@ -766,6 +780,18 @@ def audit_pytest_project(root: str | Path, coverage_json: str | Path | None = No
                  "limitations": "read statically, one hop through package.json scripts and one into each repository script: "
                                 "the script's arguments, conditions and failures are not interpreted"},
                 severity="info",
+            )
+        )
+    elif (tests or materializations) and not ci and not unittest_ci and (gates := _declared_test_gates(root)):
+        findings.append(
+            Finding(
+                "TESTS_ENFORCED_BY_LOCAL_GATE_ONLY",
+                "No CI runs the Python tests; the project declares a local gate that runs them (.assertiva.toml [[checks]]).",
+                {"gates": gates, "direct_test_count": len(tests), "static_materialization_count": len(materializations),
+                 "basis": "DECLARED: the project's own statement; whether the gate runs before delivery is not observable"},
+                severity="info",
+                recommendation="audit --execute reproduces the runner commands the gate declares; keep its `runs` in step "
+                               "with what the script really runs.",
             )
         )
     elif (tests or materializations) and not ci and not unittest_ci:

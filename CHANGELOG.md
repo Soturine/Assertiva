@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **A project-declared local gate** (`.assertiva.toml` `[[checks]]`: `id`, `command`, `runs`, `enforced`): projects that cannot have CI (an offline corporate Windows machine with no Git by policy, found dogfooding the TEM commissioning project) enforce their suite with a local script, and `CI_PYTEST_NOT_OBSERVED` recommended "record where it is enforced" with no place to record it. A declared gate is a LOCAL check of the verification surface (gate UNKNOWN, `declared-checks` adapter); its `runs` are classified like a CI step, so `audit --execute` reproduces each runner command (a second `unittest discover -s` suite in a hyphenated folder was in no run: `TEST_FILES_NOT_EXECUTED`). When no CI runs the tests and a declared gate does, the finding is `TESTS_ENFORCED_BY_LOCAL_GATE_ONLY` (info, basis DECLARED) instead of `CI_PYTEST_NOT_OBSERVED` (medium); a gate that runs no test runner changes nothing, and `NO_DELIVERY_PIPELINE_OBSERVED` stays: local is not delivery. Declaring a gate never executes its `command` and never grants consent.
+- **Paths the static inventory does not read** (`.assertiva.toml` `[scan] exclude`, folder names or globs relative to the root): projects that keep rollback snapshots in the tree (the only rollback without Git) had every snapshot copy inventoried as tests (533 instead of 77) and compared with its original (87 `REDUNDANCY_CANDIDATE`). Excluded paths are skipped by the Python test inventory and the shared test facts, and the exclusion is a stated limitation of the report; native runners still collect as they are configured. Paths outside the project (absolute, `..`) are refused.
+
 ## [1.3.0] — 2026-12-21 — Evidence Integrity & API Test Effectiveness
 
 [Release notes](docs/releases/v1.3.0.md). Merged through PR #29 and PR #30. Consolidation round after v1.2.0: PR #28 and the docs-only proposals of PR #19, PR #20 and two branches integrated with history; per-ID dispositions, validation and residuals in the [v1.3 ledger](docs/assurance/V1_3_LEDGER.md). Proposals integrated as sources are not delivered work.

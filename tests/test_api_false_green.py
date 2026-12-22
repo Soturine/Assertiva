@@ -1,6 +1,6 @@
 """Q-API-01 / AS-API-05 through the engine: under each planted semantic fault (persistence, amount, authorization,
 idempotency, state after rejection) the status-only tests stay green and the test that reads the effect back fails;
-the static signals name the status-only tests, in Python, Hurl, Bruno and Postman, before anything runs.
+the static signals name the status-only tests, in Python, Hurl, Bruno, Postman and Insomnia, before anything runs.
 
 Real HTTP on a loopback port (examples/api-false-green), the project's own unittest runner in Assertiva's disposable
 copy. Each fault changes a few lines of `bank/app.py`; the clean run is the control.
@@ -61,6 +61,7 @@ def test_the_status_only_test_is_named_before_anything_runs(tmp_path):
     assert by_language["hurl"] == {"api/transfer_accepted.hurl"}  # the same pair as a Hurl collection, read the same way
     assert by_language["bruno"] == {"api/bruno/transfer_accepted.bru"}
     assert by_language["postman"] == {"api/postman/transfers.postman_collection.json::transfer accepted (status only)"}
+    assert by_language["insomnia"] == {"api/insomnia/transfers.insomnia.yaml::transfer accepted (status only)"}
     [surface] = [f for f in report["findings"] if f["code"] == "API_OPERATION_NOT_EXERCISED"]
     assert surface["evidence"]["operations_not_exercised"] == ["GET /transfers/{id}"] and surface["evidence"]["exercised"] == 2
 
@@ -255,7 +256,7 @@ def test_oasdiff_reports_the_removed_operation_as_a_breaking_contract_change(tmp
 @pytest.mark.skipif(not _tool("ASSERTIVA_OASDIFF", "oasdiff"), reason="oasdiff is not installed (set ASSERTIVA_OASDIFF to an oasdiff binary to run this)")
 def test_oasdiff_removing_the_balance_read_names_every_test_that_still_calls_it(tmp_path):
     """Q-API-03: the read-back tests are what catch the false green; a revision that drops GET /accounts/{id} would
-    break all of them, in each form (Python, Hurl, Bruno, Postman). GET /transfers/{id}, removed too, has no caller."""
+    break all of them, in each form (Python, Hurl, Bruno, Postman, Insomnia). GET /transfers/{id}, removed too, has no caller."""
     import json
     import subprocess
 
@@ -271,4 +272,4 @@ def test_oasdiff_removing_the_balance_read_names_every_test_that_still_calls_it(
     [row] = finding["evidence"]["operations"]
     assert row["operation"] == "GET /accounts/{id}"
     assert {"tests/test_transfers.py", "api/transfer_moves_amount.hurl", "api/bruno/transfer_moves_amount.bru",
-            "api/postman/transfers.postman_collection.json"} <= set(row["tests"])
+            "api/postman/transfers.postman_collection.json", "api/insomnia/transfers.insomnia.yaml"} <= set(row["tests"])

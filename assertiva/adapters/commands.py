@@ -198,6 +198,8 @@ def reproduction_plan(check, python: str) -> ReproductionPlan:
     kind = check.kind
     if not check.command:
         return ReproductionPlan(None, False, "no command to reproduce (action or reusable workflow)")
+    if (getattr(check, "metadata", None) or {}).get("declared_gate"):
+        return ReproductionPlan(None, False, "a declared gate's own command is never executed, with or without consent")
     if kind is K.DEPLOY:
         return ReproductionPlan(None, False, "deploy/publish checks are never executed by Assertiva")
     if is_compound(check.command):

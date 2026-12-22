@@ -106,6 +106,10 @@ def reproduce_check(
     """Reproduce ``check`` in the disposable copy returned by ``copy()`` (created only if something runs)."""
     record = _base_record(check)
     stage = f"check:{check.check_id}"
+    if check.metadata.get("declared_gate"):  # a project's gate is described, never executed (its runs are own checks)
+        reason = "a declared gate's own command is never executed, with or without consent; the runs it declares are reproduced as checks of their own"
+        record |= {"status": StageStatus.NOT_RUN.value, "detail": reason}
+        return Reproduction(record, StageStatus.NOT_RUN, budget=[BudgetDecision(stage, "NOT_RUN", reason)])
     if check.metadata.get("matrix"):
         record["limitation"] = f"only the local environment was reproduced, not matrix {check.metadata['matrix']}"
     # a compound step (`runner | tail`, `a && b`) is never reproduced: its status is not the runner's

@@ -38,11 +38,16 @@ _TEST_DIRS = {"tests", "test", "__tests__", "spec", "specs"}
 def _walk(root: Path, predicate) -> list[Path]:
     """Files under ``root``, skipping tooling directories and fixture projects inside test directories (inputs of
     the tests, not tests of this project; the Python inventory skips them through the runner's own settings)."""
+    from assertiva.config import excluded, is_excluded
+
+    skip = excluded(root)  # the project's `[scan] exclude`
     out = []
     for current, dirs, files in os.walk(root):
-        inside_tests = bool(_TEST_DIRS & set(Path(current).relative_to(root).parts))
-        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".") and not (inside_tests and d in _FIXTURE_DIRS)]
-        out += [Path(current) / f for f in files if predicate(Path(current) / f)]
+        here = Path(current).relative_to(root)
+        inside_tests = bool(_TEST_DIRS & set(here.parts))
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".") and not (inside_tests and d in _FIXTURE_DIRS)
+                   and not is_excluded((here / d).as_posix(), skip)]
+        out += [Path(current) / f for f in files if predicate(Path(current) / f) and not is_excluded((here / f).as_posix(), skip)]
     return sorted(out)
 
 

@@ -173,7 +173,8 @@ def surface_findings(surface: VerificationSurface) -> list:
 
     findings: list = []
     delivery = surface.by_origin(VerificationOrigin.CI)
-    local = surface.by_origin(VerificationOrigin.HOOK) + surface.by_origin(VerificationOrigin.LOCAL)
+    local = [c for c in surface.by_origin(VerificationOrigin.HOOK) + surface.by_origin(VerificationOrigin.LOCAL)
+             if not c.metadata.get("declared_by")]  # a declared gate's runs are part of that gate, not more checks
     if not delivery:
         findings.append(
             Finding(

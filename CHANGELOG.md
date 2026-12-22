@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Inso run reports are read** (`inso run collection --output FILE`, given to `--test-results`; recognized by shape). One invocation per script test, `collection/request::testCase` (`[iteration=N]` when the run repeated), tied to the Insomnia file that declares the request by collection and request name, as Newman's results are, and to none when two requests share the name. A request execution that ran no test, and a run error, are said; the request, response, environment and proxy a full-data report carries are never copied. The shape follows Inso's own report writer; Inso was not run.
+
 ## [1.3.6] — 2026-12-22 — Insomnia collections
 
 [Release notes](docs/releases/v1.3.6.md). Merged through PR #42.

@@ -375,8 +375,8 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--accessibility-report", action="append", metavar="PATH",
                        help="existing axe-core JSON results to ingest (repeatable); no violation is never proof of accessibility")
     audit.add_argument("--junit-xml", "--test-results", dest="junit_xml", action="append", metavar="PATH",
-                       help="existing test results to ingest as portable evidence: JUnit XML, CTRF JSON or an Allure "
-                            "results directory, recognized by shape (repeatable)")
+                       help="existing test results to ingest as portable evidence: JUnit XML, CTRF JSON, an Allure "
+                            "results directory or an Inso run report (JSON), recognized by shape (repeatable)")
     audit.add_argument("--provision", action="store_true",
                        help="with --execute: prepare what the tests need in isolation (interpreter environment, dependencies, JDK, "
                             "build tool, a disposable local database); downloads and runs installers outside the project")

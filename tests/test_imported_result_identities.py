@@ -5,7 +5,9 @@ the machine's profile path, and never matched the test file read from the source
 own output, only the path substituted.
 """
 
+import json
 import os
+from pathlib import Path
 
 from assertiva.adapters.portable_results import load_result_paths, relative_identities
 from assertiva.audit import run_audit
@@ -127,3 +129,59 @@ def test_a_schemathesis_case_is_tied_to_the_api_document_that_declares_its_opera
     write(root / "v2" / "openapi.yaml", "openapi: 3.0.3\ninfo: {title: t, version: '2'}\npaths:\n  /transfers:\n    post:\n"
                                         "      responses: {'201': {description: ok}}\n")
     assert operation_names(root) == {"GET /accounts/{id}": "openapi.json"}  # POST declared twice: no link, not a guess
+
+
+# An Inso run report (`inso run collection --output FILE`), in the shape Inso's RunCollectionResultReport writes
+# (Kong/insomnia, packages/insomnia-inso/src/commands/run-collection/result-report.ts): the default (safe) data, and
+# the full data with a request header and a response body that must not reach the audit
+def _inso_report(credited="passed", full=False, error=None, iterations=1):
+    def request(rid, name):
+        base = {"_id": rid, "type": "Request", "parentId": "wrk_1", "created": 1, "modified": 1, "name": name, "description": ""}
+        return {**base, "url": "http://127.0.0.1:8000/x", "headers": [{"name": "Authorization", "value": "Bearer s3cr3t-token"}]} if full else base
+
+    executions = []
+    for iteration in range(iterations):
+        executions += [
+            {"request": request("req_1", "transfer accepted (status only)"), "iteration": iteration,
+             "response": {"status": "Created", "code": 201, "responseTime": 3, **({"data": "{\"id\": 1}"} if full else {})},
+             "tests": [{"testCase": "accepted", "status": "passed", "executionTime": 1}]},
+            {"request": request("req_2", "account b is credited (read back)"), "iteration": iteration,
+             "response": {"status": "OK", "code": 200, "responseTime": 2},
+             "tests": [{"testCase": "credited", "status": credited, "executionTime": 1,
+                        **({"errorMessage": "expected '0' to deeply equal '30'"} if credited == "failed" else {})}]},
+            {"request": request("req_3", "health"), "iteration": iteration, "response": {"code": 200, "responseTime": 1}, "tests": []},
+        ]
+    return json.dumps({"collection": {"_id": "wrk_1", "type": "Workspace", "parentId": None, "created": 1, "modified": 1, "name": "transfers"},
+                       "environment": None, "proxy": None, "executions": executions,
+                       "timing": {"started": 1, "completed": 2, "responseAverage": 2, "responseMin": 1, "responseMax": 3},
+                       "stats": {"iterations": {"total": iterations, "failed": 0}, "requests": {"total": len(executions), "failed": 0},
+                                 "tests": {"total": 2 * iterations, "failed": 0}}, "error": error})
+
+
+INSOMNIA_FILE = Path(__file__).resolve().parents[1] / "examples" / "api-false-green" / "api" / "insomnia" / "transfers.insomnia.yaml"
+
+
+def test_an_inso_run_report_is_read_and_tied_to_the_insomnia_file(tmp_path):
+    root = tmp_path / "proj"
+    write(root / "api" / "transfers.insomnia.yaml", INSOMNIA_FILE.read_text(encoding="utf-8"))
+    write(tmp_path / "r" / "inso.json", _inso_report(credited="failed", full=True))
+    [run] = load_result_paths(tmp_path / "r" / "inso.json")
+    assert run.adapter_id == "inso" and {inv.invocation_id: inv.outcome.value for inv in run.invocations} == {
+        "transfers/transfer accepted (status only)::accepted": "PASSED",
+        "transfers/account b is credited (read back)::credited": "FAILED"}
+    assert any("1 request execution(s) ran no script test" in limit for limit in run.limitations)
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "inso.json"])
+    [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
+    assert finding["evidence"]["files"] == ["api/transfers.insomnia.yaml"]
+    assert finding["evidence"]["sources"] == [{"adapter": "inso", "file": "inso.json"}]
+    assert "s3cr3t" not in str(result) and "127.0.0.1:8000" not in str(result)  # full data is never copied
+
+
+def test_an_inso_report_with_iterations_or_a_run_error_says_so(tmp_path):
+    write(tmp_path / "r1.json", _inso_report(iterations=2))
+    [run] = load_result_paths(tmp_path / "r1.json")
+    assert len(run.invocations) == 4 and {inv.parameters_id for inv in run.invocations} == {"iteration=0", "iteration=1"}
+    assert run.status.value == "PASS"
+    write(tmp_path / "r2.json", _inso_report(error="Collection not found in C:\\Users\\someone\\work"))
+    [run] = load_result_paths(tmp_path / "r2.json")
+    assert run.collection_errors and "someone" not in run.collection_errors[0]

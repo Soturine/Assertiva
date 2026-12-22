@@ -117,7 +117,8 @@ def findings(evidence: dict) -> list:
         listed = [" ".join(x for x in (c["operation"], f"[{c['rule']}]", c["text"]) if x) for c in evidence["breaking_changes"]]
         return [Finding(
             "API_CONTRACT_BREAKING_CHANGE", f"{evidence['source']}: oasdiff reports {evidence['breaking']} breaking change(s) between two API documents",
-            {"source": evidence["source"], "tool": "oasdiff", "breaking": evidence["breaking"], "changes": evidence["changes"],
+            {"source": evidence["source"], "tool": "oasdiff", "count": evidence["breaking"], "breaking": evidence["breaking"],
+             "changes": evidence["changes"],
              "breaking_changes": listed[:20], "provenance": "EXTERNAL_UNVERIFIED",
              "why": "a breaking change is a decision about the contract, not a failing test; which revisions the two documents "
                     "are is not verified"},

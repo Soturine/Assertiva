@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.4] — 2026-12-22 — API contract and property tools
+
+[Release notes](docs/releases/v1.3.4.md). Merged through PR #38.
+
 ### Added
 
 - **API document diffs as contract evidence** (AS-API-04, oasdiff 1.46.0 run natively on `examples/api-false-green`). `--contract` reads oasdiff's `breaking` / `changelog` JSON; a breaking change is `API_CONTRACT_BREAKING_CHANGE` (medium, EXTERNAL_UNVERIFIED), listing the operation, rule and text, and keeping only the compared files' names. oasdiff's JUnit report given to `--test-results` is read the same way: before, its breaking changes were counted as failing tests.

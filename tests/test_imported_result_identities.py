@@ -199,3 +199,37 @@ def test_a_postman_collection_mirroring_the_insomnia_one_does_not_hide_either_li
     result = run_audit(root, junit_reports=[tmp_path / "r" / "inso.json"])
     [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
     assert finding["evidence"]["files"] == ["api/transfers.insomnia.yaml"]
+
+
+def test_an_inso_run_that_stopped_with_an_error_fails_the_imported_failure_gate(tmp_path):
+    """Audit finding on PR #44: a report whose run stopped with an error, after some tests passed, was read as PASS, so
+    `--fail-on imported-failure` let it through. An error makes the run FAIL whether tests passed before it or none ran;
+    a clean report, and one whose only gap is a request without tests, still pass."""
+    from assertiva import cli
+
+    root = tmp_path / "proj"
+    write(root / "api" / "transfers.insomnia.yaml", INSOMNIA_FILE.read_text(encoding="utf-8"))
+    early = json.loads(_inso_report())
+    early["executions"], early["error"] = [], "Collection not found"
+    cases = {"clean": (_inso_report(), 0), "stopped": (_inso_report(error="Request timed out after the first request"), 1),
+             "early": (json.dumps(early), 1)}
+    for name, (report, expected) in cases.items():
+        write(tmp_path / name / "inso.json", report)
+        [run] = load_result_paths(tmp_path / name / "inso.json")
+        assert run.status.value == ("PASS" if expected == 0 else "FAIL"), name
+        args = ["audit", str(root), "--test-results", str(tmp_path / name / "inso.json"), "--report-dir", str(tmp_path / f"out-{name}"),
+                "--fail-on", "imported-failure"]
+        assert cli.main(args) == expected, name
+
+
+def test_two_insomnia_files_declaring_the_same_request_link_nothing(tmp_path):
+    from assertiva.adapters.api_collections import insomnia_names
+
+    root = tmp_path / "proj"
+    for copy in ("a", "b"):
+        write(root / copy / "transfers.insomnia.yaml", INSOMNIA_FILE.read_text(encoding="utf-8"))
+    assert insomnia_names(root) == {}
+    write(tmp_path / "r" / "inso.json", _inso_report(credited="failed"))
+    result = run_audit(root, junit_reports=[tmp_path / "r" / "inso.json"])
+    [finding] = [f for f in result["findings"] if f["code"] == "IMPORTED_TEST_RESULTS_FAILING"]
+    assert finding["evidence"]["files"] == []  # no link rather than a guessed one

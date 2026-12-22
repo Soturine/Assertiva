@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **An Inso run that stopped with an error was read as PASS** (audit finding on PR #44). The error was kept, but the run's status came only from the tests before it, so `--fail-on imported-failure` let an interrupted run through. A run error now makes the run FAIL, whether tests passed before it or none ran.
 - **A Postman collection mirroring an Insomnia one hid both links.** Found running Inso on the example, whose two collections share their names: an Inso result is now matched only against Insomnia files, a Newman one only against Postman collections.
 - Optional integration test through Inso itself (`ASSERTIVA_INSO`, or `inso` on the PATH; skipped otherwise).
 

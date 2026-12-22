@@ -170,7 +170,11 @@ def load_inso(path: str | Path, data: dict | None = None) -> RunEvidence:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         run.status, run.limitations = StageStatus.BLOCKED, [f"Inso report could not be read: {type(exc).__name__}: {exc}"[:300]]
         return run
-    return _status(run)
+    run = _status(run)
+    if run.collection_errors:  # the run stopped (Inso exits non-zero): never a pass, whatever the tests before it said
+        run.status = StageStatus.FAIL
+        run.limitations.append("the Inso run stopped with an error: the requests after it did not run")
+    return run
 
 
 def load_results(path: str | Path) -> RunEvidence:

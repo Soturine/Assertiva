@@ -331,6 +331,8 @@ NARRATIVE: list[tuple[str, str]] = [
      "testes repetidos mantêm o status final; as tentativas anteriores são contadas, e uma aprovação depois de tentativas falhas é instável, não limpa"),
     ("{name}: Allure status {status} has no outcome here; it stays unknown", "{name}: o status Allure {status} não tem resultado aqui; fica desconhecido"),
     ("{name}: CTRF status {status} has no outcome here; it stays unknown", "{name}: o status CTRF {status} não tem resultado aqui; fica desconhecido"),
+    ("the Inso run stopped with an error: the requests after it did not run",
+     "a execução do Inso parou com um erro: as requisições depois dele não rodaram"),
     ("{name}: Inso status {status} has no outcome here; it stays unknown", "{name}: o status Inso {status} não tem resultado aqui; fica desconhecido"),
     ("{count} request execution(s) ran no script test: their responses were checked by nothing",
      "{count} execução(ões) de requisição não rodaram nenhum teste de script: nada verificou suas respostas"),

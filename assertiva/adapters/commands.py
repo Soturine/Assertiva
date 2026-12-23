@@ -86,6 +86,14 @@ class CommandClass:
     invocations: tuple[dict, ...] = ()
 
 
+def without_corepack(tokens: list[str]) -> list[str]:
+    """`corepack pnpm check` runs `pnpm check`: Corepack only picks the package manager's version (`corepack
+    <pnpm|yarn|npm>[@version] ...`, nodejs/corepack README). Its own commands (`corepack enable`) are left as they are."""
+    if len(tokens) > 1 and tokens[0] == "corepack" and (manager := tokens[1].partition("@")[0]) in {"npm", "pnpm", "yarn"}:
+        return [manager, *tokens[2:]]
+    return tokens
+
+
 def _tokens(segment: str) -> list[str]:
     # a Windows path as the executable (`.\gradlew.bat`, `C:\venv\Scripts\pytest.exe`): POSIX splitting would drop
     # its backslashes as escapes
@@ -108,6 +116,7 @@ def _tokens(segment: str) -> list[str]:
         while i < len(rest) and rest[i].startswith("-") and rest[i] not in {"-m", "-c", "-"}:
             i += 2 if rest[i] in _PYTHON_OPTIONS_WITH_VALUES else 1
         tokens = ["python", *rest[i:]]
+    tokens = without_corepack(tokens)
     changed = True
     while changed and tokens:
         changed = False

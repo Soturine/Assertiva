@@ -587,6 +587,9 @@ def run_audit(
     limitations: list[str] = []
     config = load_config(root)
     limitations += [f"configuration ({config.source}): {problem}" for problem in config.problems]
+    if config.exclude:  # declared by the project: said in the report, never silent
+        limitations.append(f"scan.exclude ({config.source}): {', '.join(config.exclude)} are not read by the static "
+                           "inventory; what they contain is not evidenced")
     with read_only_guard(root), passthrough(config.env), ExitStack() as stack:
         baseline = capture_baseline(root)
         surface = discover_surface(root)

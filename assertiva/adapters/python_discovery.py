@@ -98,8 +98,15 @@ def _is_venv(path: Path) -> bool:
 
 def test_files(root: str | Path, config: DiscoveryConfig | None = None) -> list[Path]:
     """Files whose names match the runner's file patterns, under its configured start paths."""
+    from assertiva.config import excluded, is_excluded
+
     root = Path(root)
     config = config or discovery_config(root)
+    skip = excluded(root)  # the project's `[scan] exclude`: in-tree snapshots/archives are not its tests
+
+    def rel(path: Path) -> str:
+        return path.relative_to(root).as_posix() if path != root else ""
+
     starts = [p for pattern in config.testpaths for p in sorted(root.glob(pattern))] if config.testpaths else [root]
     found: set[Path] = set()
     for start in starts:
@@ -108,9 +115,10 @@ def test_files(root: str | Path, config: DiscoveryConfig | None = None) -> list[
             continue
         for current, dirs, files in os.walk(start):
             here = Path(current)
-            dirs[:] = [d for d in dirs if not any(fnmatch.fnmatch(d, p) for p in config.norecursedirs) and not _is_venv(here / d)]
+            dirs[:] = [d for d in dirs if not any(fnmatch.fnmatch(d, p) for p in config.norecursedirs) and not _is_venv(here / d)
+                       and not is_excluded(rel(here / d), skip)]
             found.update(here / f for f in files if f.endswith(".py") and any(fnmatch.fnmatch(f, p) for p in config.python_files))
-    return sorted(p for p in found if root in p.parents or p.parent == root)
+    return sorted(p for p in found if (root in p.parents or p.parent == root) and not is_excluded(rel(p), skip))
 
 
 # --- which Python runner the project declares ----------------------------------------------

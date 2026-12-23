@@ -70,7 +70,7 @@ Each change has a test that failed before it for the stated reason and passes af
 | --- | --- | --- |
 | AQ-01 | FIXED | Django labels (above). unittest selection was fixed in v1.2 (AXF-VN-01) |
 | AQ-02 | NOT_RUN | truthful zero/no-run across mutation, report and receipts: inject rejected baseline / zero population / timeout and compare JSON, HTML, receipts |
-| AQ-03 | PARTIAL | wording and `test_style` fixed; whether `CI_PYTEST_NOT_OBSERVED` should exist at all when no CI is recognized (`NO_DELIVERY_PIPELINE_OBSERVED` already says UNKNOWN) is open: decide with the owner, then fix the semantics |
+| AQ-03 | PARTIAL | wording and `test_style` fixed; a project can now declare where its tests are enforced (`.assertiva.toml` `[[checks]]`, PR #45): with a declared gate running a test runner and no CI, `TESTS_ENFORCED_BY_LOCAL_GATE_ONLY` (info, DECLARED) replaces `CI_PYTEST_NOT_OBSERVED`; the gate's own command is never executed (a consent bypass through `--run-check` was reproduced and fixed, `tests/test_declared_local_gates.py`); whether `CI_PYTEST_NOT_OBSERVED` should exist at all when no CI is recognized (`NO_DELIVERY_PIPELINE_OBSERVED` already says UNKNOWN) is open: decide with the owner, then fix the semantics |
 | AQ-04 | NOT_RUN | snapshot-bound receipts for exported trees without Git |
 | AQ-05 | PARTIAL | status-only through a local name; contextual judgment stays with the agent |
 | AQ-06 | NOT_RUN | execution preflight |
@@ -177,6 +177,8 @@ Each change has a test that failed before it for the stated reason and passes af
 | `ee37f7c` | full minus browser/jvm, fixed worktree, Hurl 8.1.0, Bruno CLI 4.4.0, Newman 6.2.3, Schemathesis 4.36.5 and oasdiff 1.46.0 named (the five real-tool tests ran) | 1690 passed, 19 skipped, 0 failed (8 min 39 s) |
 | `eaf2d84` | full minus browser/jvm, fixed worktree, the five API tools named (Hurl, Bruno CLI, Newman, Schemathesis, oasdiff; all real-tool tests ran) | 1693 passed, 19 skipped, 0 failed (9 min 18 s) |
 | `f85ce78` | full minus browser/jvm, fixed worktree, the five API tools named (all real-tool tests ran) | 1695 passed, 19 skipped, 0 failed (9 min 15 s) |
+| `f0d39be` | full minus browser/jvm, fixed worktree, the five API tools and Inso 13.5.0 named (all real-tool tests ran) | 1701 passed, 19 skipped, 0 failed |
+| `5dca90e` | full minus browser/jvm, fixed worktree, #44 and the #45 local gates combined, six tools named | 1716 passed, 19 skipped, 1 failed: the real-Inso test, its binary missing from the disposable folder; re-extracted (sha256 verified), it passed alone |
 | `3e6c8ac` | PR #29 CI (run 50746991190): validate, Windows, Python 3.11 | success; browser, java, Gradle/Android, provisioning and runtime self-qualification skipped on pull requests by the workflow's policy (they run on `main`) |
 | candidate | `ruff check .`, `scripts/validate_repo.py` | pass |
 

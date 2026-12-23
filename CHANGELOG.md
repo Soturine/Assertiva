@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.7] — 2026-12-23 — Inso run reports and declared local gates
+
+[Release notes](docs/releases/v1.3.7.md). Merged through PRs #44 and #45.
+
 ### Added
 
 - **A project-declared local gate** (`.assertiva.toml` `[[checks]]`: `id`, `command`, `runs`, `enforced`), found dogfooding an offline project with no Git and no CI by policy (described here synthetically). `CI_PYTEST_NOT_OBSERVED` recommended "record where it is enforced" with no place to record it. A declared gate is a LOCAL check of the verification surface with its own command's kind; each of its `runs` is a check of its own (`declared:<id>:runN`), classified like a CI step, so `audit --execute` reproduces each recognized runner command (a second `unittest discover -s` suite in a hyphenated folder was in no run: `TEST_FILES_NOT_EXECUTED`). When no CI runs the tests and a declared gate does, the finding is `TESTS_ENFORCED_BY_LOCAL_GATE_ONLY` (info, basis DECLARED) instead of `CI_PYTEST_NOT_OBSERVED` (medium); a gate that runs no test runner changes nothing, and `NO_DELIVERY_PIPELINE_OBSERVED` stays: local is not delivery. The gate's own command is never executed, with or without consent, and a declaration never grants consent.

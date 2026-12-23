@@ -6,6 +6,10 @@
 
 - **Upstream maintenance policy** (`references/UPSTREAM_MAINTENANCE.md`, linked from `SKILL.md` and `CONTRIBUTING.md`): how an agent that hits a defect of Assertiva during real use reproduces, routes, fixes and integrates it, with autonomy by risk, limits and privacy. It grants no authority by itself. Documentation only.
 
+### Fixed
+
+- **Scripts run through Corepack were reported as not run in CI.** `corepack pnpm check` is `pnpm check` with the package manager's version picked by Corepack, but the step matched no runner, so `LOCAL_CHECK_NOT_OBSERVED_IN_CI` (high) listed scripts the pipeline does run. `corepack <npm|pnpm|yarn>[@version] ...` is now read as the package manager's own command, for scripts and for tools (`corepack pnpm exec vitest`). Corepack's own commands (`corepack enable`) still call nothing. Found auditing a pnpm workspace; reproduced on a synthetic project.
+
 ## [1.3.7] — 2026-12-23 — Inso run reports and declared local gates
 
 [Release notes](docs/releases/v1.3.7.md). Merged through PRs #44 and #45.

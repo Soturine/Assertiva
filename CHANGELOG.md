@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Upstream maintenance policy** (`references/UPSTREAM_MAINTENANCE.md`, linked from `SKILL.md` and `CONTRIBUTING.md`): how an agent that hits a defect of Assertiva during real use reproduces, routes, fixes and integrates it, with autonomy by risk, limits and privacy. It grants no authority by itself. Documentation only.
+
 ## [1.3.7] — 2026-12-23 — Inso run reports and declared local gates
 
 [Release notes](docs/releases/v1.3.7.md). Merged through PRs #44 and #45.

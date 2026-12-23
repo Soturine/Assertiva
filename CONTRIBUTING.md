@@ -10,6 +10,10 @@ Before adding a rule or integration:
 5. add or update an eval for consequential behavioral changes;
 6. do not claim executable capability without implementation and tests.
 
+## Fixes found while using Assertiva elsewhere
+
+Follow [references/UPSTREAM_MAINTENANCE.md](references/UPSTREAM_MAINTENANCE.md): who authorizes, how to reproduce and route, what may be merged at each risk level, and when to stop.
+
 ## Validation levels
 
 Validate in proportion to the change: targeted tests for the code touched and the fast suite (`pytest -m "not integration and not artifact"`) while developing; the full suite (`pytest -n auto`) at block gates; the runtime self-qualification (CI `workflow_dispatch` or a `v*` tag: the installed wheel audits this repository and qualifies its own wheel on the fast/core suite) when closing a milestone or changing how qualification itself works. Semantic Skill evaluation is separate (`evals/README.md`).

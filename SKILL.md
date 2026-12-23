@@ -113,6 +113,8 @@ When the engine wrote an Assurance Report for this run, the report must not cont
 
 After an agent-led audit or improve, review your own process briefly: what Assertiva measured correctly, what it missed or misread, what needed another instrument, what was blocked. Put it in the assessment's `dogfood` section — expected versus observed, scope, evidence, a synthetic reproducer, hypotheses apart from proven causes — or `NO_ADDITIONAL_FEEDBACK` when the review found nothing. Never invent issues to fill it, never count an opportunity as a bug, and never copy the project's code or private details into it. The engine writes it next to the report (`audit.dogfood.json` / `.md`), local only; sharing it is the user's choice. This is about the tool, never a condition on the project's result. [references/DOGFOOD.md](references/DOGFOOD.md)
 
+A reproduced defect of Assertiva is fixed in Assertiva's own repository, and only when the user's own instructions authorize it: [references/UPSTREAM_MAINTENANCE.md](references/UPSTREAM_MAINTENANCE.md). Otherwise report it and offer an issue or pull request. The audited project is never changed for it.
+
 ## Improve
 
 Audit first. Then drive `assertiva improve`: it measures the baseline in isolation, gives you a candidate workspace, qualifies what you write there (original regression, coverage and oracles, negative paths, mutation or negative controls, delivery checks, artifact, stability) and reports baseline versus candidate. Do not trust a generated or changed test because it passes or raises coverage; challenge it: a strengthened test protects more when the same break, run on the baseline and on the candidate, is missed by one and detected by the other (`--mutate`, negative controls). Never retire a test because it looks like another: the engine fails a retirement that removes the only detector of a known mutant, and similarity alone proves nothing. Show the report; the human approves.
@@ -125,5 +127,6 @@ Audit first. Then drive `assertiva improve`: it measures the baseline in isolati
 - [references/DOCUMENTS.md](references/DOCUMENTS.md) — documentary context: sources, reading methods and completeness, authority, behavior slices, traceability to tests and evidence, stale links.
 - [references/ADAPTIVE_TOOLS.md](references/ADAPTIVE_TOOLS.md) — stacks without an adapter: discovery, current-documentation research, consent and confinement, external execution receipts, reconciliation.
 - [references/DOGFOOD.md](references/DOGFOOD.md) — feedback about Assertiva, independent reviews and optional providers, sharing and Portfolio import.
+- [references/UPSTREAM_MAINTENANCE.md](references/UPSTREAM_MAINTENANCE.md) — fixing Assertiva itself after real use: authority, steps, autonomy by risk, limits.
 
 When investigating oracle quality, migrated test assets, or source completeness, use [Evidence Contract: independent challenge](docs/EVIDENCE_CONTRACT.md#oracle-quality-source-completeness-and-independent-challenge).

@@ -5,6 +5,7 @@
 ### Added
 
 - **Upstream maintenance policy** (`references/UPSTREAM_MAINTENANCE.md`, linked from `SKILL.md` and `CONTRIBUTING.md`): how an agent that hits a defect of Assertiva during real use reproduces, routes, fixes and integrates it, with autonomy by risk, limits and privacy. It grants no authority by itself. Documentation only.
+- **`LOCAL_CHECK_NOT_OBSERVED_IN_CI` says which of its entries nothing classified** (issue #50). `generate` and `seed` scripts were listed exactly like a missing lint. They stay in the gap, because an unclassified script may be a real check, and are now also named in `evidence.unclassified` with a note to confirm them first. The entries and the severity do not change.
 
 ### Fixed
 

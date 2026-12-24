@@ -216,6 +216,8 @@ def surface_findings(surface: VerificationSurface) -> list:
     possible = [check for check in uncovered if check.metadata.get("possibly_run_by")]
     missing = [check.check_id for check in uncovered if not check.metadata.get("possibly_run_by")]
     opaque = [ci.check_id for ci in delivery if ci.kind is VerificationKind.UNKNOWN and ci.command]
+    # said, not subtracted: a script nobody classified may be a generator or a real check, so the gap keeps it (#50)
+    unclassified = [c.check_id for c in uncovered if c.kind is VerificationKind.UNKNOWN and c.check_id in missing]
     if missing:
         findings.append(
             Finding(
@@ -226,7 +228,10 @@ def surface_findings(surface: VerificationSurface) -> list:
                              "renamed tools may be missed",
                  **({"unlinked_opaque_ci_steps": opaque[:20],
                      "opaque_note": "CI also runs commands nothing classifies; none of them names a file these checks run, "
-                                    "so they are not counted as coverage and do not change the severity"} if opaque else {})},
+                                    "so they are not counted as coverage and do not change the severity"} if opaque else {}),
+                 **({"unclassified": unclassified,
+                     "unclassified_note": "nothing recognizes what these run (UNCLASSIFIED_VERIFICATION); they may not be "
+                                          "checks at all, so confirm before adding them to CI"} if unclassified else {})},
             )
         )
     if possible:

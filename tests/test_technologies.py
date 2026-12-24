@@ -24,6 +24,19 @@ def test_primary_language_and_frameworks_carry_their_basis(tmp_path):
     assert found["technologies"] == [{"id": "django", "name": "Django", "basis": "EXECUTED", "evidence": "the django adapter ran the tests"}]
 
 
+def test_a_lua_project_is_not_reported_as_its_javascript_minority(tmp_path):
+    """Dogfood on a game mod: 142 Lua files, and the header said JavaScript (40 of 57 counted files)."""
+    for name in ("main.lua", "race.lua", "ai.lua"):
+        write(tmp_path / "lua" / name, "return {}\n")
+    write(tmp_path / "ui" / "app.js", "let x = 1;\n")
+    found = detect(tmp_path)
+    assert found["language"] == {"id": "lua", "name": "Lua", "basis": "SOURCE", "evidence": "3/4"}
+    write(tmp_path / "ui" / "a.js", "")
+    write(tmp_path / "ui" / "b.js", "")
+    write(tmp_path / "ui" / "c.js", "")
+    assert detect(tmp_path)["language"]["id"] == "javascript"  # one Lua file more does not decide: the count does
+
+
 def test_a_dependency_is_presence_not_proven_use(tmp_path):
     write(tmp_path / "package.json", json.dumps({"dependencies": {"react": "19.0.0"}, "devDependencies": {"vitest": "5.0.3"}}))
     write(tmp_path / "vitest.config.ts", "export default {}\n")

@@ -248,6 +248,10 @@ _MODULE_NAME = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")
 _IMPORT_PROBE = "import importlib, os, sys\nsys.path[:] = [p for p in sys.path if p not in ('', os.getcwd())]\nimportlib.import_module(sys.argv[1])"
 
 
+# Windows starts `.venv/Scripts/python` without its suffix; Python's file checks do not (AXR-14)
+_EXECUTABLE_SUFFIX = ".exe" if os.name == "nt" else ""
+
+
 def resolve_interpreter(value: str, base: str | Path | None = None) -> str:
     """An interpreter as an absolute path, resolved once against the directory the user invoked Assertiva from
     (AXF-01): every child process runs elsewhere (a disposable copy, an empty probe directory), where a relative path
@@ -261,6 +265,9 @@ def resolve_interpreter(value: str, base: str | Path | None = None) -> str:
     path = Path(text).expanduser()
     if path.is_absolute() or len(path.parts) > 1 or path.suffix:
         path = path if path.is_absolute() else Path(base or Path.cwd()) / path
+        if _EXECUTABLE_SUFFIX and not path.is_file():
+            with_suffix = path.with_name(path.name + _EXECUTABLE_SUFFIX)
+            path = with_suffix if with_suffix.is_file() else path
         if not path.is_file():
             raise ValueError(f"no interpreter at {path}")
         if not os.access(path, os.X_OK):

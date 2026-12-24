@@ -21,6 +21,7 @@ LANGUAGES = {
     ".tsx": ("typescript", "TypeScript"), ".mts": ("typescript", "TypeScript"), ".java": ("java", "Java"),
     ".kt": ("kotlin", "Kotlin"), ".kts": ("kotlin", "Kotlin"), ".cs": ("csharp", "C#"), ".go": ("go", "Go"),
     ".rs": ("rust", "Rust"), ".php": ("php", "PHP"), ".rb": ("ruby", "Ruby"), ".swift": ("swift", "Swift"),
+    ".lua": ("lua", "Lua"),
 }
 NAMES = {
     "django": "Django", "pytest": "pytest", "unittest": "unittest", "jest": "Jest", "vitest": "Vitest", "playwright": "Playwright",

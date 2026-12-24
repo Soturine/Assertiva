@@ -31,6 +31,18 @@ def test_a_relative_interpreter_is_resolved_against_the_invocation_directory(tmp
     assert Path(resolved).is_absolute() and Path(resolved) == fake
 
 
+def test_a_windows_interpreter_path_without_its_suffix_is_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("assertiva.process._EXECUTABLE_SUFFIX", ".exe")
+    fake = tmp_path / "Scripts" / "python.exe"
+    fake.parent.mkdir()
+    fake.write_bytes(b"")
+    fake.chmod(0o755)
+    assert Path(resolve_interpreter("Scripts/python", base=tmp_path)) == fake
+    monkeypatch.setattr("assertiva.process._EXECUTABLE_SUFFIX", "")  # elsewhere the name is taken as written
+    with pytest.raises(ValueError, match="no interpreter at"):
+        resolve_interpreter("Scripts/python", base=tmp_path)
+
+
 def test_a_bare_name_is_looked_up_on_path(monkeypatch):
     monkeypatch.setenv("PATH", str(Path(sys.executable).parent))
     assert Path(resolve_interpreter(Path(sys.executable).stem)).resolve() == Path(sys.executable).resolve()

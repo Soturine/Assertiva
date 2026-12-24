@@ -155,8 +155,10 @@ def removed_still_called(root: str | Path, test_files: list[str], contracts: lis
 
 
 def surface(root: str | Path, test_files: list[str]) -> dict | None:
-    """Declared operations, the ones a test calls, and the ones none does; None when there is no API document."""
-    operations = spec_operations(root)
+    """Declared operations, the ones a test calls, and the ones none does; None when there is no API document. An
+    operation several documents declare (a previous contract kept beside the current one) counts once."""
+    declared = spec_operations(root)
+    operations = list({(op["method"], op["prefix"] + op["path"]): op for op in reversed(declared)}.values())[::-1]
     if not operations:
         return None
     calls = test_calls(root, test_files)
@@ -165,7 +167,7 @@ def surface(root: str | Path, test_files: list[str]) -> dict | None:
         routes = [_segments(op["path"])] + ([_segments(op["prefix"] + op["path"])] if op["prefix"] else [])
         hit = [c for c in calls if c["method"] == op["method"] and any(_matches(_segments(c["path"]), r) for r in routes)]
         (exercised if hit else missing).append({**{k: op[k] for k in ("method", "path", "file")}, "by": sorted({c["file"] for c in hit})[:5]})
-    return {"documents": sorted({op["file"] for op in operations}), "operations": len(operations), "calls": len(calls),
+    return {"documents": sorted({op["file"] for op in declared}), "operations": len(operations), "calls": len(calls),
             "exercised": exercised, "not_exercised": missing}
 
 

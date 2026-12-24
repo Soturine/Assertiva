@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **An API operation declared in two documents was counted twice.** A project that keeps the previous contract beside the current one had `API_OPERATION_NOT_EXERCISED` report the sum of both. The same method and path, base path included, now counts once; every document is still listed.
 - **`--python .venv/Scripts/python` was refused on Windows** (intake AXR-14): Windows shells start that path, whose file is `python.exe`. The `.exe` file is used when the given path names no file; a path with neither is still refused.
 - **A Lua project was reported as JavaScript.** `.lua` was missing from the counted languages, so a game mod with 142 Lua files got the language of its UI minority in the report header (`40/57`). Only the header changes: there is still no Lua runner adapter, and its suites stay outside the executed evidence unless imported as JUnit or CTRF.
 - **Scripts run through Corepack were reported as not run in CI.** `corepack pnpm check` is `pnpm check` with the package manager's version picked by Corepack, but the step matched no runner, so `LOCAL_CHECK_NOT_OBSERVED_IN_CI` (high) listed scripts the pipeline does run. `corepack <npm|pnpm|yarn>[@version] ...` is now read as the package manager's own command, for scripts and for tools (`corepack pnpm exec vitest`). Corepack's own commands (`corepack enable`) still call nothing. Found auditing a pnpm workspace; reproduced on a synthetic project.

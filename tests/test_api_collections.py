@@ -126,6 +126,24 @@ def test_declared_operations_are_matched_against_literal_test_requests(tmp_path)
     assert finding.evidence["operations_not_exercised"] == ["GET /health"]
 
 
+def test_an_operation_two_documents_declare_is_counted_once(tmp_path):
+    """Dogfood: a project keeps the previous contract beside the current one to check compatibility, and the count was
+    the sum of both documents."""
+    write(tmp_path / "api.yaml", SPEC)
+    write(tmp_path / "previous.yaml", SPEC.replace("  /health:\n    get: {}\n", "  /legacy:\n    get: {}\n"))
+    write(tmp_path / "tests" / "test_orders.py", "def test_a(client):\n    client.post('/v1/orders', json={})\n")
+    view = surface(tmp_path, ["tests/test_orders.py"])
+    assert view["documents"] == ["api.yaml", "previous.yaml"]
+    assert view["operations"] == 6 and [o["path"] for o in view["exercised"]] == ["/orders"]
+    [finding] = findings(view)
+    assert sorted(finding.evidence["operations_not_exercised"]) == [
+        "DELETE /orders/{id}", "GET /health", "GET /legacy", "GET /orders", "GET /orders/{id}"]
+    # control: the same path under another base path is another operation
+    write(tmp_path / "previous.yaml", SPEC.replace("/v1", "/v2"))
+    assert surface(tmp_path, ["tests/test_orders.py"])["operations"] == 10
+
+
+
 def test_no_literal_request_means_no_claim(tmp_path):
     write(tmp_path / "openapi.json", json.dumps({"openapi": "3.1.0", "paths": {"/x": {"get": {}}}}))
     write(tmp_path / "tests" / "test_x.py", "def test_x(client):\n    client.get(build())\n")

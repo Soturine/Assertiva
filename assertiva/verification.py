@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 
@@ -254,13 +254,14 @@ def surface_findings(surface: VerificationSurface) -> list:
             )
         )
         if opaque_only:  # the same finding in its weaker form (report_i18n.VARIANTS holds its texts)
-            gap = findings[-1]
-            gap.summary = "Local scripts nothing classifies were not observed in CI; they may or may not be checks."
-            gap.severity = "medium"
-            gap.recommendation = ("Say what each script does: run the ones that verify something in CI, by name; a generator or a data "
-                                  "loader needs nothing.")
-            gap.evidence["severity_basis"] = ("medium, not high: every entry is an unclassified script, and neither its name nor its "
-                                              "command says it verifies something")
+            gap = findings.pop()
+            findings.append(replace(
+                gap, severity="medium",
+                summary="Local scripts nothing classifies were not observed in CI; they may or may not be checks.",
+                recommendation="Say what each script does: run the ones that verify something in CI, by name; a generator or a data "
+                               "loader needs nothing.",
+                evidence={**gap.evidence, "severity_basis": "medium, not high: every entry is an unclassified script, and neither its "
+                                                            "name nor its command says it verifies something"}))
     if possible:
         findings.append(
             Finding(

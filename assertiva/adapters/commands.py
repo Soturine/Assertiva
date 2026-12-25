@@ -69,6 +69,8 @@ _SETUP = {
     ("pip", "install"), ("pip", "download"), ("venv", None), ("cd", None), ("echo", None), ("mkdir", None), ("export", None),
     ("source", None), ("npm", "ci"), ("npm", "install"), ("apt-get", None), ("sudo", None), ("uv", "sync"), ("uv", "pip"),
     ("poetry", "install"), ("pipx", "install"), ("ls", None), ("cat", None), ("set", None),
+    # moving files and downloading browsers prepare a step; they verify nothing
+    ("cp", None), ("mv", None), ("rm", None), ("playwright", "install"), ("playwright", "install-deps"),
 }
 
 

@@ -233,7 +233,12 @@ jobs:
           ASSERTIVA_RUN_SERVICES: "1"
           ASSERTIVA_RUN_GRADLE: "1"
           ASSERTIVA_TOOLS: ${{ runner.temp }}/assertiva-tools
-        run: pytest -q tests/test_services.py tests/test_provisioning.py tests/test_gradle.py
+        run: pytest -q tests/test_services.py tests/test_provisioning.py tests/test_jdk_sources.py tests/test_gradle.py
+      - name: Which official source the JDK came from
+        if: github.event_name != 'pull_request' && !cancelled()
+        env:
+          ASSERTIVA_TOOLS: ${{ runner.temp }}/assertiva-tools
+        run: python -c "import glob, os; print([open(p).read() for p in glob.glob(os.environ['ASSERTIVA_TOOLS'] + '/jdk/*/assertiva-source.json')] or 'no JDK was prepared')"
 
   compatibility:
     # requires-python >=3.11: the minimum version gets fast feedback and an installed-wheel smoke,

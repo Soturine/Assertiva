@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 
@@ -167,6 +167,23 @@ def _covers(delivery: VerificationCheck, local: VerificationCheck) -> bool:
     return "*" in runs or local.metadata.get("hook_id") in runs
 
 
+_STATES_A_CHECK = frozenset("test tests spec specs e2e check checks verify verification validate validation lint audit security qa coverage "
+                            "typecheck assert smoke regression conformance".split())
+
+
+def _stated_as_check(check: VerificationCheck) -> bool:
+    """Whether an unclassified local check is one by what the project says: a hook, a declared gate, a check whose command
+    could not be read, or a script whose name or command has a word for verifying (`test:security`, `typeCheck`,
+    `node tests/js/ui.test.mjs`). A word can only keep the gap high; the absence of one proves nothing (issue #50)."""
+    import re
+
+    if check.origin is not VerificationOrigin.LOCAL or check.metadata.get("declared_gate") or not check.command:
+        return True
+    text = f"{check.metadata.get('script') or ''} {check.command}"
+    words = re.findall(r"[a-z0-9]+", text.lower()) + re.findall(r"[a-z0-9]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).lower())
+    return not _STATES_A_CHECK.isdisjoint(words)
+
+
 def surface_findings(surface: VerificationSurface) -> list:
     """Generic parity findings: local/declared checks versus delivery (CI) checks."""
     from .models import Finding
@@ -216,6 +233,10 @@ def surface_findings(surface: VerificationSurface) -> list:
     possible = [check for check in uncovered if check.metadata.get("possibly_run_by")]
     missing = [check.check_id for check in uncovered if not check.metadata.get("possibly_run_by")]
     opaque = [ci.check_id for ci in delivery if ci.kind is VerificationKind.UNKNOWN and ci.command]
+    # said, not subtracted: a script nobody classified may be a generator or a real check, so the gap keeps it (#50)
+    unclassified = [c.check_id for c in uncovered if c.kind is VerificationKind.UNKNOWN and c.check_id in missing]
+    # one recognized or stated check is enough for the default (high); only a gap of nothing but opaque scripts is medium
+    opaque_only = not any(c.check_id in missing and (c.kind is not VerificationKind.UNKNOWN or _stated_as_check(c)) for c in uncovered)
     if missing:
         findings.append(
             Finding(
@@ -226,9 +247,21 @@ def surface_findings(surface: VerificationSurface) -> list:
                              "renamed tools may be missed",
                  **({"unlinked_opaque_ci_steps": opaque[:20],
                      "opaque_note": "CI also runs commands nothing classifies; none of them names a file these checks run, "
-                                    "so they are not counted as coverage and do not change the severity"} if opaque else {})},
+                                    "so they are not counted as coverage and do not change the severity"} if opaque else {}),
+                 **({"unclassified": unclassified,
+                     "unclassified_note": "nothing recognizes what these run (UNCLASSIFIED_VERIFICATION); they may not be "
+                                          "checks at all, so confirm before adding them to CI"} if unclassified else {})},
             )
         )
+        if opaque_only:  # the same finding in its weaker form (report_i18n.VARIANTS holds its texts)
+            gap = findings.pop()
+            findings.append(replace(
+                gap, severity="medium",
+                summary="Local scripts nothing classifies were not observed in CI; they may or may not be checks.",
+                recommendation="Say what each script does: run the ones that verify something in CI, by name; a generator or a data "
+                               "loader needs nothing.",
+                evidence={**gap.evidence, "severity_basis": "medium, not high: every entry is an unclassified script, and neither its "
+                                                            "name nor its command says it verifies something"}))
     if possible:
         findings.append(
             Finding(

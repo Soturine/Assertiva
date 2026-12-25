@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .report_icons import PATHS as TECH_PATHS
-from .report_i18n import ACTIONS, FINDINGS, METRIC_GROUPS, METRICS, UI
+from .report_i18n import ACTIONS, FINDINGS, METRIC_GROUPS, METRICS, UI, VARIANTS
 from .report_narrative import match as _narrative_match
 from .report_narrative import strip_kinds, template as _narrative_template
 
@@ -348,6 +348,11 @@ def _recommendation_for(report: dict, f: dict) -> str | None:
                  if rec.get("finding_id", rec["finding"]) == fid and rec.get("status") != "WITHDRAWN"), None)
 
 
+def _meta_of(f: dict) -> dict:
+    """The catalog entry of an engine finding, in the form its summary has."""
+    return {**_finding_meta(f["code"]), **VARIANTS.get(f.get("summary") or "", {})}
+
+
 def _severity_counts(findings: list[dict]) -> dict[str, int]:
     counts = {"high": 0, "medium": 0, "info": 0}
     for f in _active(findings):
@@ -358,34 +363,36 @@ def _severity_counts(findings: list[dict]) -> dict[str, int]:
 def _finding_title(f: dict) -> Pair:
     if _agent(f):
         return (f["title"], f["title"])
-    meta = _finding_meta(f["code"])
+    meta = _meta_of(f)
     return meta["title"] if meta.get("title") else (_humanize(f["code"]), _humanize(f["code"]))
 
 
 def _finding_why(f: dict) -> Pair | None:
     if _agent(f):
         return (f["why"], f["why"]) if f.get("why") else None
-    return _finding_meta(f["code"]).get("why")
+    return _meta_of(f).get("why")
 
 
 def _finding_summary(f: dict) -> Pair | None:
     if _agent(f):
         return (f["summary"], f["summary"])
-    summary = _finding_meta(f["code"]).get("summary")
+    summary = _meta_of(f).get("summary")
     if summary and summary[0] == f["summary"]:
         return summary
     return narrate(f["summary"])
 
 
 def _rec_pair(code: str, text: str) -> Pair | None:
-    rec = _finding_meta(code).get("rec")
+    variant = next((v for v in VARIANTS.values() if v["rec"][0] == text), None)
+    rec = variant["rec"] if variant else _finding_meta(code).get("rec")
     if rec and rec[0] == text:
         return rec
     return narrate(text)
 
 
 def _action(code: str, text: str) -> Pair | None:
-    return ACTIONS.get(code) or _rec_pair(code, text)
+    variant = next((v for v in VARIANTS.values() if v["rec"][0] == text), None)
+    return variant["action"] if variant else ACTIONS.get(code) or _rec_pair(code, text)
 
 
 def _act(report: dict, f: dict) -> Pair | None:
@@ -682,7 +689,7 @@ def _rail(r: _R) -> str:
     step = _next_step(report)
     if step["kind"] == "one":
         index, f = step["items"][0]
-        meta = {} if _agent(f) else _finding_meta(f["code"])
+        meta = {} if _agent(f) else _meta_of(f)
         act = _act(report, f)
         why = _finding_why(f)
         rows = [("next.why", r.p(why) if why else ""),
@@ -1044,7 +1051,7 @@ _DISP_TONE = {"CONFIRMED": "warn", "PARTIAL": "warn", "CONTEXTUAL": "neutral", "
 def _finding(r: _R, index: int, f: dict, number: int) -> str:
     code, report = f["code"], r.report
     agent = _agent(f)
-    meta = {} if agent else _finding_meta(code)
+    meta = {} if agent else _meta_of(f)
     evidence = f.get("evidence") or {}
     affected, listed = _affected(evidence) if not agent else (None, [])
     rec = _recommendation_for(report, f)
@@ -1203,7 +1210,7 @@ def _improvements_area(r: _R) -> str:
             rec, f, index = item["rec"], item["finding"], item["index"]
             code = rec["finding"]
             agent = _agent(f)
-            meta = {} if agent else _finding_meta(code)
+            meta = {} if agent else _meta_of(f)
             raw = (rec["recommendation"], rec["recommendation"])
             act = raw if agent else (_action(code, rec["recommendation"]) or raw)
             text = raw if agent else _rec_pair(code, rec["recommendation"])

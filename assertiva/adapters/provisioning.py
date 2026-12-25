@@ -11,7 +11,8 @@ run without it still runs. Each ecosystem picks the path that matches the projec
   honored, and that divergence is reported.
 - Node: `npm ci --ignore-scripts` from package-lock.json into the run workspace (the project's node_modules is
   never created or used); other lockfiles are reported, not converted.
-- JVM: a Temurin JDK (version from the build's toolchain declaration, else 21) from Adoptium and a Gradle
+- JVM: a Temurin JDK (version from the build's toolchain declaration, else 21) from Adoptium (link and checksum from
+  its API, or from its release page on GitHub when the API gives none) and a Gradle
   distribution (the wrapper's declared version) from services.gradle.org, both verified against the publisher's
   sha256, into the tools cache; Gradle's caches go to the tools cache, never the user's ~/.gradle. The project's
   `gradle-wrapper.jar` is never executed.
@@ -19,6 +20,7 @@ run without it still runs. Each ecosystem picks the path that matches the projec
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import platform
@@ -27,6 +29,7 @@ import shutil
 import sys
 import time
 import tomllib
+import urllib.error
 from pathlib import Path
 
 from assertiva.environment import Prepared, ProvisioningError, Step, download, extract, published_sha256, tools_dir
@@ -414,27 +417,99 @@ def _jvm_plan(root: Path, prepared: Prepared) -> list[Step]:
     return steps
 
 
+def _jdk_from_api(feature: int, system: str, arch: str) -> dict:
+    """The current GA build as the Adoptium API states it: link and checksum in one answer."""
+    from assertiva.environment import _read_url
+
+    query = f"https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={arch}&image_type=jdk&os={system}&vendor=eclipse"
+    for asset in json.loads(_read_url(query, 1 << 20)):
+        binary, package = asset["binary"], asset["binary"]["package"]
+        if ((binary["os"], binary["architecture"], binary["image_type"], binary["jvm_impl"]) == (system, arch, "jdk", "hotspot")
+                and asset["version"]["major"] == feature and package["link"].startswith("https://github.com/adoptium/")):
+            return {"release": asset["release_name"], "link": package["link"], "sha256": package["checksum"], "name": package["name"]}
+    raise ProvisioningError(f"it lists no Temurin JDK {feature} for {system} {arch}")
+
+
+def _temurin_file_version(release: str) -> str:
+    """How a GA release tag spells its version in file names: jdk-17.0.9+1 -> 17.0.9_1, jdk8u514-b01 -> 8u514b01."""
+    match = re.fullmatch(r"jdk-(\d+(?:\.\d+)*)\+(\d+)", release)
+    old = re.fullmatch(r"jdk(8u\d+)-(b\d+)", release)
+    if not (match or old):
+        raise ProvisioningError(f"the latest release {release!r} is not named like a GA release")
+    return "_".join(match.groups()) if match else "".join(old.groups())
+
+
+def _jdk_from_github(feature: int, system: str, arch: str) -> dict:
+    """The same build from the publisher's own release page, where the API's links point: the tag of the latest release
+    gives the file name, and the file's metadata must say it is the JDK asked for. No GitHub API, so no rate limit."""
+    from urllib.parse import quote, unquote
+
+    from assertiva.environment import _read_url, resolved_url
+
+    releases = f"https://github.com/adoptium/temurin{feature}-binaries/releases"
+    release = unquote(resolved_url(f"{releases}/latest").rpartition("/tag/")[2])
+    name = f"OpenJDK{feature}U-jdk_{arch}_{system}_hotspot_{_temurin_file_version(release)}.{'zip' if system == 'windows' else 'tar.gz'}"
+    link = f"{releases}/download/{quote(release)}/{name}"
+    meta = json.loads(_read_url(f"{link}.json", 4 << 20))
+    stated = (meta["os"], meta["arch"], meta["binary_type"], meta["version"]["major"], meta["version"]["pre"])
+    if stated != (system, arch, "jdk", feature, None):
+        raise ProvisioningError(f"the metadata of {name} describes another build: {stated}")
+    sha256 = published_sha256(f"{link}.sha256.txt")
+    if meta["sha256"].lower() != sha256:
+        raise ProvisioningError(f"the two published checksums of {name} differ")
+    return {"release": release, "link": link, "sha256": sha256, "name": name}
+
+
+_JDK_SOURCES = (("api.adoptium.net", _jdk_from_api), ("github.com/adoptium", _jdk_from_github))
+
+
+def _unavailable(exc: Exception) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code}"
+    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        return "timed out"
+    if isinstance(exc, (OSError, http.client.HTTPException)):
+        return f"unreachable ({getattr(exc, 'reason', None) or exc})"
+    return str(exc) if isinstance(exc, ProvisioningError) else "the answer is not the expected JSON"
+
+
+def _jdk_package(feature: int, system: str, arch: str) -> dict:
+    """Link and checksum of the JDK from the first official source that gives them. Each is asked once (issue #55)."""
+    unavailable = []
+    for source, find in _JDK_SOURCES:
+        try:
+            return {**find(feature, system, arch), "source": source, "unavailable": unavailable}
+        except (ProvisioningError, OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError) as exc:
+            unavailable.append(f"{source}: {_unavailable(exc)}")
+    raise ProvisioningError("no official source gave the JDK's link and checksum: " + "; ".join(unavailable))
+
+
 def _prepare_jdk(step: Step, prepared: Prepared) -> None:
+    from assertiva.environment import _extended
+
     feature = json.loads(step.detail)["feature"]
     system, arch = _os_arch()
     home = tools_dir() / "jdk" / f"temurin-{feature}-{system}-{arch}"
-    if not (home / "bin").is_dir():
-        query = f"https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={arch}&image_type=jdk&os={system}&vendor=eclipse"
-        from assertiva.environment import _extended, _read_url
-
-        assets = json.loads(_read_url(query, 1 << 20))
-        package = assets[0]["binary"]["package"]
-        archive = download(package["link"], package["checksum"], package["name"])
+    if (home / "bin").is_dir() and jdk_major(home) == feature:
+        step.status = "REUSED"
+    else:
+        package = _jdk_package(feature, system, arch)
+        archive = download(package["link"], package["sha256"], package["name"])  # a mismatch ends here: no other source
         staging = home.with_name(home.name + ".staging")
         shutil.rmtree(_extended(staging), ignore_errors=True)  # deep entries: extended-length paths on Windows
         extract(archive, staging)
         [top] = [p for p in staging.iterdir() if p.is_dir()]
+        if (top / "Contents" / "Home").is_dir():  # a macOS bundle keeps the Java home inside
+            top = top / "Contents" / "Home"
+        if jdk_major(top) != feature:
+            raise ProvisioningError(f"{package['name']} holds JDK {jdk_major(top)}, not {feature}")
+        (top / "assertiva-source.json").write_text(json.dumps(package, indent=2), encoding="utf-8")
         shutil.rmtree(_extended(home), ignore_errors=True)
         os.replace(top, home)
         shutil.rmtree(_extended(staging), ignore_errors=True)
+        if package["unavailable"]:
+            step.divergences.append(f"the JDK's link and checksum come from {package['source']} ({'; '.join(package['unavailable'])})")
         step.status = "DONE"
-    else:
-        step.status = "REUSED"
     prepared.tools["java_home"] = str(home)
     step.detail = str(home)
 

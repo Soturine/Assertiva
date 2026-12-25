@@ -222,11 +222,30 @@ def write_manifest(prepared: Prepared, extra: dict | None = None) -> None:
 
 # --- downloads ---------------------------------------------------------------------------------
 
-def _read_url(url: str, limit: int) -> bytes:
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    """A checksum read over plain HTTP proves nothing, so a redirect may not leave HTTPS either."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise ProvisioningError(f"refusing a redirect to a non-HTTPS address: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(url: str):
     if not url.startswith("https://"):
         raise ProvisioningError(f"refusing a non-HTTPS download: {url}")
     request = urllib.request.Request(url, headers={"User-Agent": "assertiva"})
-    with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_S) as response:  # noqa: S310 - https only, checked above
+    return urllib.request.build_opener(_HttpsRedirects).open(request, timeout=DOWNLOAD_TIMEOUT_S)
+
+
+def resolved_url(url: str) -> str:
+    """The address ``url`` redirects to (a "latest release" page names the release only there); the page is not read."""
+    with _open(url) as response:
+        return response.geturl()
+
+
+def _read_url(url: str, limit: int) -> bytes:
+    with _open(url) as response:
         declared = response.headers.get("Content-Length")
         if declared and int(declared) > limit:
             raise ProvisioningError(f"download of {int(declared)} bytes exceeds the limit of {limit}: {url}")
@@ -240,7 +259,7 @@ def _read_url(url: str, limit: int) -> bytes:
 
 def published_sha256(url: str) -> str:
     """The checksum the publisher serves next to an artifact (first hex token of the file)."""
-    token = _read_url(url, 4096).decode("ascii", errors="replace").split()[0].lower()
+    token = (_read_url(url, 4096).decode("ascii", errors="replace").split() or [""])[0].lower()
     if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
         raise ProvisioningError(f"no sha256 at {url}")
     return token

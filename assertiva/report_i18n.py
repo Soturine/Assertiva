@@ -1706,6 +1706,20 @@ FINDINGS: dict[str, dict] = {
 }
 
 
+# A code whose engine summary has a second form: what the report says instead, by that summary (exact, English)
+VARIANTS: dict[str, dict] = {
+    "Local scripts nothing classifies were not observed in CI; they may or may not be checks.": {
+        "title": ("Unclassified local scripts not in CI", "Scripts locais sem classificação, fora do CI"),
+        "summary": ("Local scripts nothing classifies were not observed in CI; they may or may not be checks.",
+                    "Scripts locais que nada classifica não foram observados no CI; podem ou não ser verificações."),
+        "why": ("If one of them verifies something, a green pipeline does not cover it.",
+                "Se algum deles verifica algo, um pipeline verde não o cobre."),
+        "close": ("Each script is run in CI or known not to be a check.", "Cada script roda no CI ou sabidamente não é uma verificação."),
+        "rec": ("Say what each script does: run the ones that verify something in CI, by name; a generator or a data loader needs nothing.",
+                "Diga o que cada script faz: execute no CI, pelo nome, os que verificam algo; um gerador ou carregador de dados não precisa de nada."),
+        "action": ("Say what each script does", "Diga o que cada script faz")},
+}
+
 # Short action titles, by finding code: the recommendation's verb phrase for scanning. The full recommendation
 # (catalog `rec`, guarded by the engine's exact text) is always shown next to it.
 ACTIONS: dict[str, tuple[str, str]] = {

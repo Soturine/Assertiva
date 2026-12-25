@@ -10,7 +10,7 @@ from pathlib import Path
 
 from assertiva.verification import SupportLevel, VerificationCheck, VerificationKind, VerificationOrigin
 
-from .commands import classify_command, without_corepack
+from .commands import classify_command, without_corepack, without_environment
 
 
 _RUNNERS = (("npm", "run"), ("npm", "run-script"), ("pnpm", "run"), ("yarn", "run"), ("bun", "run"), ("npm",), ("pnpm",), ("yarn",), ("bun",))
@@ -32,7 +32,7 @@ def script_calls(command: str, scripts: dict) -> list[str]:
             tokens = shlex.split(segment, posix=True)
         except ValueError:
             tokens = segment.split()
-        tokens = without_corepack(tokens)
+        tokens = without_corepack(without_environment(tokens))
         if tokens and tokens[0] in _RUN_ALL:
             calls += [t for t in tokens[1:] if t in scripts]
             continue
@@ -67,7 +67,7 @@ def repeated_scripts(checks: list, delivery: list) -> dict[str, list[str]]:
     runs: dict[str, list[str]] = {}
     for check in delivery if graph else ():
         try:
-            tokens = without_corepack(shlex.split(check.command or "", posix=True))
+            tokens = without_corepack(without_environment(shlex.split(check.command or "", posix=True)))
         except ValueError:
             continue
         invoked = next((tokens[len(r)] for r in _RUNNERS if tuple(tokens[: len(r)]) == r and len(tokens) > len(r)
@@ -119,7 +119,7 @@ class PackageScriptsAdapter:
         import shlex
 
         try:
-            tokens = without_corepack(shlex.split(check.command or "", posix=True))
+            tokens = without_corepack(without_environment(shlex.split(check.command or "", posix=True)))
             scripts = json.loads((Path(root) / "package.json").read_text(encoding="utf-8")).get("scripts") or {}
         except (OSError, ValueError):
             return None

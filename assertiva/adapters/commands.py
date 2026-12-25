@@ -88,6 +88,14 @@ class CommandClass:
     invocations: tuple[dict, ...] = ()
 
 
+def without_environment(tokens: list[str]) -> list[str]:
+    """`CI=1 npm test`, `env CI=1 npm test` and `cross-env CI=1 npm test` run `npm test`. `env` with options is left as it is."""
+    start = 1 if len(tokens) > 1 and tokens[0] in ("env", "cross-env") and _ENV_ASSIGNMENT.match(tokens[1]) else 0
+    while start < len(tokens) and _ENV_ASSIGNMENT.match(tokens[start]):
+        start += 1
+    return tokens[start:]
+
+
 def without_corepack(tokens: list[str]) -> list[str]:
     """`corepack pnpm check` runs `pnpm check`: Corepack only picks the package manager's version (`corepack
     <pnpm|yarn|npm>[@version] ...`, nodejs/corepack README). Its own commands (`corepack enable`) are left as they are."""
@@ -105,8 +113,7 @@ def _tokens(segment: str) -> list[str]:
     except ValueError:
         tokens = segment.split()
     tokens = _without_redirections(tokens)
-    while tokens and _ENV_ASSIGNMENT.match(tokens[0]):
-        tokens = tokens[1:]
+    tokens = without_environment(tokens)
     if tokens and ("/" in tokens[0] or "\\" in tokens[0]) and not tokens[0].startswith("./"):
         tokens[0] = PurePosixPath(tokens[0].replace("\\", "/")).name  # .venv/bin/pytest -> pytest
     if tokens and tokens[0].endswith(".exe"):

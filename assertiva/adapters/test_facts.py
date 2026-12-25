@@ -373,9 +373,9 @@ def _python_facts(root: Path) -> list[TestFacts]:
                 for child in node.body:
                     if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test"):
                         functions.append((f"{rel}::{node.name}::{child.name}", child, helpers.get(node.name, helpers[None])))
-        imported = _imported_files(tree, path, root)
+        imported, names = _imported_files(tree, path, root), _module_names(tree)
         for test_id, node, scope in functions:
-            facts = _python_test(test_id, rel, node, scope, node in contracts)
+            facts = _python_test(test_id, rel, node, scope, node in contracts, names)
             used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
             out.append(replace(facts, subjects=tuple(sorted({imported[name] for name in used if name in imported}))))
     return out
@@ -441,7 +441,97 @@ def _in_uncalled_stub(item: ast.AST, node: ast.AST, parents: dict) -> bool:
     return False
 
 
-def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) -> TestFacts:
+def _module_names(tree: ast.Module) -> tuple[frozenset[str], frozenset[str]]:
+    """What a module's own names say about whether a check runs: functions whose call alone runs nothing (coroutines,
+    generators, context managers), and names bound once to a literal that is not empty."""
+    lazy, bound = set(), {}
+    for item in ast.walk(tree):
+        if isinstance(item, ast.AsyncFunctionDef):
+            lazy.add(item.name)
+        elif isinstance(item, ast.FunctionDef):
+            inner = {id(n) for f in ast.walk(item) if f is not item and isinstance(f, (*_FUNCTIONS, ast.Lambda)) for n in ast.walk(f)}
+            if any(isinstance(n, (ast.Yield, ast.YieldFrom)) and id(n) not in inner for n in ast.walk(item)):
+                lazy.add(item.name)
+        elif isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store):
+            bound[item.id] = bound.get(item.id, 0) + 1
+    filled = {t.id for item in tree.body if isinstance(item, ast.Assign) and _iterates(item.value, frozenset())
+              for t in item.targets if isinstance(t, ast.Name) and bound[t.id] == 1}
+    return frozenset(lazy), frozenset(filled)
+
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _iterates(value: ast.AST, filled: frozenset[str]) -> bool:
+    """Whether iterating ``value`` is known to give at least one item: a literal with items, `range` over literals, a
+    module name bound to such a literal, or one of those through `enumerate`, `sorted`, `list`, `tuple`, `reversed`."""
+    if isinstance(value, ast.Name):
+        return value.id in filled
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        return any(not isinstance(e, ast.Starred) for e in value.elts)
+    if isinstance(value, ast.Dict):
+        return any(k is not None for k in value.keys)
+    if isinstance(value, ast.Call) and value.args:
+        if isinstance(value.func, ast.Name) and value.func.id == "range":
+            try:
+                return len(range(*[ast.literal_eval(a) for a in value.args])) > 0
+            except (ValueError, TypeError, SyntaxError):
+                return False
+        return isinstance(value.func, ast.Name) and value.func.id in {"enumerate", "sorted", "list", "tuple", "reversed"} \
+            and _iterates(value.args[0], filled)
+    return isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in {"items", "keys", "values"} \
+        and _iterates(value.func.value, filled)
+
+
+def _runs_on_every_visit(call: ast.Call, node, parents: dict, names: tuple[frozenset[str], frozenset[str]]) -> bool:
+    """Whether a check made by a call (an expected exception, an asserting helper) is known to run whenever the test does.
+    Syntax only: a branch, a loop that may be empty, or a `return` before it means "not known", never "no". `if` is the
+    caller's question. An expectation that is created and never entered, and a coroutine or generator called as a bare
+    statement, check nothing."""
+    from assertiva.pytest_audit import _expected_failure_kind, _expr_name
+
+    lazy, filled = names
+    parent, leaf = parents.get(call), (_expr_name(call.func) or "").split(".")[-1]
+    if _expected_failure_kind(call) and len(call.args) < 2:  # not the form that calls the function itself
+        entered = isinstance(parent, ast.withitem) or (
+            isinstance(parent, ast.Call) and (_expr_name(parent.func) or "").split(".")[-1] in {"enter_context", "enterContext"})
+        if isinstance(parent, ast.Assign):
+            kept = {t.id for t in parent.targets if isinstance(t, ast.Name)}
+            entered = any(isinstance(w, ast.withitem) and isinstance(w.context_expr, ast.Name) and w.context_expr.id in kept
+                          for w in ast.walk(node))
+        if not entered:
+            return False
+    elif leaf in lazy and isinstance(parent, ast.Expr):
+        return False
+    child = call
+    for p in _ancestors(call, parents, node):
+        if p is node:
+            break
+        if isinstance(p, (*_FUNCTIONS, ast.Lambda, ast.match_case, ast.ExceptHandler, ast.comprehension,
+                          ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            return False
+        if isinstance(p, ast.IfExp) and child is not p.test or isinstance(p, ast.BoolOp) and child is not p.values[0]:
+            return False
+        if isinstance(p, ast.While) and child is not p.test and not (isinstance(p.test, ast.Constant) and p.test.value):
+            return False
+        if isinstance(p, (ast.For, ast.AsyncFor)) and child is not p.iter and not _iterates(p.iter, filled):
+            return False
+        if isinstance(p, ast.Try) and child in p.orelse:
+            return False
+        child = p
+    # a way out before the check: `return` anywhere earlier in the test's own body, `break`/`continue` earlier in its loop
+    loop = next((p for p in _ancestors(call, parents, node) if isinstance(p, (ast.For, ast.AsyncFor, ast.While))), None)
+    for item in ast.walk(node):
+        leaves = isinstance(item, ast.Return) or (loop is not None and isinstance(item, (ast.Break, ast.Continue)) and loop in
+                                                  _ancestors(item, parents, node))
+        if leaves and item.lineno < call.lineno and not any(isinstance(p, (*_FUNCTIONS, ast.Lambda)) for p in
+                                                            _ancestors(item, parents, node) if p is not node):
+            return False
+    return True
+
+
+def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
+                 names: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())) -> TestFacts:
     from assertiva.pytest_audit import _call_oracle, _expected_failure_kind, _expr_name, _function_assertions, negative_path_evidence
 
     kinds = [k for k in _function_assertions(node, helpers) if k != "NO_ASSERTION"] or (["NO_RAISE_CONTRACT"] if no_raise else [])
@@ -547,12 +637,11 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
                 if isinstance(p, ast.If) and not _checks(p.orelse) and not _condition_holds(p, parents, node)]
 
     guards = [conditions(a) for a in asserts]
-    # an expected exception, or a helper that asserts, is a check too: when one runs on every visit, the test never
-    # passes without checking, whatever an extra `if case == ...: assert ...` after it does
-    nested = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)  # defined in the test, not known to run
-    always = any(isinstance(c, ast.Call) and (_expected_failure_kind(c) or _call_oracle(c, helpers)) and not conditions(c)
-                 and not any(isinstance(p, nested) for p in _ancestors(c, parents, node) if p is not node) for c in ast.walk(node))
-    if asserts and all(guards) and not always:
+    # an expected exception, or a helper that asserts, is a check too: when one is known to run on every visit, the test
+    # never passes without checking, whatever an extra `if case == ...: assert ...` after it does
+    if asserts and all(guards) and not any(
+            isinstance(c, ast.Call) and (_expected_failure_kind(c) or _call_oracle(c, helpers)) and not conditions(c)
+            and _runs_on_every_visit(c, node, parents, names) for c in ast.walk(node)):
         # AXF-VN-02: a filter over loop data (`for case in CASES: if case.expected: assert ...`) usually protects the
         # behavior; its risk is vacuity (no case reaches the assertion), not the condition itself
         # a literal loop whose condition never holds is proven vacuous: that stays a plain conditional assertion

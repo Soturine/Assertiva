@@ -303,7 +303,7 @@ def build(out: Path) -> None:
             steps, audit = cli_run.result()
         names = {str(work): "~", sys.executable: "python", str(ROOT): "assertiva", str(Path.home()): "~"}
         reports = [_hide(render_html(audit, lang=lang), names) for lang in ("pt-BR", "en")]
-        assert not any(work.name in page or Path.home().name in page for page in reports if len(Path.home().name) > 4)
+        assert not any(real in page for page in reports for real in (work.name, str(Path.home()), Path.home().as_posix()))
 
     known, clean = releases(), demo[0]
     weak = sum(f["code"] in ("WEAK_ORACLE_SIGNAL", "ERROR_STATUS_ONLY_SIGNAL") for f in audit["findings"])

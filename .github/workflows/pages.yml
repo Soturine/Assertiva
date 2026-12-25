@@ -1,0 +1,48 @@
+name: Site
+# The public page is generated from the repository: every push to main rebuilds it, with the example really run and
+# audited, and publishes it. A pull request that touches what the page is made of only proves that it still builds.
+# Setup, once per repository: Settings > Pages > Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["site/**", "scripts/build_site.py", "examples/api-false-green/**", "assertiva/report*.py", "README.md", "CHANGELOG.md", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . pytest coverage -c constraints.txt
+      - run: python scripts/build_site.py _site
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v5

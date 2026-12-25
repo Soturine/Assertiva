@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="[[pt-BR||en]]">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[Assertiva: o que um teste verde realmente prova||Assertiva: what a green test really proves]]</title>
+<meta name="description" content="[[A Assertiva audita suítes de teste e mostra o que um resultado verde prova, o que ele esconde e o que ninguém verificou.||Assertiva audits test suites and shows what a green result proves, what it hides and what nobody checked.]]">
+<meta property="og:title" content="[[O teste passou. O dinheiro não chegou.||The test passed. The money never arrived.]]">
+<meta property="og:description" content="[[Assertiva mostra o que um teste verde realmente prova.||Assertiva shows what a green test really proves.]]">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://soturine.github.io/Assertiva/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1FC46C">
+<link rel="alternate" hreflang="[[en||pt-BR]]" href="[[en/||../]]">
+<link rel="icon" href="[[||../]]favicon.svg" type="image/svg+xml">
+<link rel="preload" href="[[||../]]fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="[[||../]]site.css">
+<script>document.documentElement.classList.add('js')</script>
+<script src="[[||../]]site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">[[Pular para o conteúdo||Skip to content]]</a>
+
+<header class="bar">
+  <a class="mark" href="#top" aria-label="[[Assertiva, início||Assertiva, top]]"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="mark-l" d="M4 17l8 8"/><path class="mark-r" d="M12 25L28 7"/></svg>Assertiva</a>
+  <nav aria-label="[[Seções||Sections]]">
+    <a href="#passos">[[Como funciona||How it works]]</a>
+    <a href="#perguntas">[[O que responde||What it answers]]</a>
+    <a href="#tecnologias">[[Tecnologias||Stacks]]</a>
+    <a href="#instalar">[[Instalar||Install]]</a>
+  </nav>
+  <a class="lang" href="[[en/||../]]" hreflang="[[en||pt-BR]]" lang="[[en||pt-BR]]">[[English||Português]]</a>
+  <a class="gh" href="{{repo}}">GitHub</a>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="say">
+    <h1><span class="l1">[[O teste passou.||The test passed.]]</span> <span class="l2">[[O dinheiro não chegou.||The money never arrived.]]</span></h1>
+    <p>[[Um teste pode ficar verde sem conferir o que importa. A Assertiva examina os testes de um projeto e diz o que esse verde prova, o que ele esconde e o que ninguém verificou.||A test can stay green without checking what matters. Assertiva examines a project’s tests and says what that green proves, what it hides and what nobody checked.]]</p>
+    <p class="acts"><a class="btn btn-ink" href="[[relatorio/||report/]]">[[Abrir um relatório real||Open a real report]]</a><a class="btn btn-line" href="#instalar">[[Instalar||Install]]</a></p>
+  </div>
+
+  <div class="bench" data-state="ok">
+    <div class="truth" aria-hidden="true"></div>
+    <div class="bench-in">
+      <fieldset class="faults">
+        <legend>[[Quebre o código e veja quem percebe||Break the code and see who notices]]</legend>
+        <div class="fault-list">
+{{faults}}
+        </div>
+      </fieldset>
+
+      <div class="bank">
+        <p class="story" id="story">[[Ana envia 30 para Bruno.||Ana sends 30 to Bruno.]]</p>
+        <div class="acct" data-acct="0"><span>Ana</span><output id="bal-a">70</output><i id="exp-a"></i></div>
+        <div class="track" aria-hidden="true"><span class="coin">30</span></div>
+        <div class="acct" data-acct="1"><span>Bruno</span><output id="bal-b">30</output><i id="exp-b"></i></div>
+      </div>
+
+      <div class="judges">
+        <article class="judge weak">
+          <h2>[[Teste que só olha a resposta||Test that only reads the reply]]</h2>
+          <code id="weak-check">assert status == 201</code>
+          <p class="mark-row"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 17l7 7L27 8"/></svg><b>[[Passou||Passed]]</b></p>
+        </article>
+        <article class="judge strong" data-pass="true">
+          <h2>[[Teste que confere o saldo||Test that checks the balance]]</h2>
+          <code id="strong-check">assert balance("b") == "30"</code>
+          <p class="mark-row"><svg class="ok" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 17l7 7L27 8"/></svg><svg class="no" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 8l16 16"/><path d="M24 8L8 24"/></svg><b class="when-ok">[[Passou||Passed]]</b><b class="when-no">[[Falhou||Failed]]</b></p>
+        </article>
+      </div>
+      <p class="end" id="end" aria-live="polite">[[Os 30 chegaram.||The 30 arrived.]]</p>
+      <button class="again" id="again" type="button">[[Repetir||Play again]]</button>
+    </div>
+  </div>
+  <script type="application/json" id="demo">{{demo_json}}</script>
+</section>
+
+<section class="twice" aria-labelledby="twice-h">
+  <div class="twice-say">
+    <h2 id="twice-h">[[A mesma execução, vista de dois jeitos||The same run, seen two ways]]</h2>
+    <p>[[De um lado, o que o painel de testes mostra. Do outro, o que a Assertiva encontrou nesse mesmo projeto. Arraste para comparar.||On one side, what the test panel shows. On the other, what Assertiva found in that same project. Drag to compare.]]</p>
+    <p><a href="[[relatorio/||report/]]">[[Ler o relatório inteiro||Read the whole report]]</a></p>
+  </div>
+  <div class="compare" style="--x:62%">
+    <div class="side side-found">
+      <div class="found-in">
+        <h3>[[O que a Assertiva mostra||What Assertiva shows]]</h3>
+        <ul class="finds">
+{{findings}}
+        </ul>
+      </div>
+    </div>
+    <div class="side side-green" aria-label="[[O que o painel de testes mostra||What the test panel shows]]">
+      <div class="green-in">
+        <p class="big">{{passed}}/{{total}}</p>
+        <p>[[testes passaram. Pode publicar?||tests passed. Ready to ship?]]</p>
+        <pre lang="en">{{dots}}
+Ran {{total}} tests
+
+OK</pre>
+      </div>
+    </div>
+    <div class="grip" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M12 9l-7 7 7 7M20 9l7 7-7 7"/></svg></div>
+    <input type="range" min="4" max="96" value="62" aria-label="[[Quanto do painel verde cobre o relatório||How much of the green panel covers the report]]">
+  </div>
+</section>
+
+<section class="steps" id="passos" aria-labelledby="steps-h">
+  <h2 id="steps-h">[[Do primeiro olhar à melhoria aprovada||From the first look to an approved improvement]]</h2>
+  <div class="steps-grid">
+    <ol class="step-list">
+      <li data-for="read"><h3>[[Ler||Read]]</h3><p>[[A Assertiva lê o código, os testes e a configuração. Nada é executado e nenhum arquivo muda.||Assertiva reads the code, the tests and the configuration. Nothing runs and no file changes.]]</p></li>
+      <li data-for="run"><h3>[[Executar numa cópia||Run in a copy]]</h3><p>[[Os testes rodam com a ferramenta do próprio projeto, numa cópia descartável. O original fica intacto, e isso é conferido arquivo por arquivo.||The tests run with the project’s own tool, in a disposable copy. The original stays intact, and that is checked file by file.]]</p></li>
+      <li data-for="improve"><h3>[[Abrir um rascunho||Open a draft]]</h3><p>[[Para melhorar os testes, ela mede como estão hoje e abre um espaço separado para as mudanças.||To improve the tests, it measures how they are today and opens a separate place for the changes.]]</p></li>
+      <li data-for="qualify"><h3>[[Testar o teste novo||Test the new test]]</h3><p>[[O teste novo também é examinado: roda mais de uma vez, os antigos precisam continuar passando, e o que não foi provado aparece como não provado.||The new test is examined too: it runs more than once, the old ones must still pass, and what was not proven is shown as not proven.]]</p></li>
+      <li data-for="approve"><h3>[[Você decide||You decide]]</h3><p>[[Só entra no projeto a mudança que você aprovar pelo nome. Depois, tudo roda de novo.||Only the change you approve by name enters the project. Then everything runs again.]]</p></li>
+    </ol>
+    <div class="term" role="group" aria-label="[[Saída real de cada passo||Real output of each step]]">
+{{terminal}}
+    </div>
+  </div>
+</section>
+
+<section class="asks" id="perguntas" aria-labelledby="asks-h">
+  <h2 id="asks-h">[[Perguntas que ela responde||Questions it answers]]</h2>
+  <div class="ask-list">
+    <details name="ask" open><summary>[[Estes testes são bons?||Are these tests any good?]]</summary><div><p>[[Ela procura testes que passariam mesmo com o código errado: os que só olham se houve resposta, os que substituem justo a parte que deveriam testar, os que só conferem alguma coisa às vezes.||It looks for tests that would pass even with wrong code: the ones that only see a reply came back, the ones that replace the very part they should test, the ones that only check something sometimes.]]</p><code>assertiva audit .</code></div></details>
+    <details name="ask"><summary>[[Um defeito de verdade seria pego?||Would a real defect be caught?]]</summary><div><p>[[Ela quebra o código de propósito, numa cópia, e vê se algum teste reclama. Cada quebra que ninguém percebe aponta a linha desprotegida. O nome técnico é teste de mutação.||It breaks the code on purpose, in a copy, and sees whether any test complains. Each break nobody notices points at the unprotected line. The technical name is mutation testing.]]</p><code>assertiva audit . --execute --mutate src/pricing.py</code></div></details>
+    <details name="ask"><summary>[[O que preciso testar depois desta mudança?||What do I need to test after this change?]]</summary><div><p>[[Ela segue o que a mudança afeta e escolhe os testes relacionados. Quando não consegue provar o alcance, roda mais, nunca menos.||It follows what the change affects and picks the related tests. When it cannot prove the reach, it runs more, never less.]]</p><code>assertiva audit . --changed-since main --execute</code></div></details>
+    <details name="ask"><summary>[[A esteira automática testa o que parece testar?||Does the pipeline test what it seems to?]]</summary><div><p>[[Ela compara o que existe no projeto com o que o GitHub Actions, GitLab, Azure ou Jenkins está configurado para rodar, e mostra o que ficou de fora ou tem a falha ignorada.||It compares what exists in the project with what GitHub Actions, GitLab, Azure or Jenkins is set up to run, and shows what was left out or has its failure ignored.]]</p><code>assertiva audit . --run-check &lt;CHECK_ID&gt;</code></div></details>
+    <details name="ask"><summary>[[Por que falhou, e isso é novo?||Why did it fail, and is it new?]]</summary><div><p>[[Ela agrupa falhas com a mesma causa, compara com execuções anteriores e indica se a origem parece ser o produto, o teste ou o ambiente. Quando não dá para saber, diz que não sabe.||It groups failures with the same cause, compares them with earlier runs and says whether the origin looks like the product, the test or the environment. When it cannot tell, it says so.]]</p><code>assertiva audit . --execute</code></div></details>
+    <details name="ask"><summary>[[O teste novo protege mais que o antigo?||Does the new test protect more than the old one?]]</summary><div><p>[[Ela aplica os mesmos defeitos antes e depois da mudança e mostra a proteção ganha e a perdida.||It applies the same defects before and after the change and shows the protection gained and lost.]]</p><code>assertiva improve . --mutate src/pricing.py</code></div></details>
+  </div>
+</section>
+
+<section class="stacks" id="tecnologias" aria-labelledby="stacks-h">
+  <div class="stacks-say">
+    <h2 id="stacks-h">[[Funciona com o seu projeto?||Does it work with your project?]]</h2>
+    <p>[[Digite uma linguagem ou ferramenta. O que ela ainda não executa aparece como não executado, nunca como aprovado.||Type a language or tool. What it does not run yet is shown as not run, never as passed.]]</p>
+    <label class="find-box"><span>[[Linguagem ou ferramenta||Language or tool]]</span><input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="[[Python, Playwright, Kotlin…||Python, Playwright, Kotlin…]]"></label>
+    <p class="none" id="none" hidden>[[Nada com esse nome na lista. A Assertiva ainda lê o projeto e os resultados em JUnit XML ou CTRF, e um agente pode rodar a ferramenta por ela.||Nothing by that name on the list. Assertiva still reads the project and results in JUnit XML or CTRF, and an agent can run the tool for it.]]</p>
+  </div>
+  <ul class="stack-list">
+{{stacks}}
+  </ul>
+</section>
+
+<section class="limits" aria-labelledby="limits-h">
+  <h2 id="limits-h">[[O que ela não promete||What it does not promise]]</h2>
+  <ul>
+    <li>[[Não dá nota. Um número só esconderia o que falta.||It gives no score. A single number would hide what is missing.]]</li>
+    <li>[[Não é uma área isolada: os testes do projeto rodam com o seu usuário e a sua rede. Use em projetos cujos testes você mesmo rodaria.||It is not a sandbox: the project’s tests run as your user, on your network. Use it on projects whose tests you would run yourself.]]</li>
+    <li>[[Não troca a revisão de uma pessoa. A análise do código aponta suspeitas; confirmar é trabalho de quem audita.||It does not replace a person’s review. Reading the code points at suspects; confirming them is the auditor’s work.]]</li>
+    <li>[[Não muda o seu projeto sem aprovação.||It does not change your project without approval.]]</li>
+  </ul>
+</section>
+
+<section class="made" aria-labelledby="made-h">
+  <h2 id="made-h">[[Como é construída||How it is built]]</h2>
+  <p class="facts">[[A versão {{version}} saiu em {{release_date}}. O repositório tem <b data-n="{{n_tests}}">{{n_tests}}</b> funções de teste, <b data-n="{{n_adapters}}">{{n_adapters}}</b> módulos que conversam com outras ferramentas e <b data-n="{{n_codes}}">{{n_codes}}</b> tipos de achado, com <b data-n="{{n_dependencies}}">{{n_dependencies}}</b> dependência externa.||Version {{version}} came out on {{release_date}}. The repository has <b data-n="{{n_tests}}">{{n_tests}}</b> test functions, <b data-n="{{n_adapters}}">{{n_adapters}}</b> modules that talk to other tools and <b data-n="{{n_codes}}">{{n_codes}}</b> kinds of finding, with <b data-n="{{n_dependencies}}">{{n_dependencies}}</b> external dependency.]]</p>
+  <p class="how">[[Cada correção começa por um teste que falha. Muitas nasceram de usar a ferramenta em projetos reais: ela errava, o caso era reproduzido com dados inventados e a correção entrava com a prova. Tudo está no <a href="{{repo}}/blob/main/CHANGELOG.md">histórico de mudanças</a>, inclusive os erros.||Every fix starts from a failing test. Many came from using the tool on real projects: it was wrong, the case was reproduced with made-up data and the fix went in with its proof. It is all in the <a href="{{repo}}/blob/main/CHANGELOG.md">changelog</a>, mistakes included.]]</p>
+  <ol class="line" tabindex="0" aria-label="[[Versões mais recentes||Latest releases]]">
+{{timeline}}
+  </ol>
+</section>
+
+<section class="install" id="instalar" aria-labelledby="install-h">
+  <h2 id="install-h">[[Audite um projeto agora||Audit a project now]]</h2>
+  <div class="ways">
+    <div class="way"><h3>[[No terminal||In the terminal]]</h3>
+      <p>[[Precisa de Python 3.11 ou mais novo.||Needs Python 3.11 or newer.]]</p>
+      <div class="copy"><pre lang="en">git clone {{repo}}
+python -m pip install -e Assertiva
+assertiva audit path/to/project</pre><button type="button" data-done="[[Copiado||Copied]]">[[Copiar||Copy]]</button></div>
+    </div>
+    <div class="way"><h3>[[Com um agente de código||With a coding agent]]</h3>
+      <p>[[O repositório também é uma Skill. Coloque a pasta onde o seu agente carrega skills e pergunte:||The repository is also a Skill. Put the folder where your agent loads skills and ask:]]</p>
+      <div class="copy"><pre>/assertiva [[meus testes são confiáveis?||can I trust my tests?]]</pre><button type="button" data-done="[[Copiado||Copied]]">[[Copiar||Copy]]</button></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>[[Esta página é gerada a partir do repositório a cada mudança na versão principal. Os resultados acima foram produzidos em {{built}}, na revisão <a href="{{repo}}/commit/{{sha_full}}">{{sha}}</a>.||This page is generated from the repository on every change to the main branch. The results above were produced on {{built}}, at revision <a href="{{repo}}/commit/{{sha_full}}">{{sha}}</a>.]]</p>
+  <p>[[Feita por||Made by]] <a href="https://github.com/Soturine">Soturine</a>. [[Código aberto, licença||Open source, licensed under]] <a href="{{repo}}/blob/main/LICENSE">Apache 2.0</a>. <a href="{{repo}}/tree/main/docs">[[Documentação||Documentation]]</a></p>
+</footer>
+</body>
+</html>

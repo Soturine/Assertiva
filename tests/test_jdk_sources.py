@@ -58,6 +58,7 @@ class Net:
             f"{self.link}.sha256.txt": f"{self.sha}  {self.name}\n".encode(),
             self.link: self.data,
         }
+        monkeypatch.delenv("ASSERTIVA_TOOLS", raising=False)  # CI shares a tools cache: a fake JDK must never reach it
         monkeypatch.setattr(environment, "_read_url", self.read)
         monkeypatch.setattr(environment, "resolved_url", self.read, raising=False)
         monkeypatch.setattr(provisioning, "_os_arch", lambda: (os_name, "x64"))

@@ -405,6 +405,45 @@ def test_an_expected_exception_in_the_else_branch_is_a_check(tmp_path):
     assert "CONDITIONAL_ASSERTION" not in fact.smells  # found by running the model on Assertiva's own suite
 
 
+def test_an_expected_exception_on_every_visit_is_a_check(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_extra.py").write_text(
+        "from contextlib import contextmanager\n\n"
+        "import pytest\n\n"
+        "@contextmanager\n"
+        "def refused(code):\n"
+        "    with pytest.raises(ValueError, match=code):\n"
+        "        yield\n\n"
+        "@pytest.mark.parametrize('kind', ['a', 'b'])\n"
+        "def test_raises(kind):\n"
+        "    with pytest.raises(ValueError, match=kind):\n"
+        "        load(kind)\n"
+        "    if kind == 'a':\n"
+        "        assert target() == 1\n\n"
+        "@pytest.mark.parametrize('kind', ['a', 'b'])\n"
+        "def test_helper(kind):\n"
+        "    with refused(kind):\n"
+        "        load(kind)\n"
+        "    if kind == 'a':\n"
+        "        assert target() == 1\n\n"
+        "@pytest.mark.parametrize('kind', ['a', 'b'])\n"
+        "def test_control_raises_is_conditional_too(kind):\n"
+        "    if kind == 'a':\n"
+        "        with pytest.raises(ValueError):\n"
+        "            load(kind)\n"
+        "    if kind == 'b':\n"
+        "        assert target() == 1\n\n"
+        "@pytest.mark.parametrize('kind', ['a', 'b'])\n"
+        "def test_control_nested_check_never_called(kind):\n"
+        "    def check():\n"
+        "        with pytest.raises(ValueError):\n"
+        "            load(kind)\n"
+        "    if kind == 'a':\n"
+        "        assert target() == 1\n", encoding="utf-8")
+    flagged = {f.test_id.split("::")[-1] for f in collect(tmp_path)[0] if "CONDITIONAL_ASSERTION" in f.smells}
+    assert flagged == {"test_control_raises_is_conditional_too", "test_control_nested_check_never_called"}
+
+
 def test_fixture_projects_inside_test_directories_are_inputs_not_tests(tmp_path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.test.js").write_text("test('own', () => {\n  expect(f()).toBe(1)\n})\n", encoding="utf-8")

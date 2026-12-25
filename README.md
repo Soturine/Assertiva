@@ -2,9 +2,9 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-![Assertiva overview: input repository, agent-led audit, actionable report](docs/assets/overview.png)
+[![A money transfer is broken on purpose: the test that only reads the reply still passes, the one that checks the balance fails](docs/assets/site-demo.gif)](https://soturine.github.io/Assertiva/en/)
 
-*Overview (illustrative): the auditing agent investigates the project, the engine collects and qualifies evidence, and the result is one report that keeps unknowns visible.*
+*Recorded on the [project site](https://soturine.github.io/Assertiva/en/) ([em português](https://soturine.github.io/Assertiva/)): the [example service](examples/api-false-green) with a defect planted. Every balance and outcome shown there comes from a run made when the site was built.*
 
 **Adaptive Test Intelligence & Assurance for coding agents and engineering teams.**
 

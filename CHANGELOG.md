@@ -5,6 +5,7 @@
 ### Added
 
 - **Upstream maintenance policy** (`references/UPSTREAM_MAINTENANCE.md`, linked from `SKILL.md` and `CONTRIBUTING.md`): how an agent that hits a defect of Assertiva during real use reproduces, routes, fixes and integrates it, with autonomy by risk, limits and privacy. It grants no authority by itself. Documentation only.
+- **A project site** (<https://soturine.github.io/Assertiva/>, Portuguese and English) that explains the product to people who do not write tests. `scripts/build_site.py` generates it from the repository on every push to `main`: releases, stacks and counts are read from the files, and the example is really run, audited and improved. If a result stops matching what the page says, the build fails and the published page stays. Not part of the package.
 
 ### Fixed
 

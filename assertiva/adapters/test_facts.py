@@ -442,7 +442,7 @@ def _in_uncalled_stub(item: ast.AST, node: ast.AST, parents: dict) -> bool:
 
 
 def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) -> TestFacts:
-    from assertiva.pytest_audit import _function_assertions, _expr_name, negative_path_evidence
+    from assertiva.pytest_audit import _call_oracle, _expected_failure_kind, _expr_name, _function_assertions, negative_path_evidence
 
     kinds = [k for k in _function_assertions(node, helpers) if k != "NO_ASSERTION"] or (["NO_RAISE_CONTRACT"] if no_raise else [])
     oracles = tuple(dict.fromkeys(_PY_ORACLES.get(k, "VALUE") for k in kinds))
@@ -542,9 +542,17 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False) 
             # exception still fails the test; `except Exception`, bare `except` and AssertionError swallow everything
             if ignores and (inside or not outside) and not _expects_error(item, handler) and not (typed_handler(handler) and not inside):
                 smells.append("SWALLOWED_EXCEPTION")
-    guards = [[p for p in _ancestors(a, parents, node)
-               if isinstance(p, ast.If) and not _checks(p.orelse) and not _condition_holds(p, parents, node)] for a in asserts]
-    if asserts and all(guards):
+    def conditions(item):
+        return [p for p in _ancestors(item, parents, node)
+                if isinstance(p, ast.If) and not _checks(p.orelse) and not _condition_holds(p, parents, node)]
+
+    guards = [conditions(a) for a in asserts]
+    # an expected exception, or a helper that asserts, is a check too: when one runs on every visit, the test never
+    # passes without checking, whatever an extra `if case == ...: assert ...` after it does
+    nested = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)  # defined in the test, not known to run
+    always = any(isinstance(c, ast.Call) and (_expected_failure_kind(c) or _call_oracle(c, helpers)) and not conditions(c)
+                 and not any(isinstance(p, nested) for p in _ancestors(c, parents, node) if p is not node) for c in ast.walk(node))
+    if asserts and all(guards) and not always:
         # AXF-VN-02: a filter over loop data (`for case in CASES: if case.expected: assert ...`) usually protects the
         # behavior; its risk is vacuity (no case reaches the assertion), not the condition itself
         # a literal loop whose condition never holds is proven vacuous: that stays a plain conditional assertion

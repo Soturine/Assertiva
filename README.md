@@ -16,15 +16,15 @@ Assertiva audits whether a test suite provides meaningful evidence, selects the 
 
 *The report of a real `assertiva audit --execute` run on the [example service](examples/api-false-green): one offline HTML file, in English and Brazilian Portuguese, light and dark. Green is only what ran and passed; what nobody checked stays hatched.*
 
-> **Assertiva v1.3.7** — Evidence Integrity & API Test Effectiveness ([release notes](docs/releases/v1.3.7.md), [1.3 line](docs/releases/v1.3.1.md), [CHANGELOG](CHANGELOG.md); from 1.2 no migration is needed: report fields are additive). It is distributed as its [GitHub Release](https://github.com/Soturine/Assertiva/releases/tag/v1.3.7) (wheel and sdist, with SHA-256 checksums) and from this repository's source. It is **not** published on PyPI or in any Skill marketplace. Python 3.11 or newer.
+> **Assertiva v1.3.8** — Fewer false alarms, a report anyone can read ([release notes](docs/releases/v1.3.8.md), [1.3 line](docs/releases/v1.3.1.md), [CHANGELOG](CHANGELOG.md); from 1.2 no migration is needed: report fields are additive). It is distributed as its [GitHub Release](https://github.com/Soturine/Assertiva/releases/tag/v1.3.8) (wheel and sdist, with SHA-256 checksums) and from this repository's source. It is **not** published on PyPI or in any Skill marketplace. Python 3.11 or newer.
 
 ## Quick start
 
 ```bash
 # 1. Install. From a clone of this repository, or from the wheel attached to the GitHub Release:
 python -m pip install -e .
-python -m pip install assertiva-1.3.7-py3-none-any.whl      # alternative: the release wheel
-assertiva --version                                          # assertiva 1.3.7
+python -m pip install assertiva-1.3.8-py3-none-any.whl      # alternative: the release wheel
+assertiva --version                                          # assertiva 1.3.8
 
 # 2. First audit: static. It reads the project, runs nothing and changes nothing.
 assertiva audit path/to/project
@@ -49,6 +49,27 @@ assertiva improve path/to/project --discard                  # or drop the candi
 If `pip install -e .` fails with `No module named 'setuptools'`, check whether `PIP_NO_BUILD_ISOLATION` is set in the environment: pip reads it as *disable* build isolation and then needs the build backend in the current interpreter. Unset it for the install.
 
 A reproducible end-to-end example, with the numbers observed, is in [Proof of Protection](docs/PROOF_OF_PROTECTION.md). For how the agent uses all of this, see [SKILL.md](SKILL.md).
+
+## A false alarm, before and after
+
+A tool that cries wolf gets switched off, so a false alarm is treated as a defect. This test always checks something: the refusal is expected on every run, and only the extra check depends on the case.
+
+```python
+@pytest.mark.parametrize("case", [1, 2])
+def test_total(case):
+    with pytest.raises(ValueError):
+        total(-1)
+    if case == 1:
+        assert total(case) == 2
+```
+
+| | v1.3.7 | v1.3.8 |
+| --- | --- | --- |
+| the test above | reported as a possible false green (`CONDITIONAL_ASSERTION`) | not reported |
+| the same test with the refusal moved inside the `if`: `case=2` checks nothing | reported | still reported |
+| a JUnit report whose only error is a file that did not load | PASS | FAIL |
+
+What it still misses is in the [backlog](docs/assurance/V1_3_8_LEDGER.md#residual-backlog). The regressions are [`tests/test_checks_that_may_not_run.py`](tests/test_checks_that_may_not_run.py) and [`tests/test_junit.py`](tests/test_junit.py).
 
 ## Why
 

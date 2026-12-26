@@ -230,7 +230,8 @@ footer p{max-width:46em}
 footer :focus-visible{outline-color:var(--white)}
 
 /* over the opening, the menu waits until it fits on the dark half */
-@media (max-width:1250px){.bar:not(.away) nav{visibility:hidden}}
+@media (max-width:1440px){.bar nav,.bar{column-gap:18px}}
+@media (max-width:1330px){.bar:not(.away) nav{visibility:hidden}}
 @media (max-width:1000px){
   .hero{grid-template-columns:1fr;min-height:0}
   .say{padding:6.5rem var(--gut) 2.6rem}

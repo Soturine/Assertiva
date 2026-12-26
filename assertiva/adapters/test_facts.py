@@ -227,7 +227,7 @@ def _basis_signals(text: str) -> tuple[str, ...]:
     return tuple(name for name, pattern in _BASIS if pattern.search(text))
 
 
-def _js_assertion_smells(text: str, clean: str) -> list[str]:
+def _js_assertion_smells(text: str, clean: str, names: dict[str, str]) -> list[str]:
     """Assertions that cannot fail in Jest/Vitest-style `expect`: no matcher (`expect(x)` alone), a matcher named but
     not called (`expect(spy).toHaveBeenCalled`), the same expression on both sides, and an expected value computed by
     the same call just before."""
@@ -247,7 +247,7 @@ def _js_assertion_smells(text: str, clean: str) -> list[str]:
                     smells.append(DETERMINISM_CHECK if _calls_code(text, args[0]) else "TAUTOLOGY")
                 elif _expected_from_same_call(text, clean, start, args[0], expected):
                     smells.append(DETERMINISM_CHECK)
-    for start, method, args in _node_assertions(text, clean):
+    for start, method, args in _node_assertions(text, clean, names):
         if method in _NODE_EQUALITY and len(args) >= 2:
             if _same(text, args[0], args[1]):
                 smells.append(DETERMINISM_CHECK if _calls_code(text, args[0]) else "TAUTOLOGY")
@@ -259,15 +259,54 @@ def _js_assertion_smells(text: str, clean: str) -> list[str]:
 
 
 # Node's own `assert` module, which `node --test` projects use instead of `expect` (also `t.assert` and `assert.strict`)
-_NODE_ASSERT = r"(?:t\.)?assert(?:\.strict\b)?(?:\.\w+)?"
 _NODE_EQUALITY = {"equal", "strictEqual", "deepEqual", "deepStrictEqual"}
+_NODE_METHODS = _NODE_EQUALITY | {"ok", "notEqual", "notStrictEqual", "notDeepEqual", "notDeepStrictEqual", "partialDeepStrictEqual", "throws",
+                                  "rejects", "doesNotThrow", "doesNotReject", "match", "doesNotMatch", "ifError", "fail"}
+_NODE_MODULE = r"[\"'](?:node:)?assert(?:/strict)?[\"']"
+_NODE_IMPORT = re.compile(rf"\bimport\s+(?P<names>[^;\"'()=]+?)\s*\bfrom\s*{_NODE_MODULE}|"
+                          rf"\b(?:const|let|var)\s+(?P<bound>\{{[^}}]*\}}|[\w$]+)\s*=\s*(?:require|await\s+import)\(\s*{_NODE_MODULE}\s*\)(?:\.(?P<member>\w+))?")
+_NODE_NAMES = {"assert": "", "t.assert": ""}  # local name -> the method it is, "" for the module itself
 
 
-def _node_assertions(text: str, clean: str):
-    """Each `assert(...)` / `assert.method(...)` call: (start, method or "", argument spans)."""
-    for start, args, _ in _calls(text, clean, _NODE_ASSERT):
-        name = re.match(_NODE_ASSERT, clean[start:]).group(0)
-        method = re.sub(r"^(?:t\.)?assert(?:\.strict\b)?\.?", "", name)
+def _node_names(text: str, clean: str) -> dict[str, str]:
+    """The names a file gives to Node's `assert` module and to its methods, read from its imports and requires."""
+    if not re.search(_NODE_MODULE, text):
+        return _NODE_NAMES
+    names = dict(_NODE_NAMES)
+
+    def bind(local: str, imported: str) -> None:
+        if imported in ("", "default", "strict"):
+            names[local] = ""
+        elif imported in _NODE_METHODS:  # AssertionError, a type: not a check
+            names[local] = imported
+
+    code = _strip_strings_and_comments(text, strings=False)
+    for m in _NODE_IMPORT.finditer(code):
+        clause = m.group("names") or m.group("bound")
+        if clean[m.start()] != code[m.start()] or re.match(r"type\s+[\w${*]", clause):
+            continue  # an import written inside a string, or one that brings only types
+        braces = re.search(r"\{([^}]*)\}", clause)
+        for item in braces.group(1).split(",") if braces else ():
+            imported, *alias = re.split(r"\s+as\s+|\s*:\s*", item.strip())
+            bind(alias[0] if alias else imported, imported)
+        whole = re.match(r"(?:\*\s*as\s+)?([\w$]+)", clause)  # the default import, `* as name` or `const name =`
+        if whole:
+            bind(whole.group(1), m.group("member") or "")
+    names.pop("", None)
+    return names
+
+
+def _node_call(names: dict[str, str]) -> str:
+    """The pattern of a call to any of ``names``: the module takes `.strict` and a method, a method is called as it is."""
+    return "(?:" + "|".join(re.escape(n) + ("" if method else r"(?:\.strict\b)?(?:\.\w+)?") for n, method in names.items()) + ")"
+
+
+def _node_assertions(text: str, clean: str, names: dict[str, str]):
+    """Each `assert(...)` / `assert.method(...)` / imported `method(...)` call: (start, method or "", argument spans)."""
+    for start, args, _ in _calls(text, clean, _node_call(names)):
+        called = "t.assert" if re.compile(r"t\.assert\b").match(clean, start) else re.compile(r"[\w$]+").match(clean, start).group(0)
+        member = re.compile(r"(?:\.strict\b)?\.?(\w*)").match(clean, start + len(called)).group(1)
+        method = names[called] or member
         if method != "fail":
             yield start, method, args
 
@@ -1005,6 +1044,11 @@ _JS_ORACLES = {
 }
 
 
+def _js_assertion(names: dict[str, str]) -> re.Pattern:
+    """Where an assertion is, in a file that may give Node's `assert` other names."""
+    return _JS_ASSERTION if names is _NODE_NAMES else re.compile(rf"{_JS_ASSERTION.pattern}|(?<![\w.$]){_node_call(names)}\s*\(")
+
+
 def _js_files(root: Path) -> list[Path]:
     return _walk(root, lambda p: bool(_JS_FILE.search("/" + p.relative_to(root).as_posix())))
 
@@ -1045,6 +1089,7 @@ def _javascript_facts(root: Path) -> list[TestFacts]:
             continue
         rel = path.relative_to(root).as_posix()
         clean = _strip_strings_and_comments(text)
+        names = _node_names(text, clean)
         file_doubles = re.findall(r"\b(?:vi|jest)\.mock\(\s*[\"'`]([^\"'`]+)", text)
         file_level = _level(rel, "e2e" if re.search(r"@playwright/test|\bcy\.", text) else "")
         msw = bool(re.search(r"setupServer\(|setupWorker\(|from [\"']msw[\"']", text))
@@ -1058,7 +1103,7 @@ def _javascript_facts(root: Path) -> list[TestFacts]:
             if span is None:
                 continue
             body, body_clean = text[span[0]:span[1]], clean[span[0]:span[1]]
-            out.append(_js_test(f"{rel} › {name}", rel, body, body_clean, file_doubles, file_level, msw, retries))
+            out.append(_js_test(f"{rel} › {name}", rel, body, body_clean, file_doubles, file_level, msw, retries, names))
         uncommented = None
         for match in _JS_EACH.finditer(clean):  # the rows of test.each([...]): its top-level elements
             start = match.end() - 1
@@ -1081,7 +1126,8 @@ def _javascript_facts(root: Path) -> list[TestFacts]:
     return out
 
 
-def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries) -> TestFacts:
+def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, names) -> TestFacts:
+    assertion = _js_assertion(names)
     oracles, signature, smells = [], [], []
     for m in _JS_EXPECT.finditer(body):
         oracle = _js_oracle(m.group("arg"), m.group("matcher"), m.group("expected"))
@@ -1090,7 +1136,7 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries) 
         if re.fullmatch(r"\s*(true|false|\d+|[\"'][^\"']*[\"'])\s*", m.group("arg")) and m.group("matcher") in ("toBe", "toEqual"):
             smells.append("TAUTOLOGY")
     node_checks = []
-    for _, method, args in _node_assertions(body, body_clean):
+    for _, method, args in _node_assertions(body, body_clean, names):
         value, matcher, expected = _node_as_expect(body, method, args)
         oracles.append(_js_oracle(value, matcher, expected))
         signature.append(_norm(f"assert.{method or 'ok'}({', '.join(body[a:b].strip() for a, b in args)})"))
@@ -1125,13 +1171,13 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries) 
             surfaces.add("INTERACTION")
         else:
             surfaces.add("RETURN")
-    smells += _js_assertion_smells(body, body_clean)
+    smells += _js_assertion_smells(body, body_clean, names)
     oracles, smells = _determinism_oracles(oracles, smells, len(signature))
-    if _swallowed(body_clean, _JS_ASSERTION):
+    if _swallowed(body_clean, assertion):
         smells.append("SWALLOWED_EXCEPTION")
     if re.search(r"waitForTimeout\(|new Promise\(\s*\(?\w*\)?\s*=>\s*setTimeout", body) and not _time_is_subject(test_id, body):
         smells.append("FIXED_WAIT")
-    if _conditional_only(body_clean, _JS_ASSERTION):
+    if _conditional_only(body_clean, assertion):
         smells.append("CONDITIONAL_ASSERTION")
     for line in body.splitlines():
         if re.search(r"\.(resolves|rejects)\.", line) and not re.search(r"\b(await|return)\b", line):

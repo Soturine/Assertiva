@@ -3,14 +3,14 @@ knew `expect(...)`, so such a test had no oracle at all and its actions were rep
 
 from __future__ import annotations
 
+import pytest
 from conftest import write
 
 from assertiva.adapters.test_facts import _javascript_facts
 
 
-def _facts(tmp_path, body: str):
-    write(tmp_path / "src" / "cart.test.mjs",
-          "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n" + body)
+def _facts(tmp_path, body: str, header: str = "import assert from 'node:assert/strict';"):
+    write(tmp_path / "src" / "cart.test.mjs", header + "\nimport { test } from 'node:test';\n" + body)
     return {f.test_id.split(" › ")[1]: f for f in _javascript_facts(tmp_path)}
 
 
@@ -58,3 +58,70 @@ test('only a name', () => { reassert(price); my.assert.equal(price, 3); });
     assert "TAUTOLOGY" in facts["itself"].smells
     assert "TAUTOLOGY" not in facts["real"].smells
     assert facts["only a name"].oracles == ()
+
+
+NAMED = {
+    "named": "import { equal, ok, throws } from 'node:assert/strict';",
+    "beside the default": "import assert, { equal, ok, throws } from 'node:assert';",
+    "several lines, with a type": "import {\n  equal,\n  ok, // truthy\n  throws,\n  type AssertPredicate,\n} from \"assert\";",
+    "require": "const { equal, ok, throws } = require('node:assert').strict;",
+    "dynamic import": "const { equal, ok, throws } = await import('node:assert/strict');",
+}
+
+
+@pytest.mark.parametrize("header", NAMED.values(), ids=NAMED)
+def test_assertions_imported_by_name_are_oracles(tmp_path, header):
+    facts = _facts(tmp_path, """
+test('value', () => { button.click(); equal(total([1, 2]), 3); });
+test('truthy', () => { ok(find('a')); });
+test('any error', () => { throws(() => parse(')')); });
+test('itself', () => { equal(price, price); });
+""", header)
+    assert {name: f.oracles for name, f in facts.items()} == {
+        "value": ("VALUE",), "truthy": ("TRUTHY",), "any error": ("BROAD_ERROR",), "itself": ("VALUE",)}
+    assert all(f.assertions == 1 for f in facts.values())
+    assert "ACTION_WITHOUT_CHECK" not in facts["value"].smells and "TAUTOLOGY" in facts["itself"].smells
+
+
+@pytest.mark.parametrize("header, call", [
+    ("import { deepEqual as same } from 'node:assert/strict';", "same(total([]), 0)"),
+    ("const { deepEqual: same } = require('assert');", "same(total([]), 0)"),
+    ("import check from 'node:assert';", "check.equal(total([]), 0)"),
+    ("import t from 'node:assert';", "t.equal(total([]), 0)"),
+    ("import * as check from 'node:assert';", "check.strict.equal(total([]), 0)"),
+    ("import { strict as check } from 'node:assert';", "check.strictEqual(total([]), 0)"),
+    ("const check = require('node:assert/strict');", "check(total([]) === 0)"),
+    ("const same = require('assert').deepStrictEqual;", "same(total([]), 0)"),
+])
+def test_assertions_under_another_name_are_oracles(tmp_path, header, call):
+    fact = _facts(tmp_path, f"test('renamed', () => {{ {call}; }});\n", header)["renamed"]
+    assert (fact.oracles, fact.assertions) == (("VALUE",), 1)
+
+
+@pytest.mark.parametrize("header", [
+    "import { equal } from './geometry.mjs';",
+    "// import { equal } from 'node:assert';",
+    "const example = \"import { equal } from 'node:assert'\";",
+    "import { AssertionError as equal } from 'node:assert';",
+    "import type { equal } from 'node:assert';",
+], ids=["another module", "comment", "string", "not an assertion", "only a type"])
+def test_a_name_that_does_not_come_from_node_assert_is_not_an_assertion(tmp_path, header):
+    fact = _facts(tmp_path, "test('no check', () => { button.click(); equal(a, 3); });\n", header)["no check"]
+    assert fact.oracles == () and "ACTION_WITHOUT_CHECK" in fact.smells
+
+
+def test_a_method_or_a_longer_name_is_not_the_imported_assertion(tmp_path):
+    fact = _facts(tmp_path, "test('no check', () => { my.equal(a, 3); isequal(a, 3); equal.call(a, 3); });\n",
+                  "import { equal } from 'node:assert';")["no check"]
+    assert fact.oracles == ()
+
+
+def test_named_assertions_that_may_not_run_are_reported(tmp_path):
+    facts = _facts(tmp_path, """
+test('swallowed', () => { try { equal(total([1]), 1); } catch (e) {} });
+test('conditional', () => { if (ready) { equal(total([1]), 1); } });
+test('plain', () => { equal(total([1]), 1); });
+""", "import { equal } from 'node:assert';")
+    assert "SWALLOWED_EXCEPTION" in facts["swallowed"].smells
+    assert "CONDITIONAL_ASSERTION" in facts["conditional"].smells
+    assert facts["plain"].smells == ()

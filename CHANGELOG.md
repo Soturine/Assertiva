@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.9] — 2026-12-26 — Findings in plain words, Node's assert read
+
+[Release notes](docs/releases/v1.3.9.md). Merged through PRs #64 and #65.
+
 ### Fixed
 
 - **An opened finding showed the engine's own key names** (`direct_test_count`, `static_materialization_count`) and caveats in English inside "Affected evidence", also in the Portuguese report. Single values now have a plain name in both languages ("Tests written in the code"), and caveats are translated. The engine's names and codes stay in the finding's technical details, and the JSON is the same. A test requires a name or a translation for every value the engine writes there.

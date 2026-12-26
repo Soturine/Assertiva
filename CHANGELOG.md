@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-26 — Node's assert under any name
+
+[Release notes](docs/releases/v1.4.0.md). Merged through PR #67.
+
 ### Fixed
 
 - **Node's `assert` was recognized only when it was called `assert`.** Methods imported by name (`import { equal } from 'node:assert'`), renamed (`deepEqual as same`), the module under another name (`import check from 'node:assert'`) and the same with `require` or `await import` had no oracle, so an action followed by one was reported as `ACTION_WITHOUT_CHECK`. The names are read from each file's own imports: an `equal` that comes from anywhere else is still not an assertion.

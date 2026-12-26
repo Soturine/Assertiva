@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-26 — Node assertions taken from the module
+
+[Release notes](docs/releases/v1.4.1.md). Merged through PR #69.
+
 ### Fixed
 
 - **Node assertions taken from the module after the import had no oracle.** `const { equal } = assert`, `const same = assert.deepStrictEqual`, `const { equal } = assert.strict` and `const { equal } = t.assert` are now read like the methods imported by name. Only a name taken from the module itself counts.

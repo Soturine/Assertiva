@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-26 — Checks wherever they are written
+
+[Release notes](docs/releases/v1.6.0.md). Merged through PR #76.
+
 ### Fixed
 
 - **Most Kotlin tests were not read, or were read as checking nothing.** A name in backticks with spaces hid the test, a body that starts with `= runTest {` was read only to the end of its first line, and MockK's `coVerify` was never seen. In one public Android project with 3,467 `@Test` functions, 167 were read; now 3,459 are.

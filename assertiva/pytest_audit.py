@@ -3,9 +3,11 @@ from __future__ import annotations
 import ast
 import os
 import re
+from collections import ChainMap
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from types import MappingProxyType
 
 from .ci import CiPytestInvocation, discover_ci_pytest, discover_ci_unittest, indirect_invocations, path_selected_by_ci, scripts_running
 from .adapters.coverage_reports import load_coverage_report
@@ -335,29 +337,51 @@ def _function_assertions(node: ast.FunctionDef | ast.AsyncFunctionDef, helpers: 
 @dataclass(frozen=True)
 class _ModuleChecks:
     """What a module offers a test that checks something: functions, methods by class, and objects by name (a module-level
-    instance, a fixture) with the class they come from."""
+    instance, a fixture) with the class they come from. A name that ends in `()` is what a call of it returns."""
 
     functions: frozenset[str] = frozenset()
-    classes: dict[str, frozenset[str]] = field(default_factory=dict)
+    classes: "_Classes" = field(default_factory=lambda: _Classes())
     objects: dict[str, str] = field(default_factory=dict)
     fixtures: dict[str, str] = field(default_factory=dict)
+
+
+class _Classes(dict):
+    """Class -> its methods that check; ``leads``: class -> method -> the class of what the method returns."""
+
+    def __init__(self):
+        super().__init__()
+        self.leads: dict[str, dict[str, str]] = {}
 
 
 _NOTHING = _ModuleChecks()
 _DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def _class_of(value: ast.AST | None, known) -> str | None:
-    """The class an expression makes an object of: `CartPage()`, `CartPage().open()` (a page object returns itself),
-    `pages.CartPage()`; or the name of an object already known."""
+def _class_of(value: ast.AST | None, known: _Classes, held=MappingProxyType({})) -> str | None:
+    """The class of the object an expression gives: `CartPage()`, `CartPage().open()` (a page object returns itself),
+    `pages.CartPage()`, `make_cart()`, `cart.checkout()`, or a name in ``held``."""
     if isinstance(value, ast.Await):
-        return _class_of(value.value, known)
-    while isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and _expr_name(value.func) not in known:
-        value = value.func.value
-    if isinstance(value, ast.Call):
-        name = _expr_name(value.func)
-        return name if name in known else None
-    return None
+        return _class_of(value.value, known, held)
+    if isinstance(value, (ast.Name, ast.Attribute)):
+        return held.get(_expr_name(value)) if isinstance(value, ast.Name) or _dotted(value) else None
+    if not isinstance(value, ast.Call):
+        return None
+    name = _expr_name(value.func) if _dotted(value.func) else None
+    if name in known:
+        return name
+    if name and f"{name}()" in held:
+        return held[f"{name}()"]
+    if not isinstance(value.func, ast.Attribute):
+        return None
+    on = value.func.value
+    of = _expr_name(on) if _dotted(on) and _expr_name(on) in known else _class_of(on, known, held)
+    return known.leads.get(of, {}).get(value.func.attr, of if isinstance(on, (ast.Call, ast.Await)) else None) if of else None
+
+
+def _dotted(node: ast.AST) -> bool:
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, ast.Name)
 
 
 def _annotated(annotation: ast.AST | None, known) -> str | None:
@@ -368,17 +392,19 @@ def _annotated(annotation: ast.AST | None, known) -> str | None:
     return name if name in known else None
 
 
-def _made_in(node: ast.AST, known, prefix: str = "") -> dict[str, str | None]:
-    """Name -> class of the objects a function or a module makes; None for a name it gives to something else."""
+def _made_in(node: ast.AST, known, prefix: str = "", held=MappingProxyType({})) -> dict[str, str | None]:
+    """Name -> class of the objects a function or a module makes; None for a name it gives to something else. ``held``:
+    the names it can use from around it."""
     out: dict[str, str | None] = {}
+    seen = ChainMap(out, held)
     for item in nodes(node) if isinstance(node, _DEFINITIONS) else node.body:
         pairs = []
         if isinstance(item, ast.Assign):
-            pairs = [(t, _class_of(item.value, known)) for t in item.targets]
+            pairs = [(t, _class_of(item.value, known, seen)) for t in item.targets]
         elif isinstance(item, ast.AnnAssign):
-            pairs = [(item.target, _annotated(item.annotation, known) or _class_of(item.value, known))]
+            pairs = [(item.target, _annotated(item.annotation, known) or _class_of(item.value, known, seen))]
         elif isinstance(item, (ast.With, ast.AsyncWith)):
-            pairs = [(w.optional_vars, _class_of(w.context_expr, known)) for w in item.items if w.optional_vars is not None]
+            pairs = [(w.optional_vars, _class_of(w.context_expr, known, seen)) for w in item.items if w.optional_vars is not None]
         for target, made in pairs:
             name = _expr_name(target)
             if name:
@@ -387,28 +413,87 @@ def _made_in(node: ast.AST, known, prefix: str = "") -> dict[str, str | None]:
     return out
 
 
-def _fixtures(functions, known) -> dict[str, str]:
-    """Fixture name -> the class of the object it returns or yields."""
-    out = {}
+def _decorated(fn, name: str) -> ast.AST | None:
+    return next((d for d in fn.decorator_list if (_expr_name(d.func if isinstance(d, ast.Call) else d) or "").split(".")[-1] == name), None)
+
+
+@lru_cache(maxsize=4096)
+def _handed_back(fn) -> tuple[ast.AST, ...]:
+    """What a function returns, or hands over as a fixture or a context manager does; not what the functions in it return."""
+    out, pending = [], list(fn.body)
+    gives = (ast.Return, ast.Yield) if _decorated(fn, "fixture") or _decorated(fn, "contextmanager") or _decorated(fn, "asynccontextmanager") else ast.Return
+    while pending:
+        item = pending.pop()
+        if isinstance(item, (*_DEFINITIONS, ast.Lambda, ast.ClassDef)):
+            continue
+        if isinstance(item, gives) and isinstance(item.value, (ast.Name, ast.Attribute, ast.Call, ast.Await)):
+            out.append(item.value)
+        pending += ast.iter_child_nodes(item)
+    return tuple(out)
+
+
+def _gives(fn, known: _Classes, held, owner: str | None = None) -> tuple[str | None, str | None]:
+    """The class of the object a function returns, and that of the object made by a function it returns."""
+    returned = _handed_back(fn)
+    if not returned:
+        return _annotated(fn.returns, known), None
+    around = {a.arg: _annotated(a.annotation, known) or held.get(f"{a.arg} fixture") for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]}
+    if owner:
+        around |= {"self": owner, "cls()": owner}
+    here = ChainMap(around, held)
+    here = ChainMap(_made_in(fn, known, held=here), around, held)
+    found = {_class_of(value, known, here) for value in returned} - {None}
+    inner = {n.name: n for n in fn.body if isinstance(n, _DEFINITIONS)}
+    makers = {_gives(inner[v.id], known, here)[0] for v in returned if isinstance(v, ast.Name) and v.id in inner} - {None}
+    return found.pop() if len(found) == 1 else _annotated(fn.returns, known), makers.pop() if len(makers) == 1 else None
+
+
+def _fixtures(functions, known, held=MappingProxyType({})) -> dict[str, str]:
+    """Fixture name -> the class of the object it returns or yields; `name()` for one that hands over a function."""
+    out: dict[str, str] = {}
     for fn in functions:
-        for deco in fn.decorator_list if isinstance(fn, _DEFINITIONS) else ():
-            call = deco if isinstance(deco, ast.Call) else None
-            if (_expr_name(call.func if call else deco) or "").split(".")[-1] != "fixture":
-                continue
-            made, found = _made_in(fn, known), {_annotated(fn.returns, known)}
-            for item in nodes(fn):
-                if isinstance(item, (ast.Return, ast.Yield)) and item.value is not None:
-                    found.add(made.get(item.value.id) if isinstance(item.value, ast.Name) else _class_of(item.value, known))
-            found.discard(None)
-            if len(found) == 1:
-                named = next((k.value.value for k in (call.keywords if call else ()) if k.arg == "name" and isinstance(k.value, ast.Constant)), fn.name)
-                out[named] = found.pop()
+        deco = _decorated(fn, "fixture") if isinstance(fn, _DEFINITIONS) else None
+        if deco is None:
+            continue
+        made, maker = _gives(fn, known, ChainMap({f"{name} fixture": c for name, c in out.items()}, held))
+        named = next((k.value.value for k in (deco.keywords if isinstance(deco, ast.Call) else ()) if k.arg == "name" and isinstance(k.value, ast.Constant)), fn.name)
+        out.update({key: c for key, c in ((named, made), (f"{named}()", maker)) if c})
     return out
+
+
+_CHECKS_BY_NAME = re.compile(r"(?i)check|assert|expect|verif|should|must|ensure|valid|confirm|compare|match")
+_STANDS_IN = re.compile(r"(?:^|_|(?<=[a-z0-9]))(?:Fake|Stub|Mock|Dummy|Spy|InMemory)(?![a-z])|^_*(?:fake|stub|mock|dummy|spy)(?![a-z])")
+
+
+def _states_what_it_needs(fn, owner: str | None) -> bool:
+    """Whether a method that asserts only states what it needs of its caller: one of a stand-in (`FakeClock`) that looks at
+    nothing but its arguments, or one that checks the range or the type of an argument and then changes its own object
+    (`assert t >= 0; self.now += t`)."""
+    checks = [s for s in fn.body if isinstance(s, ast.Assert)]
+    if owner is None or not checks or _CHECKS_BY_NAME.search(fn.name):
+        return False
+    others = [s for s in fn.body if not isinstance(s, ast.Assert)]
+    if _function_assertions(ast.Module(body=others, type_ignores=[])) != ("NO_ASSERTION",):
+        return False
+    arguments = {a.arg for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]} - {"self", "cls"}
+    stands_in = bool(_STANDS_IN.search(owner))
+    for check in checks:
+        typed = [c for c in ast.walk(check.test) if isinstance(c, ast.Call) and _expr_name(c.func) in ("isinstance", "issubclass")]
+        types = {id(n) for call in typed for a in call.args[1:] for n in ast.walk(a)}
+        read = [n for n in ast.walk(check.test) if id(n) not in types]
+        if not (names := {n.id for n in read if isinstance(n, ast.Name)} - {"isinstance", "issubclass", "callable", "len", "type"}) or not names <= arguments:
+            return False
+        ordered = all(isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Is, ast.IsNot)) for n in read if isinstance(n, ast.Compare) for op in n.ops)
+        if not stands_in and (not ordered or any(isinstance(n, (ast.Attribute, ast.Subscript)) or isinstance(n, ast.Call) and n not in typed for n in read)):
+            return False
+    changes = [i for i, s in enumerate(fn.body)
+               if any(isinstance(n, ast.Attribute) and (_expr_name(n) or "").startswith("self.") and isinstance(n.ctx, ast.Store) for n in ast.walk(s))]
+    return stands_in or bool(changes) and fn.body.index(checks[-1]) < changes[0]
 
 
 class AssertionHelpers:
     """What each test of a module can call that asserts, directly or through another: functions, `self` methods, and the
-    methods of the objects the test holds (a page object made in the test, in its class's setup, or by a fixture).
+    methods of the objects the test holds (a page object made in the test, in its class's setup, by a fixture or by a function).
 
     With ``path`` and ``root``, the project's own test-support modules are followed (AX-E05); an unresolved import is not
     guessed (an `assert*`-named call still counts by its name)."""
@@ -416,22 +501,26 @@ class AssertionHelpers:
     def __init__(self, tree: ast.Module, path: Path | None = None, root: Path | None = None):
         module = {n.name: n for n in tree.body if isinstance(n, _DEFINITIONS) and not n.name.startswith("test")}
         self._nodes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
-        self._read: dict[int, tuple[bool, frozenset[str]]] = {}
+        self._read: dict[int, tuple[bool, frozenset[str], tuple[ast.Call, ...]]] = {}
         self._attributes_of: dict[str, list[dict[str, str | None]]] = {}
         imported: set[str] = set()
-        self.classes: dict[str, frozenset[str]] = {}
+        self.classes = _Classes()
         objects: dict[str, str] = {}
         for local, source, name in _imports(tree, path, root) if path is not None and root is not None else ():
             if name is None:  # a whole module
                 imported |= {f"{local}.{fn}" for fn in source.functions}
-                self.classes.update({f"{local}.{c}": found for c, found in source.classes.items()})
+                for c in source.classes:
+                    _hidden(self.classes, source, c, f"{local}.{c}")
                 objects.update({f"{local}.{o}": _hidden(self.classes, source, c) for o, c in source.objects.items()})
-            elif name in source.functions:
+                continue
+            if name in source.functions:
                 imported.add(local)
             elif name in source.classes:
-                self.classes[local] = source.classes[name]
+                _hidden(self.classes, source, name, local)
             elif name in source.objects:
                 objects[local] = _hidden(self.classes, source, source.objects[name])
+            if f"{name}()" in source.objects:
+                objects[f"{local}()"] = _hidden(self.classes, source, source.objects[f"{name}()"])
         for node in self._nodes:
             self.classes.setdefault(node, frozenset())
         self.fixtures: dict[str, str] = {}
@@ -440,13 +529,33 @@ class AssertionHelpers:
                 if (folder / "conftest.py") != path:
                     source = _module_checks(folder / "conftest.py", root)
                     self.fixtures.update({name: _hidden(self.classes, source, c) for name, c in source.fixtures.items()})
-        self.objects = {**objects, **{k: v for k, v in _made_in(tree, self.classes).items()}}
-        self.fixtures.update(_fixtures(tree.body, self.classes))
+        self.objects = objects
+        self._read_returned(module)
+        self.objects = {**self.objects, **_made_in(tree, self.classes, held=self.objects)}
+        self.fixtures.update(_fixtures(tree.body, self.classes, ChainMap(self.objects, {f"{name} fixture": c for name, c in self.fixtures.items()})))
         self.functions = frozenset(imported)
         for _ in range(2):  # a method may use an object of a class read after its own
             self.functions |= self._asserting(module, None, self.functions)
             for name in self._nodes:
                 self.classes[name] = self._asserting(self._methods(name), name, self.functions) | self._inherited(name) | self._parts(name)
+
+    def _read_returned(self, module: dict) -> None:
+        """What the functions of the module and the methods of its classes return, until nothing more is learned."""
+        functions = [(None, name, fn) for name, fn in module.items() if _handed_back(fn) or fn.returns]
+        methods = [(owner, name, fn) for owner in self._nodes for name, fn in self._methods(owner).items() if _handed_back(fn) or fn.returns]
+        leads = self.classes.leads
+        for owner, node in self._nodes.items():
+            for base in _base_names(node):
+                leads.setdefault(owner, {}).update({m: owner if c == base else c for m, c in leads.get(base, {}).items()} if base not in self._nodes else {})
+        for _ in range(4):
+            changed = False
+            for owner, name, fn in (*functions, *methods):
+                found, key = _gives(fn, self.classes, self.objects, owner)[0], name if owner else f"{name}()"
+                into = leads.setdefault(owner, {}) if owner else self.objects
+                if found and into.get(key) != found:
+                    into[key], changed = found, True
+            if not changed:
+                break
 
     def _methods(self, name: str, seen: frozenset[str] = frozenset()) -> dict:
         node = self._nodes.get(name)
@@ -476,19 +585,23 @@ class AssertionHelpers:
         return frozenset(f"{attribute.removeprefix('self.')}.{method}" for attribute, made in held.items()
                          for method in self.classes.get(made, ()) if "." not in method)
 
-    def _calls(self, node) -> tuple[bool, frozenset[str]]:
-        """Whether a function asserts by itself, and the names its calls would have as a helper; read once per function."""
+    def _calls(self, node, owner: str | None = None) -> tuple[bool, frozenset[str], tuple[ast.Call, ...]]:
+        """Whether a function asserts by itself, the names its calls would have as a helper, and the calls chained to
+        another; read once per function."""
         if id(node) not in self._read:
-            idle, names = never_entered(node), set()
+            idle, names, chained = never_entered(node), set(), []
             for call in nodes(node):
                 if isinstance(call, ast.Call) and id(call) not in idle:
                     name = _expr_name(call.func) or ""
-                    names |= {name, _through_object(call), name.split(".")[-1] if name.startswith("self.") else None}
-            self._read[id(node)] = (_function_assertions(node) != ("NO_ASSERTION",), frozenset(names - {None, ""}))
+                    through = _through_object(call)
+                    names |= {name, through, name.split(".")[-1] if name.startswith("self.") else None}
+                    chained += [call] if through else []
+            asserts = _function_assertions(node) != ("NO_ASSERTION",) and not _states_what_it_needs(node, owner)
+            self._read[id(node)] = (asserts, frozenset(names - {None, ""}), tuple(chained))
         return self._read[id(node)]
 
     def _asserting(self, functions: dict, owner: str | None, known: frozenset[str]) -> frozenset[str]:
-        found = {name for name, fn in functions.items() if self._calls(fn)[0]}
+        found = {name for name, fn in functions.items() if self._calls(fn, owner)[0]}
         left = {name: self._calls(fn)[1] for name, fn in functions.items() if name not in found}
         found |= {name for name, called in left.items() if called & known or self._held(functions[name], owner)}
         while new := {name for name, called in left.items() if name not in found and called & found}:
@@ -502,18 +615,24 @@ class AssertionHelpers:
         for name in self._calls(node)[1]:
             parts = name.split(".")
             wanted += [(name, ".".join(parts[:i]), ".".join(parts[i:])) for i in range(1, len(parts)) if ".".join(parts[i:]) in methods]
-        if not wanted:
+        chained = [call for call in self._calls(node)[2] if call.func.attr in methods]
+        if not wanted and not chained:
             return frozenset()
         held: dict[str, str | None] = {name: name for name in self.classes}
         held.update(self.objects)
         for attribute in self._attributes(owner) if owner else ():
             held.update(attribute)
         arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
-        fixtures = {**self.fixtures, **(_fixtures(self._nodes[owner].body, self.classes) if owner in self._nodes else {})}
-        held.update({a.arg: _annotated(a.annotation, self.classes) or fixtures.get(a.arg) for a in arguments})
-        held.update(_made_in(node, self.classes))
-        return frozenset(name for name, on, method in wanted
-                         if method in self.classes.get(on.removesuffix("()") if on.endswith("()") else held.get(on), ()))
+        fixtures = {**self.fixtures, **(_fixtures(self._nodes[owner].body, self.classes, self.objects) if owner in self._nodes else {})}
+        for a in arguments:
+            held.update({a.arg: _annotated(a.annotation, self.classes) or fixtures.get(a.arg), f"{a.arg}()": fixtures.get(f"{a.arg}()")})
+        if owner:
+            held["self"] = owner
+        held.update(_made_in(node, self.classes, held=held))
+        direct = {name for name, on, method in wanted
+                  if method in self.classes.get(on.removesuffix("()") if on.removesuffix("()") in self.classes and on.endswith("()") else held.get(on), ())}
+        return frozenset(direct | {_through_object(call) for call in chained
+                                   if call.func.attr in self.classes.get(_class_of(call.func.value, self.classes, held), ())})
 
     def _attributes(self, owner: str) -> list[dict[str, str | None]]:
         """What `self` holds: the objects a class and its bases in the file make in any method, or as class attributes."""
@@ -523,8 +642,8 @@ class AssertionHelpers:
             for base in _base_names(node) if node else ():
                 out += self._attributes(base) if base != owner else []
             if node:
-                out.append(_made_in(node, self.classes, "self."))
-                out += [{name: made for name, made in _made_in(method, self.classes).items() if name.startswith("self.") and made}
+                out.append(_made_in(node, self.classes, "self.", self.objects))
+                out += [{name: made for name, made in _made_in(method, self.classes, held=self.objects).items() if name.startswith("self.") and made}
                         for method in node.body if isinstance(method, _DEFINITIONS)]
         return self._attributes_of[owner]
 
@@ -534,10 +653,15 @@ class AssertionHelpers:
         return self.functions | own | self._held(node, owner)
 
 
-def _hidden(classes: dict[str, frozenset[str]], source: _ModuleChecks, name: str) -> str:
-    """A class known only through an object of it: kept under a name no code can write."""
-    key = f"{name} of {id(source)}"
-    classes[key] = source.classes.get(name, frozenset())
+def _hidden(classes: _Classes, source: _ModuleChecks, name: str, local: str | None = None) -> str:
+    """Takes a class of another module, with the classes its methods lead to. One known only through an object of it is
+    kept under a name no code can write."""
+    key = local or f"{name} of {id(source)}"
+    if local or key not in classes:
+        classes[key] = source.classes.get(name, frozenset())
+        leads = source.classes.leads.get(name, {})
+        classes.leads[key] = {}
+        classes.leads[key] = {method: key if c == name else _hidden(classes, source, c) for method, c in leads.items()}
     return key
 
 
@@ -619,7 +743,7 @@ def _imports(tree: ast.Module, path: Path, root: Path):
             source = _module_file(node.module or "", node.level, path, root)
             for alias in node.names:
                 offered = _module_checks(source, root) if source else _NOTHING
-                if alias.name in offered.functions or alias.name in offered.classes or alias.name in offered.objects:
+                if alias.name in offered.functions or alias.name in offered.classes or alias.name in offered.objects or f"{alias.name}()" in offered.objects:
                     yield alias.asname or alias.name, offered, alias.name
                     continue
                 sub_file = _module_file(".".join(filter(None, [node.module, alias.name])), node.level, path, root)

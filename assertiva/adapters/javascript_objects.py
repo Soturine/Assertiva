@@ -1,16 +1,18 @@
 """Which calls of a JavaScript or TypeScript test reach a check written elsewhere: a function, a method of a page object,
-a member of a group of helpers, in the test file or in the test-support files it imports. Lexical, like the reader that
-uses it: a value whose origin the code does not name (what a function returns, an element of an array) is not followed."""
+a member of a group of helpers, in the test file or in the test-support files it imports, by a relative path or by an alias
+of `tsconfig.json`. What a function returns is read from its `return`, or from the type it declares. Lexical, like the
+reader that uses it: a value whose origin the code does not name (an element of an array) is not followed."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .test_facts import (ANY_OBJECT, CHAIN, PAREN, _TEST_DIRS, _arguments, _block, _innermost_block, _js_assertion, _js_clause, _js_functions, _js_imports,
-                         _js_members, _node_bindings, _node_names, _strip_strings_and_comments, _top_level_items)
+                         _js_members, _node_bindings, _node_names, _strip_strings_and_comments, _top_level_items, states_what_it_needs)
 
 _SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
 _SUPPORT_DIRS = _TEST_DIRS | {"testing", "e2e", "cypress", "__helpers__", "test-utils", "test-helpers"}
@@ -28,6 +30,11 @@ _PROPERTY = re.compile(rf"\b(?:private|public|protected|readonly)\s+(?P<name>[\w
 # a check whose origin the code does not say is known by its name, as in the Python reader; these check types only
 _NAMED = re.compile(r"(?<![\w$])(?!assert(?:Type|TypeOf|Never)\b)assert[A-Z][\w$]*(?=\s*\()")
 _WORD = re.compile(r"[\w$]+")
+_DEEP = 20  # functions that return what another one does, one after the other: nobody writes more
+_CALLED = r"[^\S\n]*(?:<[^()=;]*?>[^\S\n]*)?(?P<call>\()?"
+_NAME, _MEMBER = re.compile(rf"(?P<name>[\w$]+){_CALLED}"), re.compile(rf"!?\s*\??\.\s*(?P<name>#?[\w$]+){_CALLED}")
+_RETURNED = re.compile(r"\s*:\s*(?:Promise\s*<\s*)?(?P<type>[\w$.]+)")
+_FUNCTION_BLOCK = re.compile(r"(?:=>|(?P<head>\))\s*(?::[^{};=()]*)?)\s*$")
 
 
 @dataclass(eq=False)
@@ -37,12 +44,17 @@ class Function:
     lazy: bool
     span: tuple[int, int]
     home: object
+    name: str = ""
+    parameters: str = ""
+    this: dict = field(default_factory=dict)
+    result: str | None = None  # the type it declares
     checks: bool = False
     calls: list["Function"] = field(default_factory=list)
 
 
 @dataclass(eq=False)
 class _Class:
+    name: str
     span: tuple[int, int]
     home: object
     base: str | None
@@ -70,6 +82,17 @@ class _Space(dict):
     span, home = (0, 0), None
 
 
+@dataclass(eq=False)
+class _Later:
+    """An expression that needs what a function returns: read once the names of the file are, or in the code that uses it."""
+
+    home: "Module"
+    position: int
+    part: str | None = None  # `const { cart } = await setup()`
+    assigned: bool = False  # `cart = await setup()`, for a variable declared elsewhere, whose declaration may say more
+    busy: bool = False
+
+
 class _Fixtures(dict):
     """What `test.extend({...})` hands to a test that asks for it by name."""
 
@@ -87,17 +110,28 @@ def settle(functions) -> None:
 def _reach(at: str, value, words: set[str], depth: int = 0):
     """(pattern of a call, the function it reaches) for what a name stands for, among the words the code has."""
     if isinstance(value, Function):
-        yield rf"(?<!function ){at}", value
+        yield from _called(rf"(?<!function ){at}", value, None, words, depth)
     elif isinstance(value, _Class):
-        for start, functions in ((at, value.all("statics")), (rf"new\s+{at}\s*(?:<[^()]*?>\s*)?{PAREN}{CHAIN}?", value.all("methods"))):
-            yield from ((rf"{start}\s*[?!]?\.\s*{re.escape(name)}", f) for name, f in functions.items() if name in words)
+        made = rf"new\s+{at}\s*(?:<[^()]*?>\s*)?{PAREN}{CHAIN}?"
+        for start, functions, on in ((at, value.all("statics"), None), (made, value.all("methods"), _Object(value))):
+            for name, f in functions.items():
+                if name in words:
+                    yield from _called(rf"{start}\s*[?!]?\.\s*{re.escape(name)}", f, on, words, depth)
     elif isinstance(value, _Object):
         for name, f in value.of.all("methods").items():
             if name.lstrip("#") in words:
-                yield rf"{at}{CHAIN}?\s*[?!]?\.\s*{re.escape(name)}", f
+                yield from _called(rf"{at}{CHAIN}?\s*[?!]?\.\s*{re.escape(name)}", f, value, words, depth)
         yield from _inside(at, value.of.all("fields"), words, depth)
     elif isinstance(value, _Space):
         yield from _inside(at, value, words, depth)
+
+
+def _called(at: str, f: Function, on: "_Object | None", words: set[str], depth: int):
+    """A call, and those made on what it returns: `createCart().expectTotal(3)`, `(await cart.checkout()).expectDone()`."""
+    yield at, f
+    made = f.home.returned(f, on) if depth < 3 else None
+    if made is not None and not (on and isinstance(made, _Object) and made.of is on.of):
+        yield from _reach(rf"(?:{at}\s*{PAREN}|\(\s*await\s+{at}\s*{PAREN}\s*\))", made, words, depth + 1)
 
 
 def _inside(at: str, values: dict, words: set[str], depth: int):
@@ -121,7 +155,10 @@ class Module:
         self.whole = (0, len(self.clean))
         self.bindings = _node_bindings(self.clean, _js_imports(text, self.clean), self.blocks)
         self.entries: dict[str, list[tuple]] = {}
-        self.functions: list[tuple[Function, str, dict]] = []  # with its parameters and what `this` is
+        self.functions: list[Function] = []
+        self.depth = 0  # how many expressions are being read, one inside another
+        self.ready, self.known, self.results = False, {}, {}  # whether the names are read; values by position; what functions return
+        self.later: list[tuple[dict, str, dict]] = []  # (a group or the fields of a class, the name, what `this` is) to read at the end
         self.classes: dict[int, _Class] = {}
         self.fixtures: list[tuple[_Fixtures, str, int, tuple[int, int]]] = []
         self.used = _Fixtures()  # `test.use({...})`: for every test of the file
@@ -131,14 +168,32 @@ class Module:
                 self.fixtures.append((self.used, "", m.start(), given[0][0]))
         self._read_names()
         self._read_members()
+        self._read_returned()
+        self._read_fixtures()
         self._read_exports()
-        for f, parameters, this in self.functions:
+        for f in self.functions:  # what a function returns may be read only now, and hold functions
             start, end = f.span
-            f.checks = f.checks or bool(_js_assertion(_node_names(self.bindings, start, end)).search(self.clean, start, end))
+            code = self._own_code(f)
+            assertion = _js_assertion(_node_names(self.bindings, start, end))
+            f.checks = bool(assertion.search(code, start, end)) and not states_what_it_needs(
+                code, f.span, f.name, set(self._parameters(f.parameters, start)), (getattr(getattr(f.this["this"], "of", None), "name", "") if "this" in f.this else None), assertion)
             if not f.checks:
-                f.calls = [g for pattern, g in self.reached(f.span, parameters, this)
-                           if re.compile(rf"(?<![\w.$]){pattern}\s*\(").search(self.clean, start, end)]
-        settle([f for f, *_ in self.functions])
+                f.calls = [g for pattern, g in self.reached(f.span, f.parameters, f.this)
+                           if re.compile(rf"(?<![\w.$]){pattern}\s*\(").search(code, start, end)]
+        settle(self.functions)
+
+    def _own_code(self, f: Function) -> str:
+        """The code of the file without the functions that ``f`` only hands back: `return { expectTotal(n) { … } }` checks
+        nothing until somebody calls it."""
+        made, code = self.returned(f), self.clean
+        held = made.values() if isinstance(made, _Space) else made.of.all("methods").values() if isinstance(made, _Object) else (made,)
+        for g in held:
+            if isinstance(g, Function) and g.home is self and f.span[0] <= g.span[0] < g.span[1] <= f.span[1] and g is not f:
+                low, high = g.span
+                without = code[:low] + re.sub(r"[^\n]", " ", code[low:high]) + code[high:]
+                if not re.compile(rf"(?<![\w$.])(?<!function ){re.escape(g.name)}\s*\(").search(without, *f.span) or isinstance(made, _Space) and made.span[0] <= low < made.span[1]:
+                    code = without
+        return code
 
     # what the names of the file stand for
 
@@ -152,36 +207,148 @@ class Module:
         around = [e for e in found if e[1][0] <= start and end <= e[1][1]]
         return inside[-1][2] if inside else max(around, key=lambda e: (e[1][0], e[0]))[2] if around else None
 
-    def _dotted(self, name: str, position: int):
+    def _dotted(self, name: str, position: int, given: dict | None = None):
         first, *rest = name.split(".")
-        value = self.lookup(first, position, position + 1)
+        value = given[first] if given and first in given else self.lookup(first, position, position + 1)
+        value = self._now(value, given)
         for part in rest:
-            value = value.get(part) if isinstance(value, _Space) else value.of.all("fields").get(part) if isinstance(value, _Object) else None
+            value = self._member(value, part)
         return value
 
-    def _value(self, position: int):
-        """What the expression at ``position`` is, when it says so."""
+    def _member(self, value, name: str):
+        if isinstance(value, _Space):
+            return self._now(value.get(name))
+        if isinstance(value, _Object):
+            return self._now(value.of.all("fields").get(name) or value.of.all("methods").get(name))
+        return value.all("statics").get(name) if isinstance(value, _Class) else None
+
+    def _now(self, value, given: dict | None = None):
+        """A value that waited for what a function returns; ``given`` is what the code around it was handed, by name."""
+        if not isinstance(value, _Later):
+            return value
+        if value.busy or not value.home.ready:
+            return None
+        value.busy = True  # `const cart = open(cart)`
+        found = value.home._value(value.position, given)
+        value.busy = False
+        return self._member(found, value.part) if value.part and isinstance(found, _Space) else None if value.part else found
+
+    def returned(self, f: Function, on: "_Object | None" = None):
+        """What a call of ``f`` gives, on the object it is called on: the one value its `return`s name, or its type."""
+        if f.home is not self:
+            return f.home.returned(f, on)
+        on = on or f.this.get("this")
+        key = (id(f), id(on.of) if isinstance(on, _Object) else 0)
+        if not self.ready or key in self.results:
+            return self.results.get(key)
+        self.results[key] = None  # a function that returns itself through another
+        start, end = f.span
+        given = {**self._parameters(f.parameters, start), "this": on}
+        if self.clean[start:start + 1] == "{":
+            found = [self._value(m.end(), given) for m in re.compile(r"(?<![\w$.])return\b(?=[^\S\n]*[^\s;}])").finditer(self.clean, start, end)
+                     if self._returns_from(m.start(), start)]
+        else:
+            found = [self._value(start, given)]
+        distinct = {id(v.of) if isinstance(v, _Object) else id(v): v for v in found if v is not None}
+        if len(distinct) == 1:
+            self.results[key] = next(iter(distinct.values()))
+        elif f.result and isinstance(of := self._dotted(f.result, start), _Class):
+            self.results[key] = _Object(of)
+        return self.results[key]
+
+    def _returns_from(self, position: int, start: int) -> bool:
+        """Whether the closest function around ``position`` is the one whose body starts at ``start``."""
+        _innermost_block(self.clean, self.blocks, position)
+        for low, _ in sorted((b for b in self.blocks if start <= b[0] <= position < b[1]), reverse=True):
+            head = _FUNCTION_BLOCK.search(self.clean, max(0, low - 200), low) if low != start else None
+            if low == start:
+                return True
+            if head and not (head.group("head") and self._is_control(head.start("head"))):
+                return False
+        return False
+
+    def _is_control(self, close: int) -> bool:
+        """Whether the parenthesis that closes at ``close`` belongs to `if`, `for`, `while`, `switch`, `catch` or `with`."""
+        depth = 0
+        for i in range(close, -1, -1):
+            depth += {")": 1, "(": -1}.get(self.clean[i], 0)
+            if depth == 0:
+                return bool(re.search(r"\b(?:if|for|while|switch|catch|with|await)\s*$", self.clean[max(0, i - 12):i]))
+        return False
+
+    def _expression(self, at: int, given: dict | None):
+        """(what `createCart()`, `cart.checkout()`, `(await setup()).cart` or `new CartPage(page).open()` is, where it ends,
+        whether an object made on the spot starts it: the methods of a page object return the object)."""
+        if self.depth > _DEEP:
+            return None, at, False
+        self.depth += 1
+        found = self._read_expression(at, given)
+        self.depth -= 1
+        return found
+
+    def _read_expression(self, at: int, given: dict | None):
+        clean = self.clean
+        at = re.compile(r"\s*(?:await\s+)?").match(clean, at).end()
+        if clean[at:at + 1] == "(":
+            found = _arguments(clean, at)
+            if found is None or clean[found[1]:].lstrip()[:2] == "=>":
+                return None, at, False
+            value, _, made = self._expression(at + 1, given)
+            end = found[1]
+        elif new := re.compile(r"new\s+([\w$.]+)\s*(?:<[^()]*?>\s*)?(?P<call>\()?").match(clean, at):
+            of, made = self._dotted(new.group(1), at, given), True
+            value = _Object(of) if isinstance(of, _Class) else None
+            end = (_arguments(clean, new.start("call")) or (None, new.end()))[1] if new.group("call") else new.end()
+        elif name := _NAME.match(clean, at):
+            value, made, end = self._dotted(name.group("name"), at, given), False, name.end("name")
+            if name.group("call"):
+                value, end = self._call(value, None, name.start("call"))
+        else:
+            return None, at, False
+        while member := _MEMBER.match(clean, end):
+            on, value, end = value, self._member(value, member.group("name")), member.end("name")
+            if member.group("call"):
+                value, end = self._call(value, on if isinstance(on, _Object) else None, member.start("call"))
+                value = on if value is None and made else value
+            else:
+                made = False
+        if typed := re.compile(r"[^\S\n]+as\s+([\w$.]+)").match(clean, end):
+            of = self._dotted(typed.group(1), at)
+            value, end = _Object(of) if isinstance(of, _Class) else value, typed.end()
+        return value, end, made
+
+    def _call(self, f, on: "_Object | None", opening: int):
+        found = _arguments(self.clean, opening)
+        return self.returned(f, on) if isinstance(f, Function) else None, found[1] if found else len(self.clean)
+
+    def _value(self, position: int, given: dict | None = None):
+        """What the expression at ``position`` is, when it says so. ``given``: what the code around it was handed, by name."""
         clean = self.clean
         at = re.compile(r"\s*(?:await\s+)?(?:Object\.freeze\(\s*)?").match(clean, position).end()
+        if boxed := re.compile(r"\(\s*(?=\{)").match(clean, at):  # `=> ({ … })`
+            at = boxed.end()
         if clean[at:at + 1] == "{":
-            return self._literal(at)
+            if at not in self.known:
+                self.known[at] = self._literal(at)
+            return self.known[at]
         if at in self.classes:
             return self.classes[at]
-        if made := re.compile(r"new\s+([\w$.]+)").match(clean, at):
-            of = self._dotted(made.group(1), at)
-            return _Object(of) if isinstance(of, _Class) else None
+        if at in self.known:
+            return self.known[at]
         if extended := re.compile(r"([\w$.]+?)\s*\.\s*extend\b\s*").match(clean, at):
             opening = _after_generics(clean, extended.end())
             items = _arguments(clean, opening) if clean[opening:opening + 1] == "(" else None
             if items and items[0] and clean[slice(*items[0][0])].lstrip()[:1] == "{":
-                out = _Fixtures()
+                out = self.known[at] = _Fixtures()
                 self.fixtures.append((out, extended.group(1), at, items[0][0]))
                 return out
             return None
-        named = re.compile(r"(?:(?:async\s+)?function\s+)?(?P<name>[\w$.]+)\s*(?:as\s+const\s*)?(?=[;,\n)}(]|$)").match(clean, at)
-        if named and (clean[named.end():named.end() + 1] != "(" or "function" in named.group()):
+        if named := re.compile(r"(?:async\s+)?function\s+(?P<name>[\w$]+)\s*(?=\()").match(clean, at):
             return self._dotted(named.group("name"), at)
-        return None
+        value, end, made = self._expression(at, given)
+        if not self.ready and value is None and "(" in clean[at:end]:
+            return _Later(self, position)
+        return value if made or re.compile(r"\s*(?:as\s+const\s*)?(?:[;,\n)}]|$)|\s*\n").match(clean, end) else None
 
     def _literal(self, opening: int) -> _Space | None:
         span = _block(self.clean, opening)
@@ -190,7 +357,7 @@ class Module:
         out = _Space()
         out.span, out.home = span, self
         for name, lazy, parameters, body in _js_members(self.clean, span[0] + 1, span[1] - 1):
-            out[name] = self._function(lazy, body, self.clean[slice(*parameters)], {"this": out})
+            out[name] = self._function(name, lazy, body, parameters, {"this": out})
         for low, high in _top_level_items(self.clean, span[0] + 1, span[1] - 1):
             item = self.clean[low:high]
             if one := re.fullmatch(r"\s*(?P<all>\.\.\.)?(?P<name>[\w$.]+)\s*", item):
@@ -203,11 +370,13 @@ class Module:
                 value = self._value(low + key.end())
                 if value is not None:
                     out[key.group(1)] = value
+                    self.later += [(out, key.group(1), {})] if isinstance(value, _Later) else []
         return out
 
-    def _function(self, lazy: bool, span: tuple[int, int], parameters: str, this: dict) -> Function:
-        f = Function(lazy, span, self)
-        self.functions.append((f, parameters, this))
+    def _function(self, name: str, lazy: bool, span: tuple[int, int], parameters: tuple[int, int], this: dict) -> Function:
+        typed = _RETURNED.match(self.clean, parameters[1] + 1, span[0]) if parameters[1] else None
+        f = Function(lazy, span, self, name, self.clean[slice(*parameters)], this, typed and typed.group("type"))
+        self.functions.append(f)
         return f
 
     def _read_names(self) -> None:
@@ -224,12 +393,12 @@ class Module:
             taken.add(position)
             opening = clean.find("(", position, span[0])
             found = _arguments(clean, opening) if opening >= 0 else None
-            self._add(name, position, self._function(lazy, span, clean[opening + 1:found[1] - 1] if found else "", {}))
+            self._add(name, position, self._function(name, lazy, span, (opening + 1, found[1] - 1) if found else (0, 0), {}))
         for m in _CLASS.finditer(clean):
             span = _block(clean, m.end())
             if span is None:
                 continue
-            made = self.classes[m.start()] = _Class(span, self, m.group("base"))
+            made = self.classes[m.start()] = _Class(m.group("name") or "", span, self, m.group("base"))
             if m.group("name"):
                 self._add(m.group("name"), m.start(), made)
         for m in _DECLARED.finditer(clean):  # in source order: a name given here can be used by the next line
@@ -237,7 +406,8 @@ class Module:
                 continue
             value = self._value(m.end())
             for imported, local in _js_clause(m.group("bound")) if value is not None else ():
-                found = value if imported == "default" else value.get(imported) if isinstance(value, _Space) else None
+                found = (value if imported == "default" else value.get(imported) if isinstance(value, _Space) else
+                         _Later(self, m.end(), imported) if isinstance(value, _Later) else None)
                 if found is not None:
                     taken.add(m.start())
                     self._add(local, m.start(), found)
@@ -246,13 +416,17 @@ class Module:
             if isinstance(of, _Class):
                 taken.add(m.start())
                 self._add(m.group("name"), m.start(), _Object(of))
-        for m in re.finditer(r"(?<![\w$.])(?P<name>[\w$]+)\s*=\s*(?=(?:await\s+)?new\s)", clean):
-            before = clean[max(0, m.start() - 8):m.start()]
-            if re.search(r"\b(?:const|let|var)\s+$", before):
+        variables: dict[str, list[int]] = {}
+        for m in re.finditer(r"\b(?:let|var)\s+([\w$]+)", clean):
+            variables.setdefault(m.group(1), []).append(m.start())
+        for m in re.finditer(r"(?<![\w$.])(?P<name>[\w$]+)\s*=\s*(?=(?:await\s+)?[\w$.]+\s*[\w$.]*\s*[(<])", clean) if variables else ():
+            if m.group("name") not in variables or re.search(r"\b(?:const|let|var)\s+$", clean[max(0, m.start() - 8):m.start()]):
                 continue
-            declared = [_innermost_block(clean, self.blocks, d.start()) for d in re.finditer(rf"\b(?:let|var)\s+{re.escape(m.group('name'))}\b", clean)]
+            declared = [_innermost_block(clean, self.blocks, d) for d in variables[m.group("name")]]
             around = [b for b in declared if b[0] <= m.start() < b[1]]
             value = self._value(m.end()) if around else None
+            if isinstance(value, _Later):
+                value.assigned = True
             if value is not None:  # `cart = new CartPage(page)` before each test: the block is the one that declares it
                 self._add(m.group("name"), m.start(), value, max(around))
         for m in re.finditer(r"\b(?:const|let|var)\s+(?P<bound>\{[^}]*\}|\[[^\]]*\]|[\w$]+)", clean) if self.entries else ():
@@ -271,14 +445,39 @@ class Module:
             this, own = {"this": _Object(made), "super": _Object(made.parent) if made.parent else None}, {"this": made}
             for name, lazy, parameters, body in _js_members(clean, start + 1, end - 1):
                 static = re.search(rf"\bstatic\s+(?:async\s+)?{re.escape(name)}\s*(?:<[^()]*>)?\s*(?:[:=][^;{{}}]*)?\(?$", clean[start:parameters[0]])
-                f = self._function(lazy, body, clean[slice(*parameters)], own if static else this)
+                f = self._function(name, lazy, body, parameters, own if static else this)
                 (made.statics if static else made.methods)[name] = f
             for m in [*re.finditer(r"\bthis\.(?P<name>#?[\w$]+)\s*(?P<given>=)(?![=>])\s*", clean[start:end]), *_FIELD.finditer(clean[start:end]),
                       *_PROPERTY.finditer(clean[start:end])]:
                 typed = self._dotted(m.group("type"), position) if m.groupdict().get("type") else None
                 value = _Object(typed) if isinstance(typed, _Class) else self._value(start + m.end()) if m.groupdict().get("given") else None
-                if isinstance(value, (_Object, _Space)) and m.group("name") not in made.methods:
-                    made.fields[m.group("name")] = value
+                if isinstance(value, (_Object, _Space, _Later)) and m.group("name") not in made.methods:
+                    if not isinstance(value, _Later) or m.group("name") not in made.fields:
+                        made.fields[m.group("name")] = value
+                    self.later += [(made.fields, m.group("name"), this)] if isinstance(value, _Later) else []
+
+    def _read_returned(self) -> None:
+        """Reads what waited for the functions of the file to be known. What is still unknown may depend on what the code
+        that holds it is handed, and stays for ``reached``."""
+        self.ready = True
+        for held, name, this in self.later:
+            value = self._now(held.get(name), this)
+            if value is None:
+                held.pop(name, None)
+            else:
+                held[name] = value
+        for assigned in (True, False):
+            for found in self.entries.values():
+                for i, (at, block, value) in reversed([*enumerate(found)]):
+                    if isinstance(value, _Later) and value.home is self and value.assigned == assigned:
+                        known = self._now(value)
+                        if known is not None:
+                            found[i] = (at, block, known)
+                        elif assigned:
+                            del found[i]
+
+    def _read_fixtures(self) -> None:
+        clean = self.clean
         for out, base, position, (low, high) in self.fixtures:
             inherited = self._dotted(base, position)
             out.update(inherited if out is not self.used and isinstance(inherited, _Fixtures) else {})
@@ -295,7 +494,7 @@ class Module:
     # what the file offers another
 
     def _module(self, spec: str) -> _Space | None:
-        path = support_file(self.path.parent, spec, self.root) if spec.startswith(".") else None
+        path = support_file(self.path.parent, spec, self.root, self.cache)
         if path is None:
             return None
         return (self.cache.get(path) or Module(path, self.root, self.cache)).exports
@@ -303,7 +502,7 @@ class Module:
     def _read_exports(self) -> None:
         clean, out = self.clean, self.exports
         for name, found in self.entries.items():
-            top = [e[2] for e in found if e[1] == self.whole]
+            top = [e[2] for e in found if e[1] == self.whole and not isinstance(e[2], _Later)]
             if top and top[-1] is not None:
                 out[name] = top[-1]
         for m in _FROM.finditer(clean):
@@ -338,19 +537,26 @@ class Module:
         what a runner gives by parameter name. What the code declares itself is read in place, with the code."""
         start, end = span
         words = set(_WORD.findall(self.clean, start, end))
+        given = {**self._parameters(parameters, start, handed), **(this or {})}
         names = {name: self.lookup(name, start, end) for name in words & self.entries.keys()}
-        for low, high in _top_level_items(parameters, 0, len(parameters)):
-            item = parameters[low:high].strip()
-            if item.startswith("{"):
-                names.update({local: (handed or {}).get(asked) for asked, local in _js_clause(re.sub(r"=[^,}]*", "", item))})
-            elif one := re.match(rf"(?:(?:private|public|protected|readonly)\s+)*([\w$]+)\s*\??(?::\s*{_TYPE})?", item):
-                typed = self._dotted(one.group("type"), start) if one.group("type") else None
-                names[one.group(1)] = _Object(typed) if isinstance(typed, _Class) else None
         out = []
-        for name, value in {**names, **(this or {})}.items():
+        for name, value in {**names, **given}.items():
+            value = self._now(value, given)
             origin = value.of if isinstance(value, _Object) else value
             if name in words and not (name != "this" and getattr(origin, "home", None) is self and start <= origin.span[0] < end):
                 out += _reach(re.escape(name), value, words)
+        return out
+
+    def _parameters(self, parameters: str, position: int, handed: dict | None = None) -> dict:
+        """What the parameters of a function stand for: an object of the class a type names, or what the runner hands over."""
+        out: dict = {}
+        for low, high in _top_level_items(parameters, 0, len(parameters)):
+            item = parameters[low:high].strip()
+            if item.startswith("{"):
+                out.update({local: (handed or {}).get(asked) for asked, local in _js_clause(re.sub(r"=[^,}]*", "", item))})
+            elif one := re.match(rf"(?:(?:private|public|protected|readonly)\s+)*([\w$]+)\s*\??(?::\s*{_TYPE})?", item):
+                typed = self._dotted(one.group("type"), position) if one.group("type") else None
+                out[one.group(1)] = _Object(typed) if isinstance(typed, _Class) else None
         return out
 
     def helpers(self, test: str, span: tuple[int, int], parameters: str) -> dict[str, bool]:
@@ -383,21 +589,81 @@ def _file(folder: Path, spec: str) -> Path | None:
     return next((c for c in candidates if c.suffix in _SUFFIXES and c.is_file()), None)
 
 
-def support_file(folder: Path, spec: str, root: Path) -> Path | None:
-    """The project's test-support file a relative import names, or None: a file in a test folder, one named after tests,
-    or one that takes something from a test library. Product modules are not followed: a product function that asserts an
+_CONFIGS = ("tsconfig.json", "jsconfig.json")
+
+
+def _config(path: Path, root: Path, seen: tuple[Path, ...] = ()) -> dict:
+    """`baseUrl` and `paths` of a TypeScript configuration, its own or those of the ones it extends or refers to; the
+    folders they start from are made absolute. A file that cannot be read says nothing."""
+    path = Path(os.path.normpath(path))
+    if path in seen or len(seen) > 8 or root not in path.parents:
+        return {}
+    try:
+        text = _strip_strings_and_comments(path.read_text(encoding="utf-8-sig", errors="replace"), strings=False)
+        config = json.loads(re.sub(r",(?=\s*[}\]])", "", text))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(config, dict):
+        return {}
+
+    def others(names) -> list[dict]:
+        named = [n for n in names if isinstance(n, str) and n.startswith(".")]
+        found = [path.parent / n for n in named]
+        return [_config(f / "tsconfig.json" if f.is_dir() else f if f.suffix == ".json" else f.with_name(f.name + ".json"), root, (*seen, path)) for f in found]
+
+    extended, out = config.get("extends"), {}
+    for other in others(extended if isinstance(extended, list) else [extended]):
+        out.update(other)
+    options = config.get("compilerOptions")
+    options = options if isinstance(options, dict) else {}
+    if isinstance(options.get("baseUrl"), str):
+        out["base"] = path.parent / options["baseUrl"]
+    if isinstance(options.get("paths"), dict):
+        out["paths"] = {alias: [t.replace("${configDir}", ".") for t in targets if isinstance(t, str)]
+                        for alias, targets in options["paths"].items() if isinstance(targets, list)}
+        out["from"] = out.get("base", path.parent)
+    if not out:  # a file that only lists the projects of the folder
+        references = config.get("references")
+        for other in others(r.get("path") for r in references if isinstance(r, dict)) if isinstance(references, list) else ():
+            out = {**other, **out}
+    return out
+
+
+def _named_file(folder: Path, spec: str, root: Path, cache: dict) -> Path | None:
+    """The file an import names: by a relative path, or as the closest `tsconfig.json` (or `jsconfig.json`) reads it."""
+    if spec.startswith("."):
+        return _file(folder, spec)
+    if ("config", folder) not in cache:
+        inside = [p for p in (folder, *folder.parents) if p == root or root in p.parents]
+        found = next((p / name for p in inside for name in _CONFIGS if (p / name).is_file()), None)
+        cache["config", folder] = _config(found, root) if found else {}
+    config = cache["config", folder]
+    matching = []
+    for alias in config.get("paths", ()):
+        before, star, after = alias.partition("*")
+        if spec == alias if not star else len(spec) >= len(before + after) and spec.startswith(before) and spec.endswith(after):
+            matching.append((not star, len(before), alias, spec[len(before):len(spec) - len(after)] if star else ""))
+    if matching:  # an exact name first, then the longest beginning
+        *_, alias, rest = max(matching)
+        return next((f for t in config["paths"][alias] if (f := _file(config["from"], t.replace("*", rest)))), None)
+    return _file(config["base"], spec) if "base" in config and spec else None
+
+
+def support_file(folder: Path, spec: str, root: Path, cache: dict) -> Path | None:
+    """The project's test-support file an import names, or None: a file in a test folder, one named after tests, or one
+    that takes something from a test library. Product modules are not followed: a product function that asserts an
     invariant is not an oracle of the test that calls it (as in the Python reader)."""
-    found = _file(folder, spec)
+    found = _named_file(folder, spec, root, cache)
     try:
         parts = found.relative_to(root).parts if found else ()
     except ValueError:
         return None
     if not parts:
         return None
-    return found if _SUPPORT_DIRS & set(parts[:-1]) or re.match(r"test|spec", parts[-1], re.I) or _uses_a_test_library(found) else None
+    return found if _SUPPORT_DIRS & set(parts[:-1]) or re.match(r"test|spec", parts[-1], re.I) or _uses_a_test_library(found, root, cache) else None
 
 
-def _uses_a_test_library(path: Path, depth: int = 0) -> bool:
+def _uses_a_test_library(path: Path, root: Path, cache: dict, depth: int = 0) -> bool:
     """Whether a file imports a test library, itself or through the page object it extends or hands over."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -407,5 +673,5 @@ def _uses_a_test_library(path: Path, depth: int = 0) -> bool:
         return True
     if depth > 2 or not (_FROM.search(text) or re.search(r"\bclass\s[^{]*\bextends\b", text)):
         return False
-    specs = re.findall(r"(?:\bfrom|\brequire\()\s*[\"'](\.[^\"']*)[\"']", text)
-    return any(_uses_a_test_library(found, depth + 1) for found in (_file(path.parent, spec) for spec in specs) if found)
+    specs = re.findall(r"(?:\bfrom|\brequire\()\s*[\"']([^\"']+)[\"']", text)
+    return any(_uses_a_test_library(found, root, cache, depth + 1) for found in (_named_file(path.parent, spec, root, cache) for spec in specs) if found)

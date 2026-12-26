@@ -1,6 +1,7 @@
 """Which calls of a Kotlin or Java test reach a check written elsewhere: a method of a page object or a robot, a function
 of a base test, an extension or a top-level function, in any file of the project's test sources that the test's file can
-name. Lexical, like the reader that uses it: an object whose class the code does not say is not followed."""
+name. An object a function returns is of the class the function declares, or makes. Lexical, like the reader that uses it: an
+object whose class the code does not say is not followed."""
 
 from __future__ import annotations
 
@@ -8,7 +9,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .test_facts import ANY_OBJECT, CHAIN, PAREN, _arguments, _block, _expression_end, _jvm_checks, _strip_strings_and_comments, _top_level_items
+from .test_facts import (_JVM_ASSERT, ANY_OBJECT, CHAIN, PAREN, _arguments, _block, _expression_end, _jvm_checks, _strip_strings_and_comments,
+                         _top_level_items, paparazzi_rules, states_what_it_needs)
 
 _IMPORT = re.compile(r"(?m)^\s*import\s+(?P<static>static\s+)?(?P<name>[\w.]+?)(?P<all>\.\*)?(?:\s+as\s+(?P<alias>\w+))?\s*;?\s*$")
 _CLASS = re.compile(r"(?<![.:\w])(?P<companion>companion\s+)?(?:class|object|interface|record)\s+(?P<name>[A-Z]\w*)\s*(?:<[^{(]*?>)?"
@@ -23,7 +25,8 @@ _WORD = re.compile(r"\w+")
 _TYPE = r"(?P<type>[A-Z][\w.]*)(?:<[^;()=]*?>)?\??"
 _KOTLIN_NAMES = re.compile(rf"\b(?:val|var)\s+(?P<name>\w+)\s*(?::\s*{_TYPE}|:[^=\n]*)?\s*(?P<given>=|by\s+lazy\s*(?:{PAREN})?\s*\{{)?")
 _JAVA_NAMES = re.compile(rf"(?<![\w.]){_TYPE}\s+(?P<name>\w+)\s*(?=[=;])|\bvar\s+(?P<name2>\w+)\s*(?P<given>=)")
-_MADE = re.compile(rf"\s*(?:new\s+)?(?P<name>[A-Z]\w*)\s*(?:<[^()]*?>)?\s*{PAREN}")
+_FIRST = re.compile(r"\s*(?P<open>\()?\s*(?:this\s*\.\s*)?(?:new\s+)?(?P<name>\w+)[^\S\n]*(?:<[^()=;]*?>[^\S\n]*)?(?P<call>\()?")
+_NEXT = re.compile(r"(?:!!|\s*\?)?\s*\.\s*(?P<name>\w+)[^\S\n]*(?:<[^()=;]*?>[^\S\n]*)?(?P<call>[({])?")
 _SCOPE = re.compile(rf"(?<![\w.$])(?:with\s*\(\s*(?:this\.)?(?P<with>\w+)|(?:this\s*\.\s*)?(?P<on>\w+)(?:\s*{PAREN})?{CHAIN}\s*\??\.\s*(?:apply|run|also|let))\s*(?:{PAREN})?[^{{}}\n]*?\{{")
 
 
@@ -33,6 +36,8 @@ class Function:
     owner: "_Class | None"
     parameters: str
     span: tuple[int, int]
+    name: str = ""
+    result: str | None = None  # the type it declares
     block: str | None = None  # the class whose methods a lambda argument is written against: `fun cart(block: CartRobot.() -> Unit)`
     checks: bool = False
     calls: list["Function"] = field(default_factory=list)
@@ -64,7 +69,8 @@ class _Class:
         out: dict[str, _Class | None] = {}
         for owner in reversed(self.lineage()):
             if owner.fields is None:
-                owner.fields = owner.file.declared(owner.parameters) | owner.file.declared(owner.file.surface(owner), owner.span[0])
+                owner.fields = {}  # a field made by a function that reads the field
+                owner.fields = owner.file.declared(owner.parameters) | owner.file.declared(owner.file.surface(owner), owner.span[0], owner)
             out.update(owner.fields)
         return out
 
@@ -72,7 +78,7 @@ class _Class:
 class _File:
     def __init__(self, sources: "TestSources", path: Path, text: str):
         self.sources, self.path, self.text, self.clean = sources, path, text, _strip_strings_and_comments(text)
-        self.kotlin = path.suffix == ".kt"
+        self.kotlin, self.shots = path.suffix == ".kt", paparazzi_rules(self.clean)
         package = re.search(r"(?m)^\s*package\s+([\w.]+)", self.clean)
         self.package = package.group(1) if package else ""
         self.imported: dict[str, str] = {}
@@ -100,7 +106,7 @@ class _File:
             if not self.kotlin and m.group("type").split("<")[0] in _NOT_A_TYPE:
                 continue
             found = _arguments(self.clean, m.end() - 1)
-            opening = found and re.compile(r"\s*(?::\s*[\w.<>?, ]+)?\s*(?:throws\s+[\w., ]+)?\s*(?=[={])").match(self.clean, found[1])
+            opening = found and re.compile(r"\s*(?::\s*(?P<type>[\w.<>?, ]+))?\s*(?:throws\s+[\w., ]+)?\s*(?=[={])").match(self.clean, found[1])
             if not opening or self.clean[opening.end()] == "=" and not self.kotlin:
                 continue
             at = opening.end()
@@ -110,7 +116,8 @@ class _File:
             parameters = self.clean[m.end():found[1] - 1]
             block = re.search(r":\s*(?:suspend\s+)?([A-Z][\w.]*)\.\(\s*\)\s*->", parameters)
             owner = min((c for c in self.classes if c.span[0] < m.start() < c.span[1]), key=lambda c: c.span[1] - c.span[0], default=None)
-            f = Function(self, owner, parameters, span, block and block.group(1))
+            result = (opening.group("type") or "").strip() if self.kotlin else m.group("type")
+            f = Function(self, owner, parameters, span, m.group("name"), result.rstrip("?") or None, block and block.group(1))
             self.functions.append((m.group("name"), f))
             if self.kotlin and m.group("receiver"):
                 sources.extensions.setdefault((self.package, m.group("name")), []).append(f)
@@ -161,15 +168,66 @@ class _File:
                 return found.all_methods()[member]
         return None
 
-    def declared(self, code: str, at: int | None = None) -> dict[str, _Class | None]:
+    def result(self, f: Function) -> _Class | None:
+        """The class of what a function returns: the one it declares, or that of the expression it is."""
+        file = f.file
+        if f.result or not file.kotlin or file.clean[f.span[0]] == "{":
+            return file.named(f.result) if f.result else None
+        if id(f) not in self.sources.results:
+            self.sources.results[id(f)] = None  # a function that returns itself through another
+            if self.sources.depth < 20:  # one function after the other: nobody writes more
+                self.sources.depth += 1
+                self.sources.results[id(f)] = file.made(file.clean, f.span[0], file._parameters(f.parameters), f.owner)
+                self.sources.depth -= 1
+        return self.sources.results[id(f)]
+
+    def function(self, name: str, owner: _Class | None) -> Function | None:
+        """What a call by a simple name runs: a method of the class around it, or a function of the test sources."""
+        return owner and owner.all_methods().get(name) or self.find(self.sources.top_level, name) or self.imported_member(name)
+
+    def made(self, code: str, at: int, names: dict[str, _Class | None], owner: _Class | None) -> _Class | None:
+        """The class of the object an expression gives: `CartRobot(rule).open()`, `createCart()`, `cart.checkout()`."""
+        first = _FIRST.match(code, at)
+        if first is None or first.group("name") in ("if", "when", "try", "switch"):
+            return None
+        name, end, sure = first.group("name"), first.end(), False
+        if first.group("call"):
+            found = _arguments(code, end - 1)
+            f = None if name[:1].isupper() else self.function(name, owner)
+            c, sure = self.named(name) if name[:1].isupper() else f and self.result(f), True
+            end = found[1] if found else len(code)
+        elif name[:1].isupper():
+            c = self.named(name)
+        else:
+            c = names[name] if name in names else owner.all_fields().get(name) if owner else None
+        if first.group("open"):
+            end = (_arguments(code, first.start("open")) or (None, len(code)))[1]
+        while link := _NEXT.match(code, end):
+            name, end = link.group("name"), link.end()
+            if link.group("call"):
+                close = (_arguments(code, end - 1) or (None, None))[1] if link.group("call") == "(" else (_block(code, end - 1) or (None, None))[1]
+                if close is None:
+                    return None
+                end = close
+                if name in ("apply", "also"):
+                    end = (_block(code, end) or (0, end))[1] if code[end:].lstrip()[:1] == "{" else end
+                    continue
+                f = c.all_methods().get(name) if c else None
+                f = f or next(iter(self.find(self.sources.extensions, name) or ()), None)
+                c = self.result(f) if f and (self.result(f) or not sure) else c if sure else None  # a page object's methods return the object
+            else:
+                c, sure = c.all_fields().get(name) if c else None, False
+        return c
+
+    def declared(self, code: str, at: int | None = None, owner: _Class | None = None) -> dict[str, _Class | None]:
         """Name -> class of the variables or parameters ``code`` declares; None for one that is something else. ``at`` is
         where the code is in the file, when its brackets were blanked."""
         out: dict[str, _Class | None] = {}
         whole, base = (self.clean, at) if at is not None else (code, 0)
         for m in (_KOTLIN_NAMES if self.kotlin else _JAVA_NAMES).finditer(code):
-            made = _MADE.match(whole, base + m.end()) if m.group("given") else None
-            typed = m.group("type") or made and made.group("name")
-            out[m.group("name") or m.group("name2")] = self.named(typed) if typed else None
+            typed = m.group("type")
+            out[m.group("name") or m.group("name2")] = (self.named(typed) if typed else
+                                                       self.made(whole, base + m.end(), out, owner) if m.group("given") else None)
         return out
 
     def _parameters(self, code: str) -> dict[str, _Class | None]:
@@ -180,20 +238,33 @@ class _File:
                 out[m.group("name")] = self.named(m.group("type"))
         return out
 
+    def given_names(self, parameters: str) -> set[str]:
+        found = (re.search(r"(\w+)\s*:" if self.kotlin else r"(\w+)\s*$", parameters[low:high]) for low, high in _top_level_items(parameters, 0, len(parameters)))
+        return {m.group(1) for m in found if m}
+
     def reached(self, span: tuple[int, int], parameters: str, owner: _Class | None) -> list[tuple[str, Function]]:
         """(pattern of a call, function) for each function of the test sources the code of ``span`` can call by a name it has."""
         code = self.clean[slice(*span)]
         words = set(_WORD.findall(code))
         fields = owner.all_fields() if owner else {}
-        names = {name: c for name, c in {**fields, **self._parameters(parameters), **self.declared(code)}.items() if name in words}
+        names = {name: c for name, c in {**fields, **self._parameters(parameters), **self.declared(code, span[0], owner)}.items() if name in words}
         types = {word: c for word in words if word[:1].isupper() and (c := self.named(word)) is not None}
         out: list[tuple[str, Function]] = []
 
         def through(at: str, c: _Class, depth: int = 0) -> None:
-            out.extend((rf"{at}\s*[?!]*\.\s*{name}", f) for name, f in c.all_methods().items() if name in words)
+            for name, f in c.all_methods().items():
+                if name in words:
+                    out.append((rf"{at}\s*[?!]*\.\s*{name}", f))
+                    returned(rf"{at}\s*[?!]*\.\s*{name}", f, c, depth)
             for name, part in c.all_fields().items() if depth < 2 else ():
                 if part and name in words:
                     through(rf"{at}\s*[?!]*\.\s*{name}", part, depth + 1)
+
+        def returned(at: str, f: Function, c: _Class | None = None, depth: int = 0) -> None:
+            """`createCart().checkTotal(3)`, `cart.checkout().checkDone()`: the methods of what a function returns."""
+            made = self.result(f) if depth < 3 else None
+            if made and made is not c:
+                through(rf"{at}\s*{PAREN}{CHAIN}?", made, depth + 1)
 
         for name, c in names.items():
             if c:
@@ -203,7 +274,9 @@ class _File:
         # inside `with(cart) { … }`, `cart.apply { … }` and `cartRobot { … }` its methods are called by their own names
         inside = [owner] if owner else []
         for m in _SCOPE.finditer(code) if self.kotlin else ():
-            c = names.get(m.group("with") or m.group("on")) or types.get(m.group("with") or m.group("on"))
+            on = m.group("with") or m.group("on")
+            f = self.function(on, owner) if on not in names and on not in types else None
+            c = names.get(on) or types.get(on) or f and self.result(f)
             if c:
                 inside.append(c)
                 if "it" in words:
@@ -219,13 +292,18 @@ class _File:
                 continue
             seen.append(c)
             methods = c.all_methods()
-            out += [(rf"(?:this\s*\.\s*)?{name}", f) for name, f in methods.items() if name in words]
+            for name, f in methods.items():
+                if name in words:
+                    out.append((rf"(?:this\s*\.\s*)?{name}", f))
+                    returned(rf"(?:this\s*\.\s*)?{name}", f, c)
             blocks = [f for name, f in methods.items() if name in words and f.block]
         for word in words:
             f = self.find(self.sources.top_level, word) or self.imported_member(word)
             if f:
                 out.append((word, f))
+                returned(word, f)
             for f in self.find(self.sources.extensions, word) or ():
+                returned(rf"\w+(?:\s*{PAREN})?{CHAIN}?\s*[?!]*\.\s*{word}", f)
                 out += [(rf"\w+(?:\s*{PAREN})?{CHAIN}?\s*[?!]*\.\s*{word}", f), (word, f)]  # `cart.isRight()`, or `isRight()` on the scope it runs in
         return out
 
@@ -239,10 +317,13 @@ class TestSources:
         self.classes: dict[tuple[str, str], _Class] = {}
         self.top_level: dict[tuple[str, str], Function] = {}
         self.extensions: dict[tuple[str, str], list[Function]] = {}
+        self.results: dict[int, _Class | None] = {}
+        self.depth = 0
         self.files = {path: _File(self, path, text) for path, text in texts.items()}
         functions = [f for file in self.files.values() for _, f in file.functions]
         for f in functions:
-            f.checks = any(True for _ in _jvm_checks(f.file.text[slice(*f.span)]))
+            f.checks = (any(True for _ in _jvm_checks(f.file.text[slice(*f.span)], f.file.shots)) and not
+                        states_what_it_needs(f.file.clean, f.span, f.name, f.file.given_names(f.parameters), f.owner.name if f.owner else None, _JVM_ASSERT))
         for f in functions:
             if not f.checks:
                 f.calls = [g for pattern, g in f.file.reached(f.span, f.parameters, f.owner)

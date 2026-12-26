@@ -265,12 +265,15 @@ _NODE_METHODS = _NODE_EQUALITY | {"ok", "notEqual", "notStrictEqual", "notDeepEq
 _NODE_MODULE = r"[\"'](?:node:)?assert(?:/strict)?[\"']"
 _NODE_IMPORT = re.compile(rf"\bimport\s+(?P<names>[^;\"'()=]+?)\s*\bfrom\s*{_NODE_MODULE}|"
                           rf"\b(?:const|let|var)\s+(?P<bound>\{{[^}}]*\}}|[\w$]+)\s*=\s*(?:require|await\s+import)\(\s*{_NODE_MODULE}\s*\)(?:\.(?P<member>\w+))?")
+# `const { equal } = assert` and `const same = assert.equal`: the whole right side is the module or one of its members
+_NODE_TAKEN = re.compile(r"\b(?:const|let|var)\s+(?P<bound>\{[^}]*\}|[\w$]+)\s*=\s*(?P<module>t\.assert|[\w$]+)(?:\.strict\b)?"
+                         r"(?:\.(?P<member>\w+))?[ \t]*(?=[;,}\n]|$)")
 _NODE_NAMES = {"assert": "", "t.assert": ""}  # local name -> the method it is, "" for the module itself
 
 
 def _node_names(text: str, clean: str) -> dict[str, str]:
-    """The names a file gives to Node's `assert` module and to its methods, read from its imports and requires."""
-    if not re.search(_NODE_MODULE, text):
+    """The names a file gives to Node's `assert` module and to its methods, read from its imports, its requires and what it then takes from the module."""
+    if not re.search(_NODE_MODULE + r"|=\s*(?:t\.)?assert\b", text):
         return _NODE_NAMES
     names = dict(_NODE_NAMES)
 
@@ -280,18 +283,23 @@ def _node_names(text: str, clean: str) -> dict[str, str]:
         elif imported in _NODE_METHODS:  # AssertionError, a type: not a check
             names[local] = imported
 
-    code = _strip_strings_and_comments(text, strings=False)
-    for m in _NODE_IMPORT.finditer(code):
-        clause = m.group("names") or m.group("bound")
-        if clean[m.start()] != code[m.start()] or re.match(r"type\s+[\w${*]", clause):
-            continue  # an import written inside a string, or one that brings only types
+    def bind_all(clause: str, member: str) -> None:
         braces = re.search(r"\{([^}]*)\}", clause)
         for item in braces.group(1).split(",") if braces else ():
             imported, *alias = re.split(r"\s+as\s+|\s*:\s*", item.strip())
             bind(alias[0] if alias else imported, imported)
         whole = re.match(r"(?:\*\s*as\s+)?([\w$]+)", clause)  # the default import, `* as name` or `const name =`
         if whole:
-            bind(whole.group(1), m.group("member") or "")
+            bind(whole.group(1), member)
+
+    code = _strip_strings_and_comments(text, strings=False)
+    for m in _NODE_IMPORT.finditer(code):
+        clause = m.group("names") or m.group("bound")
+        if clean[m.start()] == code[m.start()] and not re.match(r"type\s+[\w${*]", clause):
+            bind_all(clause, m.group("member") or "")  # not an import inside a string, nor one that brings only types
+    for m in _NODE_TAKEN.finditer(clean):  # in source order: a name taken here can be the module of the next line
+        if names.get(m.group("module")) == "":
+            bind_all(m.group("bound"), m.group("member") or "")
     names.pop("", None)
     return names
 

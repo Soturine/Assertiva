@@ -442,6 +442,47 @@ def test_every_fixed_note_of_the_engine_is_translated():
     assert not [(key, text) for key, text in notes if text and not narrate(text)]
 
 
+def _every_effectiveness_note():
+    from assertiva.adapters.api_collections import LIMITS as COLLECTIONS
+    from assertiva.adapters.hurl import LIMITS as HURL
+    from assertiva.adapters.test_facts import LIMITS
+    from assertiva.effectiveness import FALSE_GREEN_SMELLS, SMELL_NOTES, TestFacts as Facts, candidates
+
+    facts = [Facts("t::smells", "t.py", "python", smells=(*FALSE_GREEN_SMELLS, *SMELL_NOTES)),
+             Facts("t::weak", "t.py", "python", oracles=("TRUTHY", "STATUS_ONLY")),
+             Facts("t::a", "t.py", "python", oracles=("VALUE",), body_signature="same"),
+             Facts("t::b", "t.py", "python", oracles=("VALUE",), body_signature="same"),
+             Facts("t::rows", "t.py", "python", oracles=("VALUE",), parameters=("1, 2", "1, 2")),
+             Facts("t::computed", "t.py", "python", oracles=("VALUE",), parameters=("new()", "new()"), parameter_expressions=("new()",)),
+             *(Facts(f"t::{level}", "t.py", "python", oracles=("VALUE",), declared_level=level, boundaries=("HTTP",), simulated=("HTTP",))
+               for level in ("INTEGRATION", "E2E"))]
+    found = candidates(facts)
+    assert {c.kind for c in found} == {"FALSE_GREEN", "WEAK_ORACLE", "FIDELITY_MISMATCH", "REDUNDANCY", "DUPLICATE_CASES", "SMELL"}
+    return found, [*(t for texts in LIMITS.values() for t in texts), *COLLECTIONS, *HURL]
+
+
+def test_every_note_about_what_the_tests_prove_is_translated():
+    found, limits = _every_effectiveness_note()
+    texts = {t for c in found for t in (c.shows, c.why, c.resolve_with, c.recommendation)} | set(limits)
+    assert len(texts) > 40
+    pairs = {t: narrate(t) for t in texts}
+    assert not sorted(t for t, pair in pairs.items() if pair is None)
+    assert all(pair[0] == t and pair[1] != t for t, pair in pairs.items())  # the English page says what the engine wrote
+
+
+def test_the_effectiveness_panel_shows_its_notes_in_portuguese():
+    from dataclasses import asdict
+
+    from assertiva.report_html import _R, _effectiveness
+
+    found, limits = _every_effectiveness_note()
+    page = _effectiveness(_R({"test_effectiveness": {"languages": {"python": {"tests": 8, "limitations": limits}}, "dimensions": {},
+                                                     "candidates": [asdict(c) for c in found]}}, "pt-BR"))
+    assert "raw-text" not in page
+    for c in found:
+        assert html_lib.escape(narrate(c.why)[1]) in page, c.why
+
+
 # --- evidence, delta and metrics ---------------------------------------------------------------
 
 def test_delta_leads_with_movement_and_collapses_unchanged_metrics():
@@ -604,6 +645,16 @@ def _shape(node):
     return None
 
 
+def _listed_texts(node):
+    """The sentences written in a list or tuple, also one chosen by a condition; a name or a comprehension has none here."""
+    if isinstance(node, ast.IfExp):
+        return [*_listed_texts(node.body), *_listed_texts(node.orelse)]
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        return []
+    parts = [p for e in node.elts for p in ((e.body, e.orelse) if isinstance(e, ast.IfExp) else (e,))]
+    return [t for t in map(_shape, parts) if t and re.sub(r"[{}\s:;,.()|]", "", t)]
+
+
 def _engine_sentences():
     """Every literal sentence the engine writes into a limitation, a claim-boundary entry or a qualification summary."""
     assert any(PACKAGE.rglob("*.py")), PACKAGE
@@ -611,23 +662,48 @@ def _engine_sentences():
         if path.name.startswith("report"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Dict):  # {"limitations": ["..."]}
+                yield from (t for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value == "limitations" for t in _listed_texts(v))
+            if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):  # limitations = ["..."], state.limitations += ["..."]
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if any(getattr(t, "attr", getattr(t, "id", "")) == "limitations" for t in targets) and node.value is not None:
+                    yield from _listed_texts(node.value)
             if not isinstance(node, ast.Call):
                 continue
+            yield from (t for k in node.keywords if k.arg == "limitations" for t in _listed_texts(k.value))
             args, f = [], node.func
             if isinstance(f, ast.Attribute) and f.attr == "append":
                 target = f.value.attr if isinstance(f.value, ast.Attribute) else getattr(f.value, "id", "")
                 args = node.args[:1] if target in ("limitations", "observed", "not_evidenced") else []
             elif isinstance(f, ast.Name) and f.id == "_stage":
                 args = node.args[2:]
+            elif isinstance(f, ast.Name) and f.id in ("opaque_check", "unreadable_check"):  # a CI step nothing here can read
+                args = node.args[-1:]
+            elif isinstance(f, ast.Name) and f.id == "BudgetDecision":
+                args = node.args[2:3]
+            elif isinstance(f, ast.Name) and f.id == "SelectionReason":
+                args = node.args[:1]
+            elif isinstance(f, ast.Name) and f.id == "ReproductionPlan" and ast.unparse(node.args[0]) == "None":  # why nothing ran
+                args = node.args[2:3]
+            args = [a for arg in args for a in ((arg.body, arg.orelse) if isinstance(arg, ast.IfExp) else (arg,))]
             for arg in args:
                 text = _shape(arg)
                 if text and re.sub(r"[{}\s:;,.()|]", "", text):
                     yield text
 
 
+def _returned_reasons():
+    """The reason of each `return verdict, "reason"` of the functions that judge a failure's origin and a test's history."""
+    for name, function in (("failures.py", "origin"), ("history.py", "classify")):
+        tree = ast.parse((PACKAGE / name).read_text(encoding="utf-8"))
+        [body] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function]
+        yield from (_shape(n.value.elts[1]) for n in ast.walk(body) if isinstance(n, ast.Return) and isinstance(n.value, ast.Tuple))
+
+
 # Composed in two steps by the engine; each complete form has its own template.
 _COMPOSED = {
     "{}: static inventory is bounded source analysis, not native collection",
+    "pytest is not installed in {}{}",
     "{}: {} tests were deselected by the run's own filters; they are not evidenced",
     "all {} originally passing invocations still pass{}",
     "original tests no longer pass against the candidate: {}{}",
@@ -641,10 +717,29 @@ _RAW_BY_DESIGN = {"{} | not passing at runtime: {}", "{} | only type/status obse
 def test_every_engine_sentence_has_a_localized_template():
     norm = lambda t: re.sub(r"\{[^}]*\}", "{}", t)
     known = {norm(en) for en, _ in NARRATIVE}
-    sentences = {norm(s) for s in _engine_sentences()}
+    reasons = list(_returned_reasons())
+    assert len(reasons) >= 15 and all(reasons)
+    sentences = {norm(s) for s in [*_engine_sentences(), *reasons]}
     assert _COMPOSED | _RAW_BY_DESIGN <= sentences  # the exceptions still exist in the engine
     missing = sorted(s for s in sentences - _COMPOSED - _RAW_BY_DESIGN if s not in known)
     assert not missing, missing
+
+
+def test_a_portuguese_page_leaves_no_engine_note_in_english(calc_project):
+    write(calc_project / ".github" / "workflows" / "ci.yml",
+          "on: push\njobs:\n  test:\n    steps:\n      - uses: some/action@v1\n      - run: pytest\n  shared:\n    uses: org/repo/.github/workflows/w.yml@v1\n")
+    page = render_html(run_audit(calc_project), lang="pt-BR")
+    assert "a semântica da action é desconhecida" in page
+    assert not re.findall(r'class="[^"]*raw-text"[^>]*>([^<]*)<', page)
+
+
+@pytest.mark.parametrize("hint", [
+    "; Assertiva installs nothing",
+    "; the project declares it in the optional dependencies [test], [dev]: install them into that environment (or pass --python "
+    "an interpreter that has them); Assertiva installs nothing"])
+def test_the_missing_pytest_note_is_translated_with_and_without_the_hint(hint):
+    pair = narrate(f"pytest is not installed in C:/env/python.exe{hint}")
+    assert pair and pair[1].startswith("o pytest não está instalado em C:/env/python.exe;") and "Assertiva não instala nada" in pair[1]
 
 
 def test_every_fixed_recommendation_of_the_engine_is_translated():

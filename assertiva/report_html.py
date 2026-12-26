@@ -1871,8 +1871,8 @@ def _effectiveness(r: _R) -> str:
         cards.append(
             f'<li class="run"><div class="run-head"><span class="run-title"><code>{_e(c["kind"])}</code> <code class="raw">{_e(c.get("language"))}</code></span>'
             f'<span class="tech-label">{r.t("eff.basis." + (c.get("basis") or "UNKNOWN"))}</span></div>'
-            f'<dl class="kv"><dt>{r.t("eff.shows")}</dt><dd>{_e(c["shows"])}</dd><dt>{r.t("eff.why")}</dt><dd>{_e(c["why"])}</dd>'
-            f'<dt>{r.t("eff.resolve")}</dt><dd>{_e(c["resolve_with"])}</dd><dt>{r.t("eff.recommend")}</dt><dd>{_e(c["recommendation"])}</dd></dl>'
+            f'<dl class="kv"><dt>{r.t("eff.shows")}</dt><dd>{r.narr(c["shows"])}</dd><dt>{r.t("eff.why")}</dt><dd>{r.narr(c["why"])}</dd>'
+            f'<dt>{r.t("eff.resolve")}</dt><dd>{r.narr(c["resolve_with"])}</dd><dt>{r.t("eff.recommend")}</dt><dd>{r.narr(c["recommendation"])}</dd></dl>'
             f'<p class="tech-label">{r.t("eff.affected")}</p><ul class="list">{tests}</ul></li>')
     body = table + f'<dl class="kv">{kv}</dl>' + (f'<ul class="runs">{"".join(cards)}</ul>' if cards else r.t("eff.none", tag="p", cls="empty"))
     return _panel(r, "effectiveness", "eff.title", r.t("eff.summary", n=len(data.get("candidates") or []), m=len(languages)), body, "eff.lead")
@@ -2011,7 +2011,7 @@ def _selection(r: _R) -> str:
         return ""
     counts = selection["counts"]
     rows = "".join(
-        f'<tr><th scope="row"><code>{_e(test)}</code></th><td {r.label_attr("sel.reason")} class="raw-text" lang="en">{_e(reasons[0]["reason"])}</td>'
+        f'<tr><th scope="row"><code>{_e(test)}</code></th><td {r.label_attr("sel.reason")}>{r.narr(reasons[0]["reason"])}</td>'
         f'<td {r.label_attr("sel.tier")}><code>{_e(reasons[0]["tier"] or reasons[0]["trigger"] or "")}</code></td>'
         f'<td {r.label_attr("sel.path")}><code>{_e(" → ".join(reasons[0]["path"]))}</code></td></tr>'
         for test, reasons in sorted(selection["selected"].items())[:200]
@@ -2040,7 +2040,7 @@ def _history(r: _R) -> str:
         return _panel(r, "history", "hist.title", r.t("hist.unused"), r.items(history.get("limitations") or [], "hist.unused"))
     rows = "".join(
         f'<tr><th scope="row"><code>{_e(e["invocation_id"])}</code></th><td {r.label_attr("hist.stability")}>{r.pill(e["stability"])}</td>'
-        f'<td {r.label_attr("finding.evidence")} class="raw-text" lang="en">{_e(e["note"])}</td>'
+        f'<td {r.label_attr("finding.evidence")}>{r.narr(e["note"])}</td>'
         f'<td {r.label_attr("hist.signature")}><code>{_e(e["failure_signature"] or "")}</code></td>'
         f'<td {r.label_attr("hist.failure")}>{_failure_cell(r, e)}</td></tr>'
         for e in history["invocations"]
@@ -2108,7 +2108,7 @@ def _failure_cell(r: _R, entry: dict) -> str:
         return ""
     since = f' · {r.t("hist.passed_before", rev=entry["passed_before_at"])}' if entry.get("passed_before_at") else ""
     return (f'<code>{_e(entry["novelty"])}</code> · <code>{_e(entry.get("origin") or "UNKNOWN")}</code>{since}'
-            f'<p class="muted raw-text" lang="en">{_e(entry.get("origin_basis") or "")}</p>')
+            + r.narr(entry.get("origin_basis") or "", tag="p", cls="muted"))
 
 
 def _artifact_summary(report: dict) -> Pair | None:
@@ -2194,7 +2194,7 @@ def _budget(r: _R) -> str:
     if not budget:
         return ""
     rows = "".join(f'<li class="budget-row">{r.pill(d["decision"])}<code class="budget-stage">{_e(d["stage"])}</code>'
-                   f'<span class="budget-reason raw-text" lang="en">{_e(d["reason"])}</span></li>' for d in budget["decisions"])
+                   f'{r.narr(d["reason"], cls="budget-reason")}</li>' for d in budget["decisions"])
     body = (f'<p class="meta-row">{r.t("budget.level", l=budget["level"], d=budget["depth"], m=budget["max_depth"])}</p><ul class="budget">{rows}</ul>')
     return _panel(r, "budget", "budget.title", r.t("budget.summary", n=len(budget["decisions"])), body, "budget.lead")
 

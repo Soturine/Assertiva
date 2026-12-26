@@ -14,6 +14,7 @@ import pytest
 
 from assertiva import cli
 from assertiva.assessment import AssessmentError, apply_assessment
+from assertiva.report_i18n import FINDINGS
 from assertiva.workspace import tree_fingerprint
 from conftest import write
 
@@ -290,7 +291,9 @@ def test_counts_and_verdict_use_effective_priority(two_weak, capsys):
         "scope": {"reviewed": 2, "of": 2}}]))
     page = render_html(out)
     attention = page[page.index('class="fact d-att"'):page.index('class="fact d-unk"')]
-    assert "Weak behavioral oracles" not in html_lib.unescape(attention)
+    title = FINDINGS["WEAK_ORACLE_SIGNAL"]["title"][0]
+    assert title in html_lib.unescape(page)  # the page still names it, among what was set aside
+    assert title not in html_lib.unescape(attention)
     assert "1 engine finding was reviewed and set aside" in html_lib.unescape(page)
 
 

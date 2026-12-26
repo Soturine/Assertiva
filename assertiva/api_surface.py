@@ -150,8 +150,8 @@ def removed_still_called(root: str | Path, test_files: list[str], contracts: lis
          "why": "matched by method and path against literal requests in test files and API collections; which of the two "
                 "compared documents the project implements is not verified"},
         severity="medium",
-        recommendation="if the removal ships, these tests (and the consumers they stand for) break: deprecate first or keep "
-                       "the operation; if it already shipped, move the tests to what replaces it")]
+        recommendation="If the removal ships, these tests (and the consumers they stand for) break: deprecate first or keep "
+                       "the operation; if it already shipped, move the tests to what replaces it.")]
 
 
 def surface(root: str | Path, test_files: list[str]) -> dict | None:
@@ -184,5 +184,5 @@ def findings(view: dict | None) -> list:
          "why": "matched by method and path against literal requests in test files and API collections; a URL built at runtime, "
                 "a generated client or an unknown wrapper is not seen, so a listed operation may still be called"},
         severity="info",
-        recommendation="add a test that calls each listed operation and checks its effect (not only its status), or record "
-                       "why it is out of scope")]
+        recommendation="Add a test that calls each listed operation and checks its effect (not only its status), or record "
+                       "why it is out of scope.")]

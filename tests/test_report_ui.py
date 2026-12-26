@@ -2,6 +2,7 @@
 accessibility, i18n, offline. These tests parse the rendered page; they do not test pixels or styling."""
 
 import ast
+import base64
 import copy
 import html as html_lib
 import json
@@ -14,7 +15,7 @@ import pytest
 import assertiva
 from assertiva.audit import run_audit
 from assertiva.report import _RECOMMENDATION, render_html
-from assertiva.report_html import narrate
+from assertiva.report_html import _rec_pair, _scope, narrate
 from assertiva.report_i18n import ACTIONS, FINDINGS, METRICS, UI
 from assertiva.report_narrative import NARRATIVE
 
@@ -241,6 +242,54 @@ def test_absence_of_findings_is_not_presented_as_success(calc_project):
     page_html = render_html(data)
     assert "That is not proof of absence" in html_lib.unescape(section(page_html, 'class="d-main"', "</div>"))
     assert 'data-i18n="findings.none"' in page_html and 'data-i18n="next.none"' in page_html
+
+
+# --- the opening: what a test panel shows, beside what it does not ----------------------------
+
+def _ran(report, passed, failed=0):
+    data = copy.deepcopy(report)
+    data["states"]["current"]["metrics"].update(
+        {"test_invocations": _metric(passed + failed, "CONTEXTUAL", tier="E0"), "passed": _metric(passed, "CONTEXTUAL", tier="E0"),
+         "failed": _metric(failed, "LOWER_IS_BETTER", tier="E0")})
+    return data
+
+
+def test_the_opening_is_green_only_when_every_test_that_ran_passed(report):
+    tone = lambda data: re.search(r'class="shown tone-(\w+)"', render_html(data)).group(1)
+    assert tone(report) == "unknown"  # nothing executed: the panel would be empty, and empty is not green
+    assert tone(_ran(report, 3)) == "pass"
+    assert tone(_ran(report, 3, failed=1)) == "fail"
+    shown = section(render_html(_ran(report, 3, failed=1), lang="pt-BR"), 'class="shown', "</section>")
+    assert "1 com falha ou erro" in shown and re.sub(r"<[^>]+>", "", section(shown, 'class="sh-value"', "</p>")).endswith("3/4")
+
+
+def test_every_examined_area_asks_a_plain_question_in_both_languages(report):
+    for index, lang in enumerate(("en", "pt-BR")):
+        page_html = html_lib.unescape(render_html(report, lang=lang))
+        for row in _scope(report):
+            assert UI["ask." + row["area"]][index] in section(page_html, f'id="scope-{row["area"]}"', "</li>")
+
+
+def test_the_same_words_are_said_once_with_a_count(report):
+    data = copy.deepcopy(report)
+    data["findings"] = [{"code": "WEAK_ORACLE_SIGNAL", "severity": "medium", "summary": FINDINGS["WEAK_ORACLE_SIGNAL"]["summary"][0],
+                         "id": f"weak-{i}", "evidence": {"count": 1, "tests": [f"tests/test_{i}.py::test_x"]}} for i in range(6)]
+    data["recommendations"] = [{"finding": "WEAK_ORACLE_SIGNAL", "finding_id": f"weak-{i}", "status": "PROPOSED",
+                                "recommendation": _RECOMMENDATION["WEAK_ORACLE_SIGNAL"]} for i in range(6)]
+    page_html = render_html(data)
+    title, action = FINDINGS["WEAK_ORACLE_SIGNAL"]["title"][0], ACTIONS["WEAK_ORACLE_SIGNAL"][0]
+    attention, rail = section(page_html, 'class="fact d-att"', "</section>"), section(page_html, '<aside class="rail"', "</aside>")
+    assert attention.count(title) == 1 and "×6" in attention and "more" not in re.sub(r"<[^>]+>", "", attention)
+    assert rail.count(f">{action}<") == 1 and "×6" in rail and "6 actions share medium priority" in rail
+    for i in range(6):  # nothing is merged below: each finding and each action keeps its row and says where it is
+        assert f'<code class="f-where">tests/test_{i}.py::test_x</code>' in section(page_html, f'id="finding-{i}"', "</summary>")
+        assert f"tests/test_{i}.py::test_x" in section(page_html, f'id="rec-weak-{i}"', "</summary>")
+
+
+def test_the_embedded_typeface_is_inline_and_small(report):
+    page_html = render_html(report)
+    [font] = re.findall(r"@font-face\{[^}]*url\(data:font/woff2;base64,([A-Za-z0-9+/=]+)\)", page_html)
+    assert base64.b64decode(font)[:4] == b"wOF2" and len(font) < 16_000
 
 
 # --- next step and recommendations ---------------------------------------------------------
@@ -500,6 +549,19 @@ def test_every_engine_sentence_has_a_localized_template():
     assert _COMPOSED | _RAW_BY_DESIGN <= sentences  # the exceptions still exist in the engine
     missing = sorted(s for s in sentences - _COMPOSED - _RAW_BY_DESIGN if s not in known)
     assert not missing, missing
+
+
+def test_every_fixed_recommendation_of_the_engine_is_translated():
+    """A recommendation written in the engine as one literal must reach the Portuguese page in Portuguese."""
+    missing = []
+    for path in PACKAGE.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Finding" and node.args and isinstance(node.args[0], ast.Constant)):
+                continue
+            for keyword in node.keywords:
+                if keyword.arg == "recommendation" and isinstance(keyword.value, ast.Constant) and not _rec_pair(node.args[0].value, keyword.value.value):
+                    missing.append((node.args[0].value, keyword.value.value))
+    assert not missing
 
 
 def test_every_catalog_entry_has_both_languages():

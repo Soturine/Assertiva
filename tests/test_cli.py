@@ -103,3 +103,14 @@ def test_negative_controls_file_feeds_qualification(calc_project, tmp_path, caps
     stage = next(c for s in report["candidate_qualification"]["stages"] for c in s["checks"] if c["check"] == "MUTATION_OR_NEGATIVE_CONTROLS")
     assert stage["status"] == "FAIL"  # baseline suite cannot tell + from * for add(2, 2)
     cli.main(["improve", str(calc_project), "--discard"])
+
+
+@pytest.mark.parametrize("error", [ModuleNotFoundError("No module named 'pwd'"), KeyError("uid not found"), OSError("no name")])
+def test_an_approval_with_no_known_user_asks_for_the_name(monkeypatch, error):
+    """No USERNAME on Windows, or a container with an unlisted uid: `getpass.getuser` raises, differently by version."""
+    def nobody():
+        raise error
+    monkeypatch.setattr(cli.getpass, "getuser", nobody)
+    with pytest.raises(cli.UsageError, match="--approved-by"):
+        cli._approver(None)
+    assert cli._approver("reviewer") == "reviewer"

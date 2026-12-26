@@ -704,8 +704,8 @@ def run_audit(
                  "why": "the runs executed other test files of the same language; these may belong to another runner, a "
                         "workspace package with its own configuration, or a pattern the run excludes"},
                 severity="medium",
-                recommendation="find the runner that owns these files (a workspace package's config, a separate script) and "
-                               "run it, or record why they are out of scope; until then they are neither passing nor failing"))
+                recommendation="Find the runner that owns these files (a workspace package's config, a separate script) and "
+                               "run it, or record why they are out of scope; until then they are neither passing nor failing."))
         findings.extend(_artifact_findings(current, root))
         findings.extend(surface_findings(surface))
         declared: dict[str, dict] = {}

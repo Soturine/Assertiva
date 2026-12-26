@@ -142,6 +142,8 @@ def test_the_page_never_shows_ingested_coverage_as_measured_and_shows_observed_c
     report = run_audit(tmp_path / "p", coverage_reports=[write(tmp_path / "coverage.json", json.dumps(COVERAGE_PY))],
                        ci_runs=[write(tmp_path / "run.json", json.dumps(GH_RUN))])
     page = render_html(report)
-    assert "Ingested" in page and "71.4% of product lines (test code excluded)" in page
+    coverage = page[page.index('id="scope-coverage"'):]
+    coverage = coverage[:coverage.index("</li>")]
+    assert ">Imported<" in coverage and ">Measured<" not in coverage and "71.4% of product lines (test code excluded)" in page
     assert "CI runs observed at the provider" in page and "Revision correspondence unknown" in page  # no Git here
     assert "Execuções de CI observadas no provedor" in render_html(report, lang="pt-BR")

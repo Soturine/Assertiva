@@ -184,6 +184,17 @@ def _state_reports(values: list[str] | None) -> dict[str, str]:
     return reports
 
 
+def _approver(name: str | None) -> str:
+    """Who approves. An approval is never recorded without a name, so an account that has none must give it."""
+    if name:
+        return name
+    try:
+        return getpass.getuser()
+    except (ImportError, KeyError, OSError) as exc:  # no USERNAME, or a uid with no account (varies by Python version)
+        raise UsageError("the current user has no name in this environment: pass --approved-by NAME. "
+                         "Nothing was applied.") from exc
+
+
 def _improve(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     with process.passthrough(load_config(root).env):
@@ -220,7 +231,7 @@ def _improve_in(args: argparse.Namespace, root: Path) -> int:
         changes = load_qualified_changes(session)
         if not changes:
             raise UsageError("approve after qualification: run `assertiva improve` to qualify the candidate first")
-        approval = Approval(frozenset(args.approve), args.approved_by or getpass.getuser())
+        approval = Approval(frozenset(args.approve), _approver(args.approved_by))
         qualified = json.loads((session.directory / "qualification.json").read_text(encoding="utf-8"))
         applied = apply_approved(session, changes, approval)
         result = _result_from(qualified)

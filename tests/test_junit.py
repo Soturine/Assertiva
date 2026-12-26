@@ -1,6 +1,7 @@
 """Portable JUnit XML evidence: 'I have test results' without 'I understand this framework'."""
 
 import json
+from pathlib import Path
 
 import pytest
 import sys
@@ -195,3 +196,39 @@ def test_control_a_native_run_that_fails_is_still_native(tmp_path, capsys):
     cli.main(["audit", str(project), "--execute", "--python", sys.executable, "--output", "json", "--report-dir", str(tmp_path / "r")])
     codes = _findings(json.loads(capsys.readouterr().out))
     assert "NATIVE_TESTS_FAILING" in codes and "IMPORTED_TEST_RESULTS_FAILING" not in codes
+
+
+BUSTED = Path(__file__).parent / "fixtures" / "busted-results"
+
+
+@pytest.mark.parametrize("name, status, errors", [
+    ("clean", StageStatus.PASS, []),
+    ("failing", StageStatus.FAIL, []),
+    ("load-error", StageStatus.FAIL, ["spec/broken_spec.lua:1: unexpected symbol near '='"]),
+    ("hook-error", StageStatus.FAIL, ["Run 1 of 1: spec/hook_spec.lua:1: no database",
+                                      "Run 1 of 1: spec/hook_spec.lua:2: cleanup failed"]),
+])
+def test_an_error_outside_any_test_fails_the_run(name, status, errors):
+    """Busted writes a file that did not load, or a failed hook, beside the tests. Every test listed passed, and the
+    runner exited 1: read as PASS, the run was a false green."""
+    run = load_junit(BUSTED / f"{name}.xml")
+    assert run.status is status
+    assert run.collection_errors == errors
+
+
+def test_an_error_outside_any_test_does_not_publish_local_paths(tmp_path):
+    write(tmp_path / "r.xml", "<testsuites><error message='C:\\Users\\someone\\app\\a_spec.lua: bad'/>"
+                              "<testsuite><testcase name='a'/></testsuite></testsuites>")
+    run = load_junit(tmp_path / "r.xml")
+    assert run.status is StageStatus.FAIL
+    assert "someone" not in run.collection_errors[0]
+
+
+@pytest.mark.parametrize("name, code", [("clean", 0), ("load-error", 1)])
+def test_the_gate_on_imported_results_sees_an_error_outside_any_test(tmp_path, capsys, name, code):
+    from assertiva import cli
+
+    write(tmp_path / "p" / "src" / "cart.lua", "return {}\n")
+    assert cli.main(["audit", str(tmp_path / "p"), "--test-results", str(BUSTED / f"{name}.xml"), "--output", "json",
+                     "--fail-on", "imported-failure", "--report-dir", str(tmp_path / "r")]) == code
+    assert ("IMPORTED_TEST_RESULTS_FAILING" in _findings(json.loads(capsys.readouterr().out))) is bool(code)

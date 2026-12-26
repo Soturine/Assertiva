@@ -24,7 +24,7 @@ from typing import Any
 
 from .report_font import WOFF2
 from .report_icons import PATHS as TECH_PATHS
-from .report_i18n import ACTIONS, FINDINGS, METRIC_GROUPS, METRICS, UI, VARIANTS
+from .report_i18n import ACTIONS, FACT_UNITS, FACTS, FINDINGS, METRIC_GROUPS, METRICS, NOTES, UI, VARIANTS
 from .report_narrative import match as _narrative_match
 from .report_narrative import strip_kinds, template as _narrative_template
 
@@ -1034,10 +1034,8 @@ def _finding(r: _R, index: int, f: dict, number: int) -> str:
     if agent:
         evidence_html = r.refs(evidence.get("refs") or [])
     else:
-        other = {k: v for k, v in evidence.items() if not isinstance(v, (list, dict)) and k not in _COUNT_KEYS}
-        kv = "".join(f"<dt><code>{_e(k)}</code></dt><dd><code>{_e(v)}</code></dd>" for k, v in other.items())
         evidence_html = ((f'<p class="affected">{r.p(affected)}</p>' if affected else "")
-                         + (r.items(listed, kind="code", limit=8) if listed else "") + (f'<dl class="kv">{kv}</dl>' if kv else ""))
+                         + (r.items(listed, kind="code", limit=8) if listed else "") + _facts(r, evidence))
     left.append(f'<div class="f-block" id="{fid}-evidence">{r.icon("doc", "ic fb-ic")}<div><h4>{r.t("finding.evidence")}</h4>'
                 f'{evidence_html or r.t("finding.no_items", tag="p", cls="empty")}</div></div>')
     right = [_assessment_block(r, f)] if f.get("assessment") else []
@@ -1616,13 +1614,33 @@ def _delta_counts(r: _R, delta: dict | None, target: str = "#delta") -> str:
     return f'<ul class="dcounts">{items}</ul>'
 
 
-_COUNT_KEYS = ("count", "smoke_like", "total")
+def _facts(r: _R, evidence: dict) -> str:
+    """Single values and caveats of a finding in plain words. What has no plain name or translation is left to the
+    finding's technical details, which carry the whole evidence as the engine wrote it."""
+    rows, notes = [], []
+    for key, value in evidence.items():
+        if key in NOTES:
+            notes += [r.p(pair, tag="p", cls="f-note") for text in (value if isinstance(value, list) else [value])
+                      if isinstance(text, str) and (pair := narrate(text))]
+        elif key in FACTS and not (value is None or value is False or value == "" or isinstance(value, (list, dict))):
+            if value is True:
+                shown = r.t("yes")
+            elif isinstance(value, (int, float)):
+                shown = r.p(_num(value, FACT_UNITS.get(key), 1))
+            else:
+                shown = f"<code>{_e(value)}</code>"
+            rows.append(f"<dt>{r.p(FACTS[key])}</dt><dd>{shown}</dd>")
+    return (f'<dl class="kv">{"".join(rows)}</dl>' if rows else "") + "".join(notes)
+
+
+# Lists that say where a finding comes from, never what it is about.
+_CONTEXT_LISTS = ("documents", "ci_commands", "wcag")
 
 
 def _affected(evidence: dict) -> tuple[Pair | None, list[str]]:
     listed: list[str] = []
-    for value in evidence.values():
-        if isinstance(value, list) and all(isinstance(v, (str, int, float)) for v in value):
+    for key, value in evidence.items():
+        if key not in NOTES and key not in _CONTEXT_LISTS and isinstance(value, list) and all(isinstance(v, (str, int, float)) for v in value):
             listed = [str(v) for v in value]
             break
     if isinstance(evidence.get("smoke_like"), int) and isinstance(evidence.get("total"), int):
@@ -2595,6 +2613,8 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .f-fix p{font-weight:560;color:var(--ink)}
 .f-fix .pill{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor}
 .affected{font-weight:640;margin-bottom:4px}
+.f-note{margin-top:8px;color:var(--muted);font-size:.92rem}
+.f-note::first-letter{text-transform:uppercase}
 .tech>summary,.more>summary{display:inline-flex;align-items:center;gap:8px;font-weight:620;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 16px;margin:8px 0;font-size:.92rem}
 .kv dt{color:var(--muted)}

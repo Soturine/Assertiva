@@ -968,6 +968,68 @@ METRICS: dict[str, tuple[str, str]] = {
     "distinct_oracle_signatures": ("Distinct assertion signatures", "Assinaturas de asserção distintas"),
 }
 
+# Single values a finding carries as evidence, named for someone who does not write tests. The engine's own key stays in
+# the finding's technical details; a key with no entry here is shown only there.
+FACTS: dict[str, tuple[str, str]] = {
+    "direct_test_count": ("Tests written in the code", "Testes escritos no código"),
+    "static_materialization_count": ("Tests inherited from other classes", "Testes herdados de outras classes"),
+    "test_style": ("Style they are written in", "Estilo em que foram escritos"),
+    "static_definitions_and_materializations": ("Tests found by reading the code", "Testes encontrados lendo o código"),
+    "native_materializations": ("Tests that ran", "Testes que rodaram"),
+    "native_invocations": ("Cases that ran (one test can have several)", "Casos que rodaram (um teste pode ter vários)"),
+    "native_declarations": ("Tests written in the code, among those that ran", "Testes escritos no código, entre os que rodaram"),
+    "inherited_materializations": ("Cases inherited from other classes", "Casos herdados de outras classes"),
+    "parameterized_invocations": ("Cases that repeat a test with other data", "Casos que repetem um teste com outros dados"),
+    "collection_errors": ("Errors before the tests could start", "Erros antes de os testes começarem"),
+    "unexpected_count": ("Modules loaded from the wrong place", "Módulos carregados do lugar errado"),
+    "names_truncated": ("Incomplete list", "Lista incompleta"),
+    "truncated": ("Incomplete list", "Lista incompleta"),
+    "listed": ("Items listed in this report", "Itens listados neste relatório"),
+    "line_percent": ("Lines that ran during the tests", "Linhas que rodaram durante os testes"),
+    "branch_percent": ("Paths that ran (each if and else)", "Caminhos que rodaram (cada if e else)"),
+    "weak_oracle_tests": ("Tests that check little", "Testes que conferem pouco"),
+    "recognized_local_checks": ("Checks found in the project itself", "Verificações encontradas no próprio projeto"),
+    "exercised": ("Operations some test calls", "Operações que algum teste chama"),
+    "operations": ("Operations in the API document", "Operações no documento da API"),
+    "language": ("Language", "Linguagem"),
+    "tool": ("Tool", "Ferramenta"),
+    "engine": ("Tool", "Ferramenta"),
+    "source": ("Where it was read", "Onde foi lido"),
+    "error": ("Error message", "Mensagem de erro"),
+    "stage": ("Step where it stopped", "Etapa em que parou"),
+    "run": ("Pipeline run", "Execução do pipeline"),
+    "run_sha": ("Version that run tested", "Versão que essa execução testou"),
+    "audited_revision": ("Version audited here", "Versão auditada aqui"),
+    "conclusion": ("Result given by the provider", "Resultado informado pelo provedor"),
+    "dimension": ("What varies", "O que varia"),
+    "job": ("Pipeline job", "Etapa do pipeline"),
+    "artifact": ("Package", "Pacote"),
+    "tested": ("Package tested", "Pacote testado"),
+    "tested_sha256": ("Fingerprint of the tested package (SHA-256)", "Impressão digital do pacote testado (SHA-256)"),
+    "survived": ("Deliberate defects no test noticed", "Defeitos propositais que nenhum teste percebeu"),
+    "no_coverage": ("Deliberate defects in code no test runs", "Defeitos propositais em código que nenhum teste roda"),
+    "evaluated": ("Deliberate defects tried", "Defeitos propositais experimentados"),
+    "sites": ("Places in the code they are in", "Pontos do código em que estão"),
+    "universe": ("Deliberate defects planned", "Defeitos propositais planejados"),
+    "pending": ("Still to run", "Ainda por rodar"),
+    "estimate_s": ("Estimated time", "Tempo estimado"),
+    "url": ("Page", "Página"),
+    "rule": ("Accessibility rule", "Regra de acessibilidade"),
+    "impact": ("Impact on people", "Impacto para as pessoas"),
+    "kind": ("Contract type", "Tipo de contrato"),
+    "provider": ("Service that provides the API", "Serviço que oferece a API"),
+    "interactions": ("Interactions in the contract", "Interações no contrato"),
+    "failed": ("Interactions that failed", "Interações que falharam"),
+    "pending_failed": ("Interactions that failed but are marked pending", "Interações que falharam, mas estão marcadas como pendentes"),
+}
+FACT_UNITS: dict[str, str] = {"line_percent": "%", "branch_percent": "%", "estimate_s": "s"}
+# Caveats the engine writes as sentences: shown when the narrative catalog translates them, otherwise only in the
+# technical details.
+NOTES = frozenset({"why", "limitations", "matching", "opaque_note", "unclassified_note", "severity_basis", "scope", "revision", "hint",
+                   "complete_list"})
+# Codes of the engine's own model, or a number the block already shows: only in the technical details.
+TECHNICAL_EVIDENCE = frozenset({"basis", "provenance", "state", "ci_runner", "breaking"})
+
 METRIC_GROUPS: dict[str, str] = {
     **{k: "execution" for k in ("test_invocations", "test_declarations", "inherited_materializations", "deselected", "passed",
                                 "failed", "errors", "collection_errors", "skipped", "xfailed", "xpassed", "wall_clock_s",

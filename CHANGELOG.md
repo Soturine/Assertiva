@@ -11,6 +11,7 @@
 - **AssertJ's `assertThatThrownBy(...)` and `assertThatExceptionOfType(...)`** are read as error checks, broad or specific.
 - **A JavaScript or Kotlin call named `assert…` that the project's test code does not define** counts as a helper by its name, as it already did in Python. One that is defined and checks nothing does not.
 - **An `expect(...)` in a JavaScript comment counted as a check.**
+- **Four notes about Maven builds stayed in English** in the Portuguese report.
 
 ## [1.5.0] — 2026-12-26 — Checks that may never run
 

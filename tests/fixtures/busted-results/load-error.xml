@@ -1,0 +1,11 @@
+
+<testsuites errors='1' tests='3' skip='1' time='0.01' failures='0'>
+	<error>spec/broken_spec.lua:1: unexpected symbol near &apos;=&apos;</error>
+	<testsuite errors='0' tests='3' name='Run 1 of 1' timestamp='2026-12-26T00:23:21' skip='1' time='0.00' failures='0'>
+		<testcase classname='spec/cart_spec.lua:3' name='cart adds up price times quantity' time='0.00'/>
+		<testcase classname='spec/cart_spec.lua:6' name='cart refuses a quantity of zero' time='0.00'/>
+		<testcase classname='spec/cart_spec.lua:11' name='cart applies a coupon' time='0.00'>
+			<skipped/>
+		</testcase>
+	</testsuite>
+</testsuites>

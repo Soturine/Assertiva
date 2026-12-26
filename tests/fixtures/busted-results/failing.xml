@@ -1,0 +1,19 @@
+
+<testsuites errors='0' time='0.03' failures='1' tests='3' skip='1'>
+	<testsuite errors='0' time='0.01' timestamp='2026-12-26T00:21:28' tests='3' failures='1' name='Run 1 of 1' skip='1'>
+		<testcase time='0.01' classname='spec/cart_spec.lua:3' name='cart adds up price times quantity'>
+			<failure>spec/cart_spec.lua:4: Expected objects to be equal.
+Passed in:
+(number) 15
+Expected:
+(number) 25
+stack traceback:
+	spec/cart_spec.lua:4: in function &lt;spec/cart_spec.lua:3&gt;
+</failure>
+		</testcase>
+		<testcase time='0.00' classname='spec/cart_spec.lua:6' name='cart refuses a quantity of zero'/>
+		<testcase time='0.00' classname='spec/cart_spec.lua:11' name='cart applies a coupon'>
+			<skipped/>
+		</testcase>
+	</testsuite>
+</testsuites>

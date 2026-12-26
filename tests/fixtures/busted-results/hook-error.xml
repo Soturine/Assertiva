@@ -1,0 +1,14 @@
+
+<testsuites skip='0' errors='2' tests='1' time='0.01' failures='0'>
+	<testsuite time='0.00' skip='0' timestamp='2026-12-26T00:23:21' name='Run 1 of 1' tests='1' errors='2' failures='0'>
+		<error>spec/hook_spec.lua:1: no database
+stack traceback:
+	spec/hook_spec.lua:1: in function &lt;spec/hook_spec.lua:1&gt;
+</error>
+		<testcase name='after works' time='0.00' classname='spec/hook_spec.lua:2'/>
+		<error>spec/hook_spec.lua:2: cleanup failed
+stack traceback:
+	spec/hook_spec.lua:2: in function &lt;spec/hook_spec.lua:2&gt;
+</error>
+	</testsuite>
+</testsuites>

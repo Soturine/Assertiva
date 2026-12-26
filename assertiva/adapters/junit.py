@@ -12,6 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from assertiva.adapters.portable_results import _scrub
 from assertiva.candidate import StageStatus
 from assertiva.failures import _frames
 from assertiva.models import Outcome, RunEvidence, TestInvocation
@@ -116,6 +117,9 @@ def load_junit(path: str | Path) -> RunEvidence:
                         source_paths=((child.get("file") or file),) if (child.get("file") or file) else (),
                     )
                 )
+            elif child.tag in ("error", "failure"):  # outside any test: a file that did not load, a failed hook (Busted)
+                text = (_failure_text(child) or "error without a message").splitlines()[0]
+                run.collection_errors.append(_scrub(f"{name}: {text}" if name else text))
             elif child.tag in ("system-out", "system-err"):
                 system_out += len(child.text or "")
 
@@ -126,7 +130,7 @@ def load_junit(path: str | Path) -> RunEvidence:
                     "system_out_chars": system_out, "provenance": "EXTERNAL_UNVERIFIED", "declaration_identity": "UNKNOWN",
                     "reported_root_time_s": _float(root.get("time")) if root.tag == "testsuites" else None}
     outcomes = [inv.outcome for inv in run.invocations]
-    if any(o in (Outcome.FAILED, Outcome.ERROR) for o in outcomes):
+    if run.collection_errors or any(o in (Outcome.FAILED, Outcome.ERROR) for o in outcomes):
         run.status = StageStatus.FAIL
     elif not outcomes or all(o is Outcome.SKIPPED for o in outcomes):
         run.status = StageStatus.UNKNOWN

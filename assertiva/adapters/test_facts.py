@@ -247,7 +247,45 @@ def _js_assertion_smells(text: str, clean: str) -> list[str]:
                     smells.append(DETERMINISM_CHECK if _calls_code(text, args[0]) else "TAUTOLOGY")
                 elif _expected_from_same_call(text, clean, start, args[0], expected):
                     smells.append(DETERMINISM_CHECK)
+    for start, method, args in _node_assertions(text, clean):
+        if method in _NODE_EQUALITY and len(args) >= 2:
+            if _same(text, args[0], args[1]):
+                smells.append(DETERMINISM_CHECK if _calls_code(text, args[0]) else "TAUTOLOGY")
+            elif _expected_from_same_call(text, clean, start, args[0], args[1]):
+                smells.append(DETERMINISM_CHECK)
+        elif method in ("", "ok") and args and re.fullmatch(r"\s*(true|[1-9]\d*)\s*", text[args[0][0]:args[0][1]]):
+            smells.append("TAUTOLOGY")
     return smells
+
+
+# Node's own `assert` module, which `node --test` projects use instead of `expect` (also `t.assert` and `assert.strict`)
+_NODE_ASSERT = r"(?:t\.)?assert(?:\.strict\b)?(?:\.\w+)?"
+_NODE_EQUALITY = {"equal", "strictEqual", "deepEqual", "deepStrictEqual"}
+
+
+def _node_assertions(text: str, clean: str):
+    """Each `assert(...)` / `assert.method(...)` call: (start, method or "", argument spans)."""
+    for start, args, _ in _calls(text, clean, _NODE_ASSERT):
+        name = re.match(_NODE_ASSERT, clean[start:]).group(0)
+        method = re.sub(r"^(?:t\.)?assert(?:\.strict\b)?\.?", "", name)
+        if method != "fail":
+            yield start, method, args
+
+
+def _node_as_expect(text: str, method: str, args: list[tuple[int, int]]) -> tuple[str, str, str]:
+    """The (value, matcher, expected) that `expect` would use for the same check, so both styles share one reading."""
+    actual, expected = ([text[a:b].strip() for a, b in args] + ["", ""])[:2]
+    if method in _NODE_EQUALITY:
+        return actual, "toBe", expected
+    if method in ("throws", "rejects", "doesNotThrow", "doesNotReject"):
+        return actual, "toThrow", expected
+    if method in ("", "ok"):
+        bound = re.match(r"(?P<value>.+?)\s*(?P<op>>=|>)\s*(?P<bound>-?\d+)$", actual, re.S)
+        if bound:
+            return bound.group("value"), "toBeGreaterThan" if bound.group("op") == ">" else "toBeGreaterThanOrEqual", bound.group("bound")
+        compares = re.search(r"[=!]==?|(?<!=)[<>]", _strip_strings_and_comments(actual))
+        return actual, "not" if compares else "toBeTruthy", ""
+    return actual, "not", expected  # match, notEqual, ifError and the rest compare with a specific value
 
 
 def _jvm_assertion_smells(text: str, clean: str) -> list[str]:
@@ -957,7 +995,7 @@ _JS_TEST = re.compile(r"\b(?:test|it)(?:\.(?:only|concurrent|fails))?\s*\(\s*([\
 _JS_EACH = re.compile(r"\b(?:test|it)\.each\s*\(\s*\[", re.S)
 _JS_BODY = re.compile(r"=>\s*\{|\bfunction\b[^{]*\{")
 _JS_EXPECT = re.compile(r"\bexpect\s*\((?P<arg>[^;]*?)\)\s*(?:\.\s*(?:not|resolves|rejects|soft))*\s*\.\s*(?P<matcher>\w+)\s*\((?P<expected>[^;\n]*)")
-_JS_ASSERTION = re.compile(r"\bexpect\s*\(|\bassert(?:\.\w+)?\s*\(|\bcy\.\w+\([^)]*\)\.should\(")
+_JS_ASSERTION = re.compile(r"\bexpect\s*\(|\bassert(?:\.\w+){0,2}\s*\(|\bcy\.\w+\([^)]*\)\.should\(")
 _JS_ORACLES = {
     "toBeDefined": "EXISTENCE", "toBeTruthy": "TRUTHY", "toBeFalsy": "TRUTHY", "toBeInTheDocument": "EXISTENCE", "toBeVisible": "EXISTENCE",
     "toBeAttached": "EXISTENCE", "toExist": "EXISTENCE", "toMatchSnapshot": "SNAPSHOT", "toMatchInlineSnapshot": "SNAPSHOT",
@@ -1051,6 +1089,12 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries) 
         signature.append(_norm(m.group(0)))
         if re.fullmatch(r"\s*(true|false|\d+|[\"'][^\"']*[\"'])\s*", m.group("arg")) and m.group("matcher") in ("toBe", "toEqual"):
             smells.append("TAUTOLOGY")
+    node_checks = []
+    for _, method, args in _node_assertions(body, body_clean):
+        value, matcher, expected = _node_as_expect(body, method, args)
+        oracles.append(_js_oracle(value, matcher, expected))
+        signature.append(_norm(f"assert.{method or 'ok'}({', '.join(body[a:b].strip() for a, b in args)})"))
+        node_checks.append((value, matcher))
     if re.search(r"\bgetBy\w+\(|\bfindBy\w+\(", body):
         oracles.append("EXISTENCE")  # Testing Library queries throw when the element is missing
     if re.search(r"\.should\(\s*[\"'](have\.text|contain|have\.value|eq|equal)", body):
@@ -1070,15 +1114,14 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries) 
     if re.search(r"\bpage\.route\(|\bcy\.intercept\([^)]*,", body) or msw or any(re.search(r"api|http|fetch|client|axios", d, re.I) for d in doubles):
         boundaries.add("HTTP")
         simulated.add("HTTP")
-    for m in _JS_EXPECT.finditer(body):
-        arg = m.group("arg")
+    for arg, matcher in [*((m.group("arg"), m.group("matcher")) for m in _JS_EXPECT.finditer(body)), *node_checks]:
         if re.search(r"\.status(Code)?\b", arg):
             surfaces.add("RESPONSE_STATUS")
         elif re.search(r"\.body\b|\.json\(\)|\.data\b", arg):
             surfaces.add("RESPONSE_BODY")
         elif re.search(r"\bpage\b|locator|getBy|screen\.", arg):
             surfaces.add("UI")
-        elif m.group("matcher").startswith("toHaveBeenCalled"):
+        elif matcher.startswith("toHaveBeenCalled"):
             surfaces.add("INTERACTION")
         else:
             surfaces.add("RETURN")

@@ -470,6 +470,16 @@ def test_every_note_about_what_the_tests_prove_is_translated():
     assert all(pair[0] == t and pair[1] != t for t, pair in pairs.items())  # the English page says what the engine wrote
 
 
+def test_every_note_about_a_maven_build_is_translated(tmp_path):
+    from assertiva.adapters.maven import MavenBuildSurfaceAdapter
+
+    plugin = "<plugin><artifactId>{}</artifactId><executions><execution><goals><goal>report</goal></goals></execution></executions></plugin>"
+    plugins = "".join(map(plugin.format, ("maven-failsafe-plugin", "jacoco-maven-plugin")))
+    (tmp_path / "pom.xml").write_text(f"<project><build><plugins>{plugins}</plugins></build></project>", encoding="utf-8")
+    notes = {note for check in MavenBuildSurfaceAdapter().discover(tmp_path) for note in check.limitations}
+    assert len(notes) == 4 and not [note for note in notes if narrate(note) is None]
+
+
 def test_the_effectiveness_panel_shows_its_notes_in_portuguese():
     from dataclasses import asdict
 

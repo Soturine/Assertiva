@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -263,9 +264,23 @@ def _call_oracle(call: ast.Call, helpers: frozenset[str]) -> str | None:
         return "EXPLICIT_FAIL"
     if name.startswith("self.") and leaf.startswith("assert"):
         return None  # unittest assertions are read by _unittest_assertion_kind
-    if leaf.startswith("assert") or (name in helpers or (name.startswith("self.") and leaf in helpers)):
+    if leaf.startswith("assert") or (name in helpers or (name.startswith("self.") and leaf in helpers)) or _through_object(call) in helpers:
         return "HELPER_ASSERTION"
     return None
+
+
+def _through_object(call: ast.Call) -> str | None:
+    """`CartPage().open().check(3)` as `CartPage().check`, `page.open().check(3)` as `page.check`: a page object's methods
+    return the object. None when nothing is chained."""
+    value = call.func.value if isinstance(call.func, ast.Attribute) else None
+    if isinstance(value, ast.Await):
+        value = value.value
+    if not isinstance(value, ast.Call):
+        return None
+    while isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and not value.func.attr[:1].isupper():
+        value = value.func.value
+    name = _expr_name(value.func) if isinstance(value, ast.Call) else _expr_name(value)
+    return f"{name}{'()' if isinstance(value, ast.Call) else ''}.{call.func.attr}" if name else None
 
 
 def _typed_error_boundary(item: ast.AST) -> bool:
@@ -317,44 +332,213 @@ def _function_assertions(node: ast.FunctionDef | ast.AsyncFunctionDef, helpers: 
     return normalized or ("NO_ASSERTION",)
 
 
-def assertion_helpers(tree: ast.Module, path: Path | None = None, root: Path | None = None) -> dict[str | None, frozenset[str]]:
-    """Non-test functions and methods of this module that assert (transitively), by scope.
+@dataclass(frozen=True)
+class _ModuleChecks:
+    """What a module offers a test that checks something: functions, methods by class, and objects by name (a module-level
+    instance, a fixture) with the class they come from."""
 
-    ``None`` holds module-level functions; each class name holds its methods plus those of its same-module bases.
-    With ``path`` and ``root``, helpers imported from the project's own modules are followed one level (AX-E05): an
-    imported function that asserts counts under the name the test calls it by; an unresolved import is not guessed
-    (an `assert*`-named call still counts by its name)."""
-    module = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test")}
-    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    functions: frozenset[str] = frozenset()
+    classes: dict[str, frozenset[str]] = field(default_factory=dict)
+    objects: dict[str, str] = field(default_factory=dict)
+    fixtures: dict[str, str] = field(default_factory=dict)
 
-    def asserting(functions: dict, known: frozenset[str]) -> frozenset[str]:
-        found = set()
-        while True:
-            scope = frozenset(found | known)
-            new = {name for name, fn in functions.items()
-                   if name not in found and _function_assertions(fn, scope) != ("NO_ASSERTION",)}
-            if not new:
-                return frozenset(found)
-            found |= new
 
-    top = asserting(module, frozenset())
-    scopes: dict[str | None, frozenset[str]] = {None: top}
+_NOTHING = _ModuleChecks()
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
-    def methods(name: str, seen: frozenset[str] = frozenset()) -> dict:
-        node = classes.get(name)
+
+def _class_of(value: ast.AST | None, known) -> str | None:
+    """The class an expression makes an object of: `CartPage()`, `CartPage().open()` (a page object returns itself),
+    `pages.CartPage()`; or the name of an object already known."""
+    if isinstance(value, ast.Await):
+        return _class_of(value.value, known)
+    while isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and _expr_name(value.func) not in known:
+        value = value.func.value
+    if isinstance(value, ast.Call):
+        name = _expr_name(value.func)
+        return name if name in known else None
+    return None
+
+
+def _annotated(annotation: ast.AST | None, known) -> str | None:
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        name = annotation.value
+    else:
+        name = _expr_name(annotation) if isinstance(annotation, (ast.Name, ast.Attribute)) else None
+    return name if name in known else None
+
+
+def _made_in(node: ast.AST, known, prefix: str = "") -> dict[str, str | None]:
+    """Name -> class of the objects a function or a module makes; None for a name it gives to something else."""
+    out: dict[str, str | None] = {}
+    for item in nodes(node) if isinstance(node, _DEFINITIONS) else node.body:
+        pairs = []
+        if isinstance(item, ast.Assign):
+            pairs = [(t, _class_of(item.value, known)) for t in item.targets]
+        elif isinstance(item, ast.AnnAssign):
+            pairs = [(item.target, _annotated(item.annotation, known) or _class_of(item.value, known))]
+        elif isinstance(item, (ast.With, ast.AsyncWith)):
+            pairs = [(w.optional_vars, _class_of(w.context_expr, known)) for w in item.items if w.optional_vars is not None]
+        for target, made in pairs:
+            name = _expr_name(target)
+            if name:
+                name = re.sub(r"^cls\.", "self.", name) if "." in name else prefix + name
+                out[name] = made if out.get(name, made) == made else None
+    return out
+
+
+def _fixtures(functions, known) -> dict[str, str]:
+    """Fixture name -> the class of the object it returns or yields."""
+    out = {}
+    for fn in functions:
+        for deco in fn.decorator_list if isinstance(fn, _DEFINITIONS) else ():
+            call = deco if isinstance(deco, ast.Call) else None
+            if (_expr_name(call.func if call else deco) or "").split(".")[-1] != "fixture":
+                continue
+            made, found = _made_in(fn, known), {_annotated(fn.returns, known)}
+            for item in nodes(fn):
+                if isinstance(item, (ast.Return, ast.Yield)) and item.value is not None:
+                    found.add(made.get(item.value.id) if isinstance(item.value, ast.Name) else _class_of(item.value, known))
+            found.discard(None)
+            if len(found) == 1:
+                named = next((k.value.value for k in (call.keywords if call else ()) if k.arg == "name" and isinstance(k.value, ast.Constant)), fn.name)
+                out[named] = found.pop()
+    return out
+
+
+class AssertionHelpers:
+    """What each test of a module can call that asserts, directly or through another: functions, `self` methods, and the
+    methods of the objects the test holds (a page object made in the test, in its class's setup, or by a fixture).
+
+    With ``path`` and ``root``, the project's own test-support modules are followed (AX-E05); an unresolved import is not
+    guessed (an `assert*`-named call still counts by its name)."""
+
+    def __init__(self, tree: ast.Module, path: Path | None = None, root: Path | None = None):
+        module = {n.name: n for n in tree.body if isinstance(n, _DEFINITIONS) and not n.name.startswith("test")}
+        self._nodes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+        self._read: dict[int, tuple[bool, frozenset[str]]] = {}
+        self._attributes_of: dict[str, list[dict[str, str | None]]] = {}
+        imported: set[str] = set()
+        self.classes: dict[str, frozenset[str]] = {}
+        objects: dict[str, str] = {}
+        for local, source, name in _imports(tree, path, root) if path is not None and root is not None else ():
+            if name is None:  # a whole module
+                imported |= {f"{local}.{fn}" for fn in source.functions}
+                self.classes.update({f"{local}.{c}": found for c, found in source.classes.items()})
+                objects.update({f"{local}.{o}": _hidden(self.classes, source, c) for o, c in source.objects.items()})
+            elif name in source.functions:
+                imported.add(local)
+            elif name in source.classes:
+                self.classes[local] = source.classes[name]
+            elif name in source.objects:
+                objects[local] = _hidden(self.classes, source, source.objects[name])
+        for node in self._nodes:
+            self.classes.setdefault(node, frozenset())
+        self.fixtures: dict[str, str] = {}
+        if path is not None and root is not None:
+            for folder in reversed([p for p in path.parents if p == root or root in p.parents]):
+                if (folder / "conftest.py") != path:
+                    source = _module_checks(folder / "conftest.py", root)
+                    self.fixtures.update({name: _hidden(self.classes, source, c) for name, c in source.fixtures.items()})
+        self.objects = {**objects, **{k: v for k, v in _made_in(tree, self.classes).items()}}
+        self.fixtures.update(_fixtures(tree.body, self.classes))
+        self.functions = frozenset(imported)
+        for _ in range(2):  # a method may use an object of a class read after its own
+            self.functions |= self._asserting(module, None, self.functions)
+            for name in self._nodes:
+                self.classes[name] = self._asserting(self._methods(name), name, self.functions) | self._inherited(name) | self._parts(name)
+
+    def _methods(self, name: str, seen: frozenset[str] = frozenset()) -> dict:
+        node = self._nodes.get(name)
         if node is None or name in seen:
             return {}
-        own = {n.name: n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test")}
         inherited = {}
         for base in _base_names(node):
-            inherited.update(methods(base, seen | {name}))
-        return {**inherited, **own}
+            inherited.update(self._methods(base, seen | {name}))
+        return {**inherited, **{n.name: n for n in node.body if isinstance(n, _DEFINITIONS) and not n.name.startswith("test")}}
 
-    imported = imported_assertion_helpers(tree, path, root) if path is not None and root is not None else frozenset()
-    scopes[None] = top | imported
-    for name in classes:
-        scopes[name] = top | imported | asserting(methods(name), top | imported)
-    return scopes
+    def _inherited(self, name: str) -> frozenset[str]:
+        """The checks a class takes from a base of another file, unless it has its own method of that name."""
+        out, own, pending, seen = set(), set(self._methods(name)), [name], set()
+        while pending:
+            here = pending.pop()
+            seen.add(here)
+            for base in _base_names(self._nodes[here]):
+                if base not in self._nodes:
+                    out |= self.classes.get(base, frozenset()) - own
+                elif base not in seen:
+                    pending.append(base)
+        return frozenset(out)
+
+    def _parts(self, name: str) -> frozenset[str]:
+        """The checks of the objects a class holds, one level down: `header.check_title` of a page with a header."""
+        held = {attribute: made for found in self._attributes(name) for attribute, made in found.items()}
+        return frozenset(f"{attribute.removeprefix('self.')}.{method}" for attribute, made in held.items()
+                         for method in self.classes.get(made, ()) if "." not in method)
+
+    def _calls(self, node) -> tuple[bool, frozenset[str]]:
+        """Whether a function asserts by itself, and the names its calls would have as a helper; read once per function."""
+        if id(node) not in self._read:
+            idle, names = never_entered(node), set()
+            for call in nodes(node):
+                if isinstance(call, ast.Call) and id(call) not in idle:
+                    name = _expr_name(call.func) or ""
+                    names |= {name, _through_object(call), name.split(".")[-1] if name.startswith("self.") else None}
+            self._read[id(node)] = (_function_assertions(node) != ("NO_ASSERTION",), frozenset(names - {None, ""}))
+        return self._read[id(node)]
+
+    def _asserting(self, functions: dict, owner: str | None, known: frozenset[str]) -> frozenset[str]:
+        found = {name for name, fn in functions.items() if self._calls(fn)[0]}
+        left = {name: self._calls(fn)[1] for name, fn in functions.items() if name not in found}
+        found |= {name for name, called in left.items() if called & known or self._held(functions[name], owner)}
+        while new := {name for name, called in left.items() if name not in found and called & found}:
+            found |= new
+        return frozenset(found)
+
+    def _held(self, node, owner: str | None) -> frozenset[str]:
+        """The checks one function reaches through an object, by the name it calls them."""
+        methods = set().union(*self.classes.values())
+        wanted = []  # (the call, what it is made on, the method)
+        for name in self._calls(node)[1]:
+            parts = name.split(".")
+            wanted += [(name, ".".join(parts[:i]), ".".join(parts[i:])) for i in range(1, len(parts)) if ".".join(parts[i:]) in methods]
+        if not wanted:
+            return frozenset()
+        held: dict[str, str | None] = {name: name for name in self.classes}
+        held.update(self.objects)
+        for attribute in self._attributes(owner) if owner else ():
+            held.update(attribute)
+        arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        fixtures = {**self.fixtures, **(_fixtures(self._nodes[owner].body, self.classes) if owner in self._nodes else {})}
+        held.update({a.arg: _annotated(a.annotation, self.classes) or fixtures.get(a.arg) for a in arguments})
+        held.update(_made_in(node, self.classes))
+        return frozenset(name for name, on, method in wanted
+                         if method in self.classes.get(on.removesuffix("()") if on.endswith("()") else held.get(on), ()))
+
+    def _attributes(self, owner: str) -> list[dict[str, str | None]]:
+        """What `self` holds: the objects a class and its bases in the file make in any method, or as class attributes."""
+        if owner not in self._attributes_of:
+            out = self._attributes_of[owner] = []
+            node = self._nodes.get(owner)
+            for base in _base_names(node) if node else ():
+                out += self._attributes(base) if base != owner else []
+            if node:
+                out.append(_made_in(node, self.classes, "self."))
+                out += [{name: made for name, made in _made_in(method, self.classes).items() if name.startswith("self.") and made}
+                        for method in node.body if isinstance(method, _DEFINITIONS)]
+        return self._attributes_of[owner]
+
+    def of(self, node, owner: str | None = None) -> frozenset[str]:
+        """The names, as this test calls them, of everything it can use that asserts."""
+        own = {name for name in self.classes.get(owner, ()) if "." not in name} if owner else frozenset()
+        return self.functions | own | self._held(node, owner)
+
+
+def _hidden(classes: dict[str, frozenset[str]], source: _ModuleChecks, name: str) -> str:
+    """A class known only through an object of it: kept under a name no code can write."""
+    key = f"{name} of {id(source)}"
+    classes[key] = source.classes.get(name, frozenset())
+    return key
 
 
 _SUPPORT_DIRS = frozenset({"tests", "test", "testing", "spec", "specs"})
@@ -408,45 +592,44 @@ def _test_support_lexical(candidate: Path, root: Path) -> bool:
     return bool(_SUPPORT_DIRS & {p.lower() for p in parts[:-1]}) or parts[-1].startswith(("test", "conftest"))
 
 
-_ASSERTING: dict[tuple, frozenset[str]] = {}
+_MODULES: dict[tuple, _ModuleChecks] = {}
 
 
-def _asserting_functions(file: Path) -> frozenset[str]:
-    """Module-level functions of ``file`` that assert; memoized per file content identity (path, size, mtime)."""
+def _module_checks(file: Path, root: Path) -> _ModuleChecks:
+    """What a test-support module offers; memoized per file content identity (path, size, mtime)."""
     try:
         stat = file.stat()
     except OSError:
-        return frozenset()
-    key = (str(file.resolve()), stat.st_size, stat.st_mtime_ns)
-    if key not in _ASSERTING:
+        return _NOTHING
+    key = (str(file.resolve()), str(root), stat.st_size, stat.st_mtime_ns)
+    if key not in _MODULES:
+        _MODULES[key] = _NOTHING  # a module that imports itself through another
         try:
-            tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
-            _ASSERTING[key] = assertion_helpers(tree)[None]
+            helpers = AssertionHelpers(ast.parse(file.read_text(encoding="utf-8"), filename=str(file)), file, root)
+            _MODULES[key] = _ModuleChecks(helpers.functions, helpers.classes, {k: v for k, v in helpers.objects.items() if v}, helpers.fixtures)
         except (SyntaxError, UnicodeDecodeError, OSError):
-            _ASSERTING[key] = frozenset()
-    return _ASSERTING[key]
+            pass
+    return _MODULES[key]
 
 
-def imported_assertion_helpers(tree: ast.Module, path: Path, root: Path) -> frozenset[str]:
-    """Names, as the test module calls them, of imported project functions that assert: `from tests.helpers import
-    check` -> `check`; `from tests import helpers` or `import tests.helpers as helpers` -> `helpers.check`."""
-    names: set[str] = set()
+def _imports(tree: ast.Module, path: Path, root: Path):
+    """(local name, the project's test-support module, the name taken from it or None for the module itself)."""
     for node in tree.body:
         if isinstance(node, ast.ImportFrom):
             source = _module_file(node.module or "", node.level, path, root)
-            found = _asserting_functions(source) if source else frozenset()
             for alias in node.names:
-                if alias.name in found:
-                    names.add(alias.asname or alias.name)
-                else:  # `from tests import helpers`: a submodule
-                    sub_file = _module_file(".".join(filter(None, [node.module, alias.name])), node.level, path, root)
-                    names.update(f"{alias.asname or alias.name}.{fn}" for fn in (_asserting_functions(sub_file) if sub_file else ()))
+                offered = _module_checks(source, root) if source else _NOTHING
+                if alias.name in offered.functions or alias.name in offered.classes or alias.name in offered.objects:
+                    yield alias.asname or alias.name, offered, alias.name
+                    continue
+                sub_file = _module_file(".".join(filter(None, [node.module, alias.name])), node.level, path, root)
+                if sub_file:  # `from tests import helpers`: a submodule
+                    yield alias.asname or alias.name, _module_checks(sub_file, root), None
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 source = _module_file(alias.name, 0, path, root)
-                prefix = alias.asname or alias.name
-                names.update(f"{prefix}.{fn}" for fn in (_asserting_functions(source) if source else ()))
-    return frozenset(names)
+                if source:
+                    yield alias.asname or alias.name, _module_checks(source, root), None
 
 
 _NO_RAISE_CONTEXTS = frozenset({"does_not_raise", "not_raises", "doesnt_raise"})
@@ -558,7 +741,7 @@ def discover_pytest_composition(root: str | Path) -> list[TestCompositionRelatio
         rel = str(path.relative_to(root)).replace("\\", "/")
         class_map = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
         kinds = classify_classes(tree)
-        helpers = assertion_helpers(tree, path, root)
+        helpers = AssertionHelpers(tree, path, root)
         for class_name, class_node in class_map.items():
             prefix = _method_prefix(kinds[class_name])
             if prefix is None:
@@ -576,7 +759,7 @@ def discover_pytest_composition(root: str | Path) -> list[TestCompositionRelatio
                         source_path=rel,
                         declaration_class=declaration_class,
                         materialization_class=class_name,
-                        assertion_kinds=_function_assertions(declaration_node, helpers.get(declaration_class, helpers[None])),
+                        assertion_kinds=_function_assertions(declaration_node, helpers.of(declaration_node, declaration_class)),
                         limitations=(
                             "bounded same-file static inheritance analysis",
                             "native runner collection is authoritative",
@@ -635,14 +818,14 @@ def discover_pytest_definitions(root: str | Path) -> list[TestDefinition]:
             continue
         rel = str(path.relative_to(root)).replace("\\", "/")
         kinds = classify_classes(tree)
-        helpers = assertion_helpers(tree, path, root)
+        helpers = AssertionHelpers(tree, path, root)
         contracts = no_raise_contracts(tree)
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-                out.append(_definition(f"{rel}::{node.name}", rel, node, helpers[None], node in contracts))
+                out.append(_definition(f"{rel}::{node.name}", rel, node, helpers.of(node), node in contracts))
             elif isinstance(node, ast.ClassDef) and (prefix := _method_prefix(kinds[node.name])):
                 for name, child in _direct_test_methods(node, prefix).items():
-                    out.append(_definition(f"{rel}::{node.name}::{name}", rel, child, helpers[node.name], child in contracts))
+                    out.append(_definition(f"{rel}::{node.name}::{name}", rel, child, helpers.of(child, node.name), child in contracts))
     return out
 
 

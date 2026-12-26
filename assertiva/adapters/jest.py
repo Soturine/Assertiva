@@ -32,7 +32,7 @@ _COSMETIC = {"--ci", "--silent", "--verbose", "--colors", "--no-colors"}
 FORMAT_LIMITS = [
     "table cases (test.each) are grouped into one declaration by source location only when Jest reports locations",
     "after retries Jest reports only the final outcome and the invocation count; the first attempt's failure is not kept",
-    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): custom matchers and helper objects are not followed",
+    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): an object a function returns, path aliases and packages are not followed",
 ]
 
 

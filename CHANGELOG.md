@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Most Kotlin tests were not read, or were read as checking nothing.** A name in backticks with spaces hid the test, a body that starts with `= runTest {` was read only to the end of its first line, and MockK's `coVerify` was never seen. In one public Android project with 3,467 `@Test` functions, 167 were read; now 3,459 are.
+- **Playwright's `expect.poll(...)` and `expect.soft(...)` were not read as checks**, and neither was an `expect` around a function with more than one statement (`expect(() => { open(); pay() }).toThrow()`). In a public end-to-end suite of 2,420 tests, 178 looked unchecked; now one does, and it has no assertion.
+- **Checks made through an object had no oracle.** `cart.expectTotal(3)` now counts when the method asserts, directly or through another. Followed: classes, inherited methods, parts of an object (`cart.header.expectTitle()`), chained calls, objects made in a setup or handed over by a fixture (pytest, Playwright), groups of functions, Kotlin robots, extensions and `with`/`apply` blocks, and base test classes. In JavaScript the class may come from a test-support file, re-exported or not; in Kotlin and Java, from any file of the test sources. A method that only acts, an async one that is not awaited, and a product class that asserts still do not count.
+- **Checks made through a matcher were missed or accused.** Hamcrest, Espresso, MockMvc, and the project's own AssertJ, Truth, Strikt and Kotest matchers are read whatever their name. Chai's `expect(x).to.be.true` and `x.should.equal(y)` are read as checks, no longer reported as `NO_OP_ASSERTION`. A matcher registered with `expect.extend` that always passes is reported as `VACUOUS_ASSERTION`.
+- **AssertJ's `assertThatThrownBy(...)` and `assertThatExceptionOfType(...)`** are read as error checks, broad or specific.
+- **A JavaScript or Kotlin call named `assert…` that the project's test code does not define** counts as a helper by its name, as it already did in Python. One that is defined and checks nothing does not.
+- **An `expect(...)` in a JavaScript comment counted as a check.**
+- **Four notes about Maven builds stayed in English** in the Portuguese report.
+
 ## [1.5.0] — 2026-12-26 — Checks that may never run
 
 [Release notes](docs/releases/v1.5.0.md). Merged through PRs #71 to #74.

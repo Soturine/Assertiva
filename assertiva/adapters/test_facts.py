@@ -3,9 +3,9 @@
 Python reads the AST (the same analysis as the weak-oracle signals, so helpers, guards and interaction checks count).
 JavaScript/TypeScript (Jest, Vitest, Testing Library, Playwright, Cypress) and Kotlin/Java (JUnit 4/5, kotlin.test,
 Kotest, Espresso, Compose UI test, MockK/Mockito) are read lexically: test blocks are found by their declaration and
-brace matching, assertions by their matcher names. A lexical reading follows helper functions in the same file (and,
-in JavaScript, one import away in test-support files), not helper objects, custom matchers or macros; that limit is
-stated with the results and the agent reads the code when it matters.
+brace matching, assertions by their matcher names. Checks made elsewhere, in a helper function, a page object
+or a fixture, are followed by ``javascript_objects`` and ``jvm_objects`` while the code names where they come from; that
+limit is stated with the results and the agent reads the code when it matters.
 """
 
 from __future__ import annotations
@@ -25,12 +25,14 @@ _SKIP_DIRS = {"node_modules", ".git", "build", "dist", ".gradle", "venv", ".venv
 _LEVEL_WORDS = (("e2e", "E2E"), ("end-to-end", "E2E"), ("integration", "INTEGRATION"), ("integrationtest", "INTEGRATION"),
                 ("functional", "FUNCTIONAL"), ("contract", "CONTRACT"), ("unit", "UNIT"))
 LIMITS = {
-    "python": ["Python tests are read from their syntax tree: helpers in other modules, fixtures and plugins are not followed"],
-    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions are followed in the same file and one import away in test-support files; "
-                   "custom matchers, helper objects and macros are not",
+    "python": ["Python tests are read from their syntax tree: helpers, page objects and fixtures of the test modules and test-support folders are "
+               "followed; an object a function returns and plugins are not"],
+    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions, objects and fixtures are followed in the same file "
+                   "and in the test-support files it imports by a relative path; an object a function returns, path aliases, packages and macros "
+                   "are not",
                    "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
-    "jvm": ["Kotlin/Java tests are read lexically: helper functions are followed in the same file; those in other files, custom matchers and inherited "
-            "setup are not",
+    "jvm": ["Kotlin/Java tests are read lexically: helper functions, objects, base tests and extensions are followed across the project's test "
+            "sources; an object whose class the code does not name, helpers of another module's main sources and screenshot checks are not",
             "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
 }
 
@@ -134,6 +136,13 @@ def _calls(text: str, clean: str, name: str):
             yield m.start(), *found
 
 
+PAREN = r"\((?:[^()]++|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+\)"  # the arguments of a call, nested four deep
+# what is chained to an object: a page object's methods return the object, `cart.open().expectTotal(3)`
+CHAIN = rf"(?:\s*[?!]*\.\s*[\w$]+\s*{PAREN})*"
+_CHAINED = re.compile(CHAIN)
+ANY_OBJECT = rf"(?:[\w$]+(?:\s*{PAREN})?(?:\s*[?!]*\.\s*[\w$]+(?:\s*{PAREN})?)*?\s*[?!]*\.\s*)?"
+
+
 def _arguments(clean: str, opening: int) -> tuple[list[tuple[int, int]], int] | None:
     """The argument spans of the parenthesis at ``opening`` and the index after its match (None when unbalanced)."""
     depth = 0
@@ -230,13 +239,64 @@ def _basis_signals(text: str) -> tuple[str, ...]:
     return tuple(name for name, pattern in _BASIS if pattern.search(text))
 
 
+# Chai: `expect(x).to.equal(3)`, `expect(x).to.be.true`, `x.should.equal(3)`. Words that only join the sentence, and
+# methods that check nothing until they are called; any other word is a check, a plugin's or the project's own included.
+_CHAI_WORDS = frozenset("to be been is that which and has have with at of same but does still also not deep nested own ordered any all "
+                        "itself eventually".split())
+_CHAI_METHODS = frozenset("equal equals eq eql eqls above gt greaterThan least gte below lt lessThan most lte within property lengthOf length "
+                          "match matches string keys key throw throws instanceof instanceOf a an members oneOf closeTo approximately satisfy "
+                          "satisfies include includes contain contains respondTo status calledWith rejectedWith".split())
+_CHAI_AS = {**dict.fromkeys(("equal", "equals", "eq"), "toBe"), **dict.fromkeys(("eql", "eqls"), "toEqual"),
+            **dict.fromkeys(("above", "gt", "greaterThan"), "toBeGreaterThan"), **dict.fromkeys(("least", "gte"), "toBeGreaterThanOrEqual"),
+            **dict.fromkeys(("exist", "exists"), "toBeDefined"), "ok": "toBeTruthy", "matchSnapshot": "toMatchSnapshot",
+            **dict.fromkeys(("throw", "throws", "rejected", "rejectedWith"), "toThrow")}
+
+
+def _chai_checks(text: str, clean: str):
+    """(start, whether it checks, end, [(value, matcher, expected span)]) of each Chai sentence, its checks named as their
+    `expect` equivalents."""
+    begins = [(start, args[0], after) for start, args, after in _calls(text, clean, "expect") if args]
+    for m in re.finditer(r"(?P<value>(?<![\w$.\[\]])[\w$.\[\]]+(?:\([^()]*\))?)\s*\.\s*should\b(?=\s*\.)", clean):
+        begins.append((m.start(), m.span("value"), m.end()))
+    word = re.compile(r"\s*\.\s*(?P<word>[\w$]+)\s*(?P<call>\()?")
+    for start, value, at in begins:
+        checks, first = [], word.match(clean, at)
+        if first is None or first.group("word") not in _CHAI_WORDS and clean[start:at].startswith("expect"):
+            continue
+        while m := word.match(clean, at):
+            name, at, expected = m.group("word"), m.end("word"), None
+            if re.match(r"to[A-Z]", name):  # `expect(x).not.toBe(3)`
+                break
+            if m.group("call"):
+                found = _arguments(clean, m.end() - 1)
+                if found is None:
+                    break
+                expected, at = (found[0][0] if found[0] else (at, at)), found[1]
+            elif name in _CHAI_METHODS:
+                continue
+            if name not in _CHAI_WORDS:
+                subject = text[value[0]:value[1]] + (".status" if name == "status" else "")
+                matcher = "toHaveBeenCalled" if name.startswith("called") else "toBe" if name == "status" else _CHAI_AS.get(name, name)
+                checks.append((subject, matcher, expected))
+        else:
+            yield start, bool(checks), at, checks
+
+
 def _js_assertion_smells(text: str, clean: str, names: dict[str, str]) -> list[str]:
     """Assertions that cannot fail in Jest/Vitest-style `expect`: no matcher (`expect(x)` alone), a matcher named but
     not called (`expect(spy).toHaveBeenCalled`), the same expression on both sides, and an expected value computed by
     the same call just before."""
     smells = []
+    chai = {start: checks for start, checked, _, checks in _chai_checks(text, clean) if checked}
     for start, args, after in _calls(text, clean, "expect"):
         if len(args) != 1:
+            continue
+        if start in chai:
+            for _, matcher, expected in chai[start]:
+                if expected and matcher in ("toBe", "toEqual") and _same(text, args[0], expected):
+                    smells.append(DETERMINISM_CHECK if _calls_code(text, args[0]) else "TAUTOLOGY")
+                elif expected and matcher in ("toBe", "toEqual") and _expected_from_same_call(text, clean, start, args[0], expected):
+                    smells.append(DETERMINISM_CHECK)
             continue
         chain = re.match(r"\s*(?:\.\s*(?:not|resolves|rejects|soft)\b\s*)*(?:\.\s*(?P<matcher>\w+)\s*(?P<call>\()?)?", clean[after:])
         if chain.group("matcher") is None or chain.group("call") is None:
@@ -291,13 +351,16 @@ def _js_clause(clause: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def _js_imports(text: str, clean: str) -> list[tuple[int, str, list[tuple[str, str]]]]:
-    """(position, module, [(imported, local)]) of each import and require; an import of types only brings no value."""
+def _js_imports(text: str, clean: str, types: bool = False) -> list[tuple[int, str, list[tuple[str, str]]]]:
+    """(position, module, [(imported, local)]) of each import and require; an import of types only brings no value, and
+    is left out unless ``types``."""
     out = []
     for m in _JS_IMPORT.finditer(clean):
         clause = m.group("names") or m.group("bound")
-        if re.match(r"type\s+[\w${*]", clause):
-            continue
+        if of_types := re.match(r"type\s+(?=[\w${*])(?!from\b)", clause):
+            if not types:
+                continue
+            clause = clause[of_types.end():]
         group = "spec" if m.group("names") else "spec2"
         pairs = _js_clause(clause)
         if m.group("bound"):  # `const name = require(...)` is the whole module, `require(...).name` one member of it
@@ -413,7 +476,7 @@ def _jvm_assertion_smells(text: str, clean: str) -> list[str]:
     for start, args, after in _calls(text, clean, "assertThat"):
         if len(args) != 1:
             continue
-        chain = re.match(r"\s*\.\s*(?P<matcher>\w+)\s*(?P<call>\()", clean[after:])
+        chain = re.match(r"\s*\.\s*(?P<matcher>\w+|`[^`]*`)\s*(?P<call>\()", clean[after:])
         if chain is None:
             smells.append("NO_OP_ASSERTION")
             continue
@@ -501,7 +564,7 @@ _PY_DB = (".objects", "session", "cursor", "database", ".db.", "repository")
 
 def _python_facts(root: Path) -> list[TestFacts]:
     from assertiva.adapters.python_test_classes import classify_classes
-    from assertiva.pytest_audit import _test_files, assertion_helpers, no_raise_contracts
+    from assertiva.pytest_audit import AssertionHelpers, _test_files, no_raise_contracts
 
     out = []
     for path in _test_files(root):
@@ -510,17 +573,17 @@ def _python_facts(root: Path) -> list[TestFacts]:
         except (SyntaxError, UnicodeDecodeError, OSError):
             continue
         rel = path.relative_to(root).as_posix()
-        helpers = assertion_helpers(tree, path, root)
+        helpers = AssertionHelpers(tree, path, root)
         contracts = no_raise_contracts(tree)
         kinds = classify_classes(tree)
         functions = []
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
-                functions.append((f"{rel}::{node.name}", node, helpers[None]))
+                functions.append((f"{rel}::{node.name}", node, helpers.of(node)))
             elif isinstance(node, ast.ClassDef) and kinds.get(node.name) is not None and kinds[node.name].value != "NOT_COLLECTED":
                 for child in node.body:
                     if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test"):
-                        functions.append((f"{rel}::{node.name}::{child.name}", child, helpers.get(node.name, helpers[None])))
+                        functions.append((f"{rel}::{node.name}::{child.name}", child, helpers.of(child, node.name)))
         imported, names = _imported_files(tree, path, root), _module_names(tree)
         for test_id, node, scope in functions:
             facts = _python_test(test_id, rel, node, scope, node in contracts, names)
@@ -1169,7 +1232,8 @@ _JS_TEST = re.compile(r"\b(?:test|it)(?:\.(?:only|concurrent|fails))?\s*\(\s*([\
 _JS_EACH = re.compile(r"\b(?:test|it)\.each\s*\(\s*\[", re.S)
 _JS_BODY = re.compile(r"=>\s*\{|\bfunction\b[^{]*\{")
 _JS_EXPECT = re.compile(r"\bexpect\s*\((?P<arg>[^;]*?)\)\s*(?:\.\s*(?:not|resolves|rejects|soft))*\s*\.\s*(?P<matcher>\w+)\s*\((?P<expected>[^;\n]*)")
-_JS_ASSERTION = re.compile(r"\bexpect\s*\(|\bassert(?:\.\w+){0,2}\s*\(|\bcy\.\w+\([^)]*\)\.should\(")
+_JS_EXPECT_CALL = re.compile(r"\bexpect(?:\s*\.\s*(?:poll|soft|element))?\s*\(")
+_JS_ASSERTION = re.compile(rf"{_JS_EXPECT_CALL.pattern}|" r"\bassert(?:\.\w+){0,2}\s*\(|\bcy\.\w+\([^)]*\)\.should\(|\.should\.\w")
 _JS_ORACLES = {
     "toBeDefined": "EXISTENCE", "toBeTruthy": "TRUTHY", "toBeFalsy": "TRUTHY", "toBeInTheDocument": "EXISTENCE", "toBeVisible": "EXISTENCE",
     "toBeAttached": "EXISTENCE", "toExist": "EXISTENCE", "toMatchSnapshot": "SNAPSHOT", "toMatchInlineSnapshot": "SNAPSHOT",
@@ -1179,16 +1243,12 @@ _JS_ORACLES = {
 }
 
 
-def _named_call(names) -> str:
-    """The pattern of a call to a helper function by one of ``names``, never of its declaration."""
-    return r"(?<!function )(?:" + "|".join(re.escape(n) for n in names) + ")"
-
-
 def _js_assertion(names: dict[str, str], helpers=()) -> re.Pattern:
-    """Where an assertion is, in code that may give Node's `assert` other names and may call helpers that assert."""
+    """Where an assertion is, in code that may give Node's `assert` other names and may call what asserts (``helpers``: the
+    patterns of those calls)."""
     if names is _NODE_NAMES and not helpers:
         return _JS_ASSERTION
-    called = "|".join([_node_call(names), *([_named_call(helpers)] if helpers else [])])
+    called = "|".join([_node_call(names), *helpers])
     return re.compile(rf"{_JS_ASSERTION.pattern}|(?<![\w.$])(?:{called})\s*\(")
 
 
@@ -1229,75 +1289,102 @@ def _expression_end(clean: str, start: int) -> int:
     return len(clean)
 
 
-def _js_helpers(clean: str, bindings: list, blocks: list, imported: dict[str, bool]) -> list[tuple]:
-    """(position, block, name, whether it is async) of the file's functions that assert, directly or through another."""
-    functions = _js_functions(clean)
-    found: list[tuple] = []
-    while True:
-        known = {f[0] for f in found}
-        new = []
-        for position, name, lazy, (start, end) in functions:
-            if position in known:
+_JS_MEMBER = re.compile(r"(?P<lazy>\basync\s+)?(?P<name>#?[\w$]+)\s*(?:<[^()]*?>)?\s*(?:(?P<method>\()|"
+                        r"(?::[^=,(){}]*)?[:=]\s*(?P<lazy2>async\s+)?(?P<function>function\b\s*[\w$]*\s*)?(?:<[^()]*?>)?"
+                        r"(?:(?P<arrow>\()|(?P<single>[\w$]+)\s*=>))")
+
+
+def _js_members(clean: str, start: int, end: int) -> list[tuple[str, bool, tuple[int, int], tuple[int, int]]]:
+    """(name, whether it is async, parameters span, body span) of the functions an object literal or a class body holds."""
+    flat, depth = list(clean[:end]), 0  # what is inside a member blanked, its brackets kept
+    for i in range(start, end):
+        closing = clean[i] in ")]}"
+        depth -= closing
+        if depth > 0:
+            flat[i] = " "
+        depth += clean[i] in "([{"
+    flat, out, at = "".join(flat), [], start
+    while m := _JS_MEMBER.search(flat, at, end):
+        at = m.end()
+        opening = next((m.start(g) for g in ("method", "arrow") if m.group(g)), None)
+        parameters = m.span("single")
+        if opening is not None:
+            found = _arguments(clean, opening)
+            if found is None:
+                break
+            parameters, at = (opening + 1, found[1] - 1), found[1]
+            head = re.compile(r"\s*(?::[^{;=]*)?(?=\{)" if m.group("method") or m.group("function") else r"\s*(?::[^{;=]*)?=>").match(clean, at, end)
+            if head is None:
                 continue
-            called = {**imported, **{f[2]: f[3] for f in _in_scope(found, start, end)}}
-            if _js_assertion(_node_names(bindings, start, end), called).search(clean, start, end):
-                new.append((position, _innermost_block(clean, blocks, position), name, lazy))
-        if not new:
-            return found
-        found += new
+            at = head.end()
+        at += len(clean[at:end]) - len(clean[at:end].lstrip())
+        if clean[at:at + 1] == "{":
+            body = _block(clean, at)
+        else:
+            stop = re.compile(r"[,;\n]").search(flat, at, end)
+            body = (at, stop.start() if stop else end)
+        if body is None:
+            break
+        out.append((m.group("name"), bool(m.group("lazy") or m.group("lazy2")), parameters, body))
+        at = body[1]
+    return out
 
 
-_JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
-_JS_SUPPORT_DIRS = _TEST_DIRS | {"testing", "e2e", "cypress", "__helpers__", "test-utils", "test-helpers"}
+_JS_MATCHER_FILE = re.compile(r"(?i)(?:setup|matcher|expect|extend)[^/]*\.[cm]?[jt]sx?$")
 
 
-def _js_support_file(folder: Path, spec: str, root: Path) -> Path | None:
-    """The project's test-support file a relative import names, or None. Product modules are not followed: a product
-    function that asserts an invariant is not an oracle of the test that calls it (as in the Python reader)."""
-    base = Path(os.path.normpath(folder / spec))
-    stem = base.with_suffix("") if base.suffix in _JS_SUFFIXES else base  # TypeScript writes `./x.js` for `x.ts`
-    for candidate in (base, *(stem.with_name(stem.name + suffix) for suffix in _JS_SUFFIXES), *(base / f"index{suffix}" for suffix in _JS_SUFFIXES)):
-        if candidate.suffix in _JS_SUFFIXES and candidate.is_file():
-            try:
-                parts = candidate.relative_to(root).parts
-            except ValueError:
-                return None
-            return candidate if _JS_SUPPORT_DIRS & set(parts[:-1]) or re.match(r"test|spec", parts[-1], re.I) else None
-    return None
-
-
-def _js_exports(path: Path, cache: dict[Path, dict[str, bool]]) -> dict[str, bool]:
-    """Exported name -> whether it is async, for the functions of a test-support file that assert. Its own imports are
-    not followed."""
-    if path not in cache:
+def _js_matchers(paths: list[Path]) -> dict[str, str]:
+    """What the project's own `expect.extend` matchers compare, when their code says so: "" for one that always passes,
+    EXISTENCE or TRUTHY for one that only looks at whether a value is there. The others check a value."""
+    out: dict[str, str] = {}
+    for path in paths:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
-            text = ""
-        clean, blocks = _strip_strings_and_comments(text), []
-        bindings = _node_bindings(clean, _js_imports(text, clean), blocks)
-        out = {name: lazy for _, _, name, lazy in _in_scope(_js_helpers(clean, bindings, blocks, {}), 0, len(clean))}
-        for m in re.finditer(r"\bexport\s*\{([^}]*)\}", clean):
-            out.update({alias: out[name] for name, alias in _js_clause(m.group()) if name in out})
-        default = re.search(r"\bexport\s+default\s+(?:async\s+)?(?:function\s+)?([\w$]+)", clean)
-        if default and default.group(1) in out:
-            out["default"] = out[default.group(1)]
-        cache[path] = out
-    return cache[path]
-
-
-def _js_imported_helpers(path: Path, root: Path, imports: list, cache: dict) -> dict[str, bool]:
-    """The helpers that assert among a test file's relative imports, by the name the file calls them."""
-    out: dict[str, bool] = {}
-    for _, module, pairs in imports:
-        support = _js_support_file(path.parent, module, root) if module.startswith(".") else None
-        exported = _js_exports(support, cache) if support else {}
-        for imported, local in pairs if exported else ():
-            if imported == "*":
-                out.update({f"{local}.{name}": lazy for name, lazy in exported.items()})
-            elif imported in exported:
-                out[local] = exported[imported]
+            continue
+        if "expect.extend" not in text:
+            continue
+        clean = _strip_strings_and_comments(text)
+        for _, args, _ in _calls(text, clean, r"expect\.extend"):
+            low, high = args[0] if args else (0, 0)
+            name = clean[low:high].strip()
+            if re.fullmatch(r"[\w$]+", name):  # expect.extend(matchers)
+                given = re.search(rf"\b(?:const|let|var)\s+{re.escape(name)}\s*(?::[^=]*)?=\s*(?=\{{)", clean)
+                low, high = (_block(clean, given.end()) or (0, 0)) if given else (0, 0)
+            opening = clean.find("{", low, high)
+            for matcher, _, parameters, (start, end) in _js_members(clean, opening + 1, high - 1) if opening >= 0 else ():
+                strength = _js_matcher_strength(clean[start:end], re.split(r"[^\w$]", clean[slice(*parameters)].strip(), maxsplit=1)[0])
+                if strength is not None:
+                    out[matcher] = strength
     return out
+
+
+def _js_matcher_strength(code: str, received: str) -> str | None:
+    if re.search(r"\bthrow\b", code):
+        return None
+    results = {_norm(m.group(1) or "pass") for m in re.finditer(r"\bpass\b(?:\s*:\s*([^,}\n]+))?(?=\s*[,}\n])", code)}
+    if "pass" in results:  # `return { pass, message }`
+        given = re.findall(r"\bpass\s*=(?!=)\s*([^;\n]+)", code)
+        results = (results - {"pass"}) | {_norm(given[0]) if len(given) == 1 else "?"}
+    if results == {"true"}:
+        return ""
+    name = re.escape(received)
+    if received and results and all(re.fullmatch(rf"{name} !==? (?:undefined|null)", r) for r in results):
+        return "EXISTENCE"
+    if received and results and all(re.fullmatch(rf"Boolean\({name}\)|!!{name}", r) for r in results):
+        return "TRUTHY"
+    return None
+
+
+def _helper_calls(text: str, clean: str, helpers: dict[str, bool]) -> list[tuple[int, int]]:
+    """(start, end) of each call that reaches a check, with what is chained to it. ``helpers``: pattern -> whether async."""
+    found: dict[int, int] = {}
+    for lazy in (False, True):
+        patterns = [p for p, is_lazy in helpers.items() if is_lazy == lazy]
+        for start, _, end in _calls(text, clean, f"(?:{'|'.join(patterns)})") if patterns else ():
+            if not lazy or _js_runs(clean, start):
+                found.setdefault(start, end + _CHAINED.match(clean[end:]).end())
+    return sorted(found.items())
 
 
 def _js_runs(clean: str, start: int) -> bool:
@@ -1306,8 +1393,11 @@ def _js_runs(clean: str, start: int) -> bool:
     return bool(re.search(r"(?:\b(?:await|return)|[,(\[=&|?:+>])\s*$", clean[max(0, start - 200):start]))
 
 
-def _js_files(root: Path) -> list[Path]:
-    return _walk(root, lambda p: bool(_JS_FILE.search("/" + p.relative_to(root).as_posix())))
+def _js_files(root: Path) -> tuple[list[Path], list[Path]]:
+    """The test files, and the other files that by their name may register matchers."""
+    found = _walk(root, lambda p: bool(_JS_FILE.search("/" + p.relative_to(root).as_posix()) or _JS_MATCHER_FILE.search(p.name)))
+    tests = [p for p in found if _JS_FILE.search("/" + p.relative_to(root).as_posix())]
+    return tests, [p for p in found if p not in set(tests)]
 
 
 # An HTTP status as the expected value: a 1xx-5xx literal or a named status constant (StatusCodes.OK, HttpStatus.CREATED).
@@ -1338,19 +1428,20 @@ def _js_oracle(arg: str, matcher: str, expected: str) -> str:
 
 
 def _javascript_facts(root: Path) -> list[TestFacts]:
+    from .javascript_objects import Module
+
     out: list[TestFacts] = []
-    support: dict[Path, dict[str, bool]] = {}
-    for path in _js_files(root):
+    modules: dict[Path, Module] = {}
+    tests, setup = _js_files(root)
+    matchers = _js_matchers(tests + setup)
+    for path in tests:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         rel = path.relative_to(root).as_posix()
-        clean = _strip_strings_and_comments(text)
-        imports, blocks = _js_imports(text, clean), []
-        bindings = _node_bindings(clean, imports, blocks)
-        imported = _js_imported_helpers(path, root, imports, support)
-        helpers = _js_helpers(clean, bindings, blocks, imported)
+        module = modules.get(path) or Module(path, root, modules, text)
+        clean = module.clean
         file_doubles = re.findall(r"\b(?:vi|jest)\.mock\(\s*[\"'`]([^\"'`]+)", text)
         file_level = _level(rel, "e2e" if re.search(r"@playwright/test|\bcy\.", text) else "")
         msw = bool(re.search(r"setupServer\(|setupWorker\(|from [\"']msw[\"']", text))
@@ -1364,10 +1455,11 @@ def _javascript_facts(root: Path) -> list[TestFacts]:
             if span is None:
                 continue
             body, body_clean = text[span[0]:span[1]], clean[span[0]:span[1]]
-            # a function declared inside the test is read in place, with the test's own body
-            known = {**imported, **{h[2]: h[3] for h in _in_scope(helpers, *span) if not span[0] <= h[0] < span[1]}}
+            opening = clean.find("(", match.end(), header.end())
+            given = _arguments(clean, opening) if opening >= 0 else None
+            helpers = module.helpers(match.group().split("(")[0].split(".")[0].strip(), span, clean[opening + 1:given[1] - 1] if given else "")
             out.append(_js_test(f"{rel} › {name}", rel, body, body_clean, file_doubles, file_level, msw, retries,
-                                _node_names(bindings, *span), known))
+                                _node_names(module.bindings, *span), helpers, matchers))
         uncommented = None
         for match in _JS_EACH.finditer(clean):  # the rows of test.each([...]): its top-level elements
             start = match.end() - 1
@@ -1390,14 +1482,36 @@ def _javascript_facts(root: Path) -> list[TestFacts]:
     return out
 
 
-def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, names, helpers) -> TestFacts:
+_JS_MATCHED = re.compile(r"\s*(?:\.\s*(?:not|resolves|rejects)\s*)*\.\s*(?P<matcher>\w+)\s*(?P<call>\()")
+
+
+def _js_expects(text: str, clean: str) -> list[tuple[int, str, str, str, str]]:
+    """(start, value, matcher, expected, statement) of each `expect(value).matcher(expected)`; one in a comment or a text
+    is not a check. `expect.poll`, `expect.soft` and a value that is a function with a body are read by their brackets."""
+    read = [m for m in _JS_EXPECT.finditer(text) if clean.startswith("expect", m.start())]
+    out = [(m.start(), m.group("arg"), m.group("matcher"), m.group("expected"), m.group(0)) for m in read]
+    for m in _JS_EXPECT_CALL.finditer(clean):
+        found = None if any(r.start() <= m.start() < r.end() for r in read) else _arguments(clean, m.end() - 1)
+        matched = _JS_MATCHED.match(clean, found[1]) if found and found[0] else None
+        given = _arguments(clean, matched.start("call")) if matched else None
+        if given:
+            out.append((m.start(), text[slice(*found[0][0])], matched.group("matcher"), text[matched.end():given[1] - 1], text[m.start():given[1]]))
+    return sorted(out)
+
+
+def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, names, helpers, matchers=None) -> TestFacts:
     assertion = _js_assertion(names, helpers)
     oracles, signature, smells = [], [], []
-    for m in _JS_EXPECT.finditer(body):
-        oracle = _js_oracle(m.group("arg"), m.group("matcher"), m.group("expected"))
+    chai = list(_chai_checks(body, body_clean))
+    expects = [found for found in _js_expects(body, body_clean) if found[0] not in {start for start, *_ in chai}]
+    for _, value, matcher, expected, statement in expects:
+        own = (matchers or {}).get(matcher)
+        oracle = own or _js_oracle(value, matcher, expected)
+        if own == "":
+            smells.append("VACUOUS_ASSERTION")
         oracles.append(oracle)
-        signature.append(_norm(m.group(0)))
-        if re.fullmatch(r"\s*(true|false|\d+|[\"'][^\"']*[\"'])\s*", m.group("arg")) and m.group("matcher") in ("toBe", "toEqual"):
+        signature.append(_norm(statement))
+        if re.fullmatch(r"\s*(true|false|\d+|[\"'][^\"']*[\"'])\s*", value) and matcher in ("toBe", "toEqual"):
             smells.append("TAUTOLOGY")
     node_checks = []
     for _, method, args in _node_assertions(body, body_clean, names):
@@ -1405,10 +1519,15 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, 
         oracles.append(_js_oracle(value, matcher, expected))
         signature.append(_norm(f"assert.{method or 'ok'}({', '.join(body[a:b].strip() for a, b in args)})"))
         node_checks.append((value, matcher))
-    for start, _, end in _calls(body, body_clean, _named_call(helpers)) if helpers else ():
-        if not helpers[body[start:body.index("(", start)].strip()] or _js_runs(body_clean, start):
-            oracles.append("HELPER")
+    for start, checked, end, checks in chai:
+        for value, matcher, expected in checks:
+            oracles.append(_js_oracle(value, matcher, body[expected[0]:expected[1]] if expected else ""))
+            node_checks.append((value, matcher))
+        if checked:
             signature.append(_norm(body[start:end]))
+    for start, end in _helper_calls(body, body_clean, helpers):
+        oracles.append("HELPER")
+        signature.append(_norm(body[start:end]))
     if re.search(r"\bgetBy\w+\(|\bfindBy\w+\(", body):
         oracles.append("EXISTENCE")  # Testing Library queries throw when the element is missing
     if re.search(r"\.should\(\s*[\"'](have\.text|contain|have\.value|eq|equal)", body):
@@ -1428,7 +1547,7 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, 
     if re.search(r"\bpage\.route\(|\bcy\.intercept\([^)]*,", body) or msw or any(re.search(r"api|http|fetch|client|axios", d, re.I) for d in doubles):
         boundaries.add("HTTP")
         simulated.add("HTTP")
-    for arg, matcher in [*((m.group("arg"), m.group("matcher")) for m in _JS_EXPECT.finditer(body)), *node_checks]:
+    for arg, matcher in [*((value, matcher) for _, value, matcher, *_ in expects), *node_checks]:
         if re.search(r"\.status(Code)?\b", arg):
             surfaces.add("RESPONSE_STATUS")
         elif re.search(r"\.body\b|\.json\(\)|\.data\b", arg):
@@ -1468,14 +1587,14 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, 
 # --- Kotlin / Java -----------------------------------------------------------------------------
 
 _JVM_FILE = re.compile(r"/src/[A-Za-z]*[Tt]est[A-Za-z]*/.+\.(kt|java)$")
-_JVM_TEST = re.compile(r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|Property)\b(?:\([^)]*\))?[\s\S]*?\b(?:fun|void)\s+`?(?P<name>[^\s(`]+)`?\s*\(", re.M)
+_JVM_TEST = re.compile(r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|Property)\b(?:\([^)]*\))?[\s\S]*?\b(?:fun|void)\s+(?:`(?P<quoted>[^`]*)`|(?P<name>[^\s(`]+))\s*\(", re.M)
 _KOTEST = re.compile(r"""(?:\b(?:test|should|it|scenario|then)\(\s*"(?P<a>[^"]+)"\s*\)|^\s*"(?P<b>[^"]+)"\s*)\s*\{""", re.M)
-_JVM_ASSERT = re.compile(r"\b(assert\w*|should\w*|verify|coVerify|fail|check|expectThat|expect|isEqualTo|containsExactly)\b\s*[({<]")
+_JVM_ASSERT = re.compile(r"\b(assert\w*|should\w*|verify|coVerify|fail|check|expectThat|expect|andExpect\w*|isEqualTo|containsExactly)\b\s*[({<]")
 _JVM_ORACLES = [
     (re.compile(r"\bassertThrows\s*<\s*(?:java\.lang\.)?(Exception|Throwable|RuntimeException)\s*>|assertFailsWith\s*<\s*(Exception|Throwable)\s*>|"
                 r"assertThrows\(\s*(Exception|Throwable|RuntimeException)(::class\.java|\.class)|shouldThrow\s*<\s*(Exception|Throwable)\s*>"), "BROAD_ERROR"),
     (re.compile(r"\bassertThrows\b|\bassertFailsWith\b|\bshouldThrow\b|expected\s*="), "SPECIFIC_ERROR"),
-    (re.compile(r"\b(verify|coVerify|verifyNoInteractions|verifyNoMoreInteractions|confirmVerified)\b"), "INTERACTION"),
+    (re.compile(r"\b((?:co)?[vV]erify(?:All|Order|Sequence|Count)?|verifyNoInteractions|verifyNoMoreInteractions|confirmVerified)\b"), "INTERACTION"),
     (re.compile(r"\bassertEquals\s*\(\s*\d{3}\s*,\s*[\w.()]*status\w*(\(\))?\s*\)|\bstatus\(\)\s*\.\s*is\w+\(\s*\)|"
                 r"status(Code)?(\(\))?\s*\)?\s*\.isEqualTo\(\s*\d{3}\s*\)|status(Code)?\s+shouldBe\s+\d{3}"), "STATUS_ONLY"),
     # Compose UI test: a node found by its text or tag, then checked for state, count or absence, pins behavior
@@ -1487,45 +1606,106 @@ _JVM_ORACLES = [
     (re.compile(r"\bassert(True|False)\s*\([^)]*(!=|==)\s*null|\bassert(True|False)\s*\(\s*null\s*(!=|==)"), "EXISTENCE"),
     # a predicate's boolean result checked exactly (assertTrue(accepts(x))) pins a value, like `assert accepts(x)`
     (re.compile(r"\bassert(True|False)\b|\.is(True|False)\(\)|shouldBe(True|False)"), "VALUE"),
-    (re.compile(r"\bassert(Equals|Same|ArrayEquals|ContentEquals|Null|NotEquals|Contains|LinesMatch|IterableEquals)\b|\.isEqualTo\(|containsExactly|"
+    (re.compile(r"\bassert(Equals|Same|NotSame|ArrayEquals|ContentEquals|Null|NotEquals|Contains|LinesMatch|IterableEquals|InstanceOf|Is|IsNot)\b|"
+                r"\bexpect(?:Clean|NoEvents|ErrorCount|WarningCount)\(|\.isEqualTo\(|containsExactly|"
                 r"\.hasSize\(|\bshould(Be|Contain|HaveSize|Equal)\b|assertText(Equals|Contains)|withText\(|\bfail\("), "VALUE"),
 ]
 
 
-_JVM_FUNCTION = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?P<kotlin>\w+)\s*\(|\bvoid\s+(?P<java>\w+)\s*\(")
-
-
-def _jvm_helpers(text: str, clean: str, tests: set[str]) -> frozenset[str]:
-    """The functions of a file that assert, directly or through another, and are not tests themselves."""
-    bodies = {}
-    for m in _JVM_FUNCTION.finditer(clean):
-        name, found = m.group("kotlin") or m.group("java"), _arguments(clean, m.end() - 1)
-        opening = found and re.compile(r"\s*(?::\s*[\w.<>?, ]+)?\s*(?:throws\s+[\w., ]+)?\s*(?=[={])").match(clean, found[1])
-        if not opening or name in tests:
-            continue
-        at = opening.end()
-        span = _block(clean, at) if clean[at] == "{" else (at + 1, _expression_end(clean, at + 1))
-        if span is not None:
-            bodies[name] = span
-    found = set()
-    while True:
-        new = {name for name, (a, b) in bodies.items() if name not in found and (
-            any(True for _ in _jvm_checks(text[a:b])) or found and re.search(rf"{_jvm_call(found)}\s*\(", clean[a:b]))}
-        if not new:
-            return frozenset(found)
-        found |= new
-
-
-def _jvm_call(names) -> str:
-    return r"(?<![\w.$])(?:this\.)?(?:" + "|".join(sorted(names)) + ")"
-
-
 def _jvm_checks(body: str):
     """(statement, oracle) of each statement that checks something."""
-    for statement in re.findall(r"[^\n;]*(?:assert|should|verify|check\(|isEqualTo|containsExactly|fail\(|andExpect)[^\n;]*", body):
-        oracle = next((o for pattern, o in _JVM_ORACLES if pattern.search(statement)), None)
+    read = []
+    for m in re.finditer(r"(?<![^\n;])[^\n;]*(?:assert|should|[vV]erify|check\(|isEqualTo|containsExactly|fail\(|andExpect|expect(?:Clean|NoEvents|\w+Count)\()[^\n;]*", body):
+        oracle = next((o for pattern, o in _JVM_ORACLES if pattern.search(m.group())), None)
         if oracle:
-            yield statement, oracle
+            read.append(m.span())
+            yield m.group(), oracle
+    for start, end, oracle in _jvm_matchers(body) if _JVM_MATCHER.search(body) else ():
+        if not any(low < end and start < high for low, high in read):
+            read.append((start, end))
+            yield body[start:end], oracle
+
+
+_JVM_MATCHER = re.compile(r"\b(?P<error>assertThat(?:ThrownBy|ExceptionOfType|\w*Exception))\s*(?P<thrown>\()|"
+                          r"\b(?:assertThat|expectThat)\s*(?:<[^()]*?>\s*)?(?P<that>\()|\)\s*\.\s*(?:check|(?P<mvc>andExpect\w*))\s*(?P<given>\()|"
+                          r"(?<=[\w)\]}\"'`?!])[ \t]+(?P<infix>should(?:Not)?)[ \t]+(?=[A-Za-z`])|"
+                          r"\b(?P<word>should(?:Throw|(?:Not)?(?:Be|Contain|Have|Start|End|Match|Equal|Exist|Include))\w*)")
+# what follows `assertThat(x)` and still checks nothing: a description, or the choice of what to look at
+_JVM_SETUP = frozenset("as describedAs withFailMessage overridingErrorMessage withRepresentation extracting flatExtracting usingRecursiveComparison "
+                       "usingComparator usingElementComparator usingDefaultComparator ignoringFields ignoringCollectionOrder filteredOn first last "
+                       "element elements singleElement asString asList asInstanceOf get and map that".split())
+_JVM_PRESENCE = re.compile(r"\b(?:notNullValue|exists|isNotEmpty|isPresent|isNotNull)\(")
+
+
+def _jvm_matchers(body: str):
+    """(start, end, oracle) of the checks made through a matcher: Hamcrest, AssertJ, Truth, Strikt, Kotest, Espresso and
+    MockMvc, whatever the matcher's name, so the project's own ones count too."""
+    clean = _strip_strings_and_comments(body)
+    for m in _JVM_MATCHER.finditer(clean):
+        line_end = m.end() + re.match(r"[^\n;]*", clean[m.end():]).end()
+        if m.group("infix"):
+            matcher = clean[m.end():line_end]
+            yield m.start(), line_end, "EXISTENCE" if m.group("infix") == "shouldNot" and matcher.startswith("beNull") else "VALUE"
+        elif m.group("word"):
+            word = m.group("word")
+            if re.search(r"\bfun\b[^\n]*$", clean[:m.start()]):
+                continue  # its declaration
+            thrown = word.startswith("shouldThrow")
+            yield m.start(), line_end, ("BROAD_ERROR" if thrown and "Any" in word else "SPECIFIC_ERROR" if thrown else
+                                        "EXISTENCE" if word == "shouldNotBeNull" else "VALUE")
+        elif m.group("error"):
+            thrown = _jvm_thrown(body, clean, m)
+            if thrown:
+                yield m.start(), *thrown
+        else:
+            group = "that" if m.group("that") else "given"
+            found = _arguments(clean, m.start(group))
+            if found is None or not found[0]:
+                continue
+            args, end = found
+            given = body[slice(*args[-1])]
+            if group == "given" or len(args) > 1:  # `.check(matcher)`, `.andExpect(matcher)`, `assertThat(value, matcher)`
+                status = len(args) > 1 and "tatus" in body[slice(*args[-2])] and re.search(r"\b[1-5]\d\d\b", given)
+                yield m.start(), end, "STATUS_ONLY" if status else "EXISTENCE" if _JVM_PRESENCE.search(given) else "VALUE"
+                continue
+            called, end = _jvm_chain(body, clean, end)
+            checks = [name for name in called if name not in _JVM_SETUP]
+            if checks:
+                yield m.start(), end, "EXISTENCE" if all(_JVM_PRESENCE.search(name + "(") for name in checks) else "VALUE"
+
+
+def _jvm_chain(body: str, clean: str, end: int) -> tuple[list[str], int]:
+    """The methods chained from ``end`` on, and where the chain ends."""
+    called = []
+    while link := re.compile(r"\s*\??\.\s*(?P<name>\w+|`[^`]*`)\s*(?:<[^()]*?>\s*)?(?P<call>[({])?").match(clean, end):
+        after = link.end()
+        if link.group("call"):
+            called.append(body[slice(*link.span("name"))].strip("`"))
+            inside = _arguments(clean, after - 1) if link.group("call") == "(" else (None, (_block(clean, after - 1) or (0, 0))[1])
+            if inside is None or not inside[1]:
+                break
+            after = inside[1]
+        end = after
+    return called, end
+
+
+_JVM_ANY_ERROR = re.compile(r"\b(?:Exception|Throwable|RuntimeException)(?:\.class|::class)")
+
+
+def _jvm_thrown(body: str, clean: str, m: re.Match) -> tuple[int, str] | None:
+    """AssertJ's `assertThatThrownBy(call)…` and `assertThatExceptionOfType(type).isThrownBy(call)…`: (end, oracle)."""
+    found = _arguments(clean, m.start("thrown"))
+    if found is None:
+        return None
+    called, end = _jvm_chain(body, clean, found[1])
+    checks = [name for name in called if name not in _JVM_SETUP and name != "isThrownBy"]
+    if m.group("error") == "assertThatThrownBy":
+        broad = not checks or set(checks) == {"isInstanceOf"} and _JVM_ANY_ERROR.search(clean[found[1]:end])
+    elif "isThrownBy" not in called:
+        return None  # nothing was called yet
+    else:
+        broad = not checks and (m.group("error") == "assertThatException" or _JVM_ANY_ERROR.search(clean[m.start():found[1]]))
+    return end, "BROAD_ERROR" if broad else "SPECIFIC_ERROR"
 
 
 def _jvm_files(root: Path) -> list[Path]:
@@ -1533,14 +1713,18 @@ def _jvm_files(root: Path) -> list[Path]:
 
 
 def _jvm_facts(root: Path) -> list[TestFacts]:
-    out = []
+    from .jvm_objects import TestSources
+
+    out, texts = [], {}
     for path in _jvm_files(root):
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            texts[path] = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+    sources = TestSources(texts)
+    for path, text in texts.items():
         rel = path.relative_to(root).as_posix()
-        clean = _strip_strings_and_comments(text)
+        clean = sources.files[path].clean
         instrumented = "/src/androidTest/" in "/" + rel
         level = "E2E" if instrumented else _level(rel, " ".join(re.findall(r"@Tag\(\s*\"(\w+)\"", text))) or (
             "INTEGRATION" if re.search(r"@SpringBootTest|@DataJpaTest|@Testcontainers", text) else None)
@@ -1548,7 +1732,7 @@ def _jvm_facts(root: Path) -> list[TestFacts]:
         robolectric = "RobolectricTestRunner" in text or "@Config(" in text
         found = []
         for m in _JVM_TEST.finditer(clean):
-            name = text[m.start("name"):m.end("name")]
+            name = text[slice(*m.span("name" if m.group("name") else "quoted"))]
             depth, close = 1, None  # the parameter list, balanced; then `= expression` (Kotlin) or `{ block }`
             for i in range(m.end(), len(clean)):
                 depth += {"(": 1, ")": -1}.get(clean[i], 0)
@@ -1562,25 +1746,24 @@ def _jvm_facts(root: Path) -> list[TestFacts]:
                 continue
             opener = close + 1 + rest.start("open")
             if clean[opener] == "=":
-                end = clean.find("\n", opener)
-                end = len(clean) if end < 0 else end
-                body, body_clean = text[opener + 1:end], clean[opener + 1:end]
+                first = opener + 1 + re.match(r"\s*", clean[opener + 1:]).end()  # `= runTest {`, on this line or the next
+                end = _expression_end(clean, first)
+                span = (opener + 1, end)
             else:
                 span = _block(clean, opener)
                 if span is None:
                     continue
-                body, body_clean = text[span[0]:span[1]], clean[span[0]:span[1]]
-            found.append((f"{rel}::{name}", body, body_clean, _csv_rows(text, clean, m.start(), m.end()), text[m.start():m.end()]))
+            found.append((f"{rel}::{name}", span, clean[m.end():close], _csv_rows(text, clean, m.start(), m.end()), text[m.start():m.end()]))
         if "io.kotest" in text:
             for m in _KOTEST.finditer(clean):
                 label = (m.group("a") or m.group("b") or "").strip()
                 span = _block(clean, m.end() - 1)
                 if span is None or not label:
                     continue
-                found.append((f"{rel}::{label}", text[span[0]:span[1]], clean[span[0]:span[1]], (), ""))
-        helpers = _jvm_helpers(text, clean, {test_id.split("::")[1] for test_id, *_ in found}) if found else frozenset()
-        for test_id, body, body_clean, rows, header in found:
-            out.append(_jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instrumented, robolectric, header, helpers))
+                found.append((f"{rel}::{label}", span, "", (), ""))
+        for test_id, span, parameters, rows, header in found:
+            out.append(_jvm_test(test_id, rel, text[slice(*span)], clean[slice(*span)], rows, class_doubles, level, instrumented, robolectric,
+                                 header, sources.helpers(path, span, parameters)))
     return out
 
 
@@ -1622,8 +1805,8 @@ def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instru
             smells.append("TAUTOLOGY")
     assertion = _JVM_ASSERT
     if helpers:
-        assertion = re.compile(rf"{_JVM_ASSERT.pattern}|{_jvm_call(helpers)}\s*\(")
-        for start, _, end in _calls(body, body_clean, rf"(?:this\.)?(?:{'|'.join(sorted(helpers))})"):
+        assertion = re.compile(rf"{_JVM_ASSERT.pattern}|(?<![\w.$])(?:{'|'.join(sorted(helpers))})\s*\(")
+        for start, end in _helper_calls(body, body_clean, dict.fromkeys(sorted(helpers), False)):
             if not any(True for _ in _jvm_checks(body[start:end])):  # a name that is itself a known assertion was read above
                 oracles.append("HELPER")
                 signature.append(_norm(body[start:end]))

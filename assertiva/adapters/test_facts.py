@@ -680,7 +680,9 @@ def _runs_on_every_visit(call: ast.Call, node, parents: dict, names: tuple[froze
 
 def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
                  names: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())) -> TestFacts:
-    from assertiva.pytest_audit import _call_oracle, _expected_failure_kind, _expr_name, _function_assertions, negative_path_evidence
+    from assertiva.pytest_audit import (
+        _call_oracle, _expected_failure_kind, _expr_name, _function_assertions, negative_path_evidence, never_entered,
+    )
 
     kinds = [k for k in _function_assertions(node, helpers) if k != "NO_ASSERTION"] or (["NO_RAISE_CONTRACT"] if no_raise else [])
     oracles = tuple(dict.fromkeys(_PY_ORACLES.get(k, "VALUE") for k in kinds))
@@ -693,8 +695,9 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
     if "snapshot" in {a.arg for a in node.args.args} and re.search(r"==\s*snapshot\b|\bsnapshot\.assert_match\s*\(", ast.unparse(node)):
         basis = (*basis, "SNAPSHOT")
     repeated = _assigned_repetitions(node)
+    idle = never_entered(node)
     for item in nodes(node):
-        if _mock_no_op(item):
+        if _mock_no_op(item) or id(item) in idle:
             smells.append("NO_OP_ASSERTION")
         if isinstance(item, ast.Assert):
             asserts.append(item)
@@ -708,7 +711,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
         elif isinstance(item, ast.Call):
             name = _expr_name(item.func) or ""
             leaf = name.split(".")[-1]
-            if leaf.startswith("assert") and name.startswith("self."):
+            if leaf.startswith("assert") and name.startswith("self.") and id(item) not in idle:
                 asserts.append(item)
                 signature.append(ast.unparse(item))
                 if len(item.args) == 2 and _same_value(item.args[0], item.args[1]):
@@ -780,22 +783,34 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
             # exception still fails the test; `except Exception`, bare `except` and AssertionError swallow everything
             if ignores and (inside or not outside) and not _expects_error(item, handler) and not (typed_handler(handler) and not inside):
                 smells.append("SWALLOWED_EXCEPTION")
-    def conditions(item):
-        return [p for p in _ancestors(item, parents, node)
-                if isinstance(p, ast.If) and not _checks(p.orelse) and not _condition_holds(p, parents, node)]
+    def fails(item):
+        return isinstance(item, ast.Call) and _call_oracle(item, helpers) == "EXPLICIT_FAIL"
 
-    guards = [conditions(a) for a in asserts]
+    def conditions(item):
+        found = [p for p in _ancestors(item, parents, node)
+                 if isinstance(p, ast.If) and not _checks(p.orelse) and not _within(item, [p.test])
+                 and not _condition_holds(p, parents, node)]
+        # `if total != 3: self.fail(...)`: that `if` is the check, not a condition on it
+        return found[1:] if fails(item) else found
+
+    calls = [c for c in nodes(node) if isinstance(c, ast.Call) and id(c) not in idle and (_expected_failure_kind(c) or _call_oracle(c, helpers))]
+    # a test whose only check is a call: `else: parse(value)` accepts what the other branch refuses, so both are checked
+    checks = asserts or [c for c in calls if not any(_runs_code(p.orelse) for p in conditions(c))]
+    ways_out = _early_returns(node, parents)
+    # leaving before a `self.fail(...)` is how such a test passes, not a way around its check
+    guards = [conditions(a) + [p for p in ways_out if p.end_lineno < a.lineno and not fails(a)] for a in checks]
+    listed = [not found and _in_a_listing(a, node, parents) for a, found in zip(checks, guards)]
     # an expected exception, or a helper that asserts, is a check too: when one is known to run on every visit, the test
     # never passes without checking, whatever an extra `if case == ...: assert ...` after it does
-    if asserts and all(guards) and not any(
-            isinstance(c, ast.Call) and (_expected_failure_kind(c) or _call_oracle(c, helpers)) and not conditions(c)
-            and _runs_on_every_visit(c, node, parents, names) for c in nodes(node)):
+    if checks and (asserts or len(checks) == len(calls)) and all(g or empty for g, empty in zip(guards, listed)) and not any(
+            not conditions(c) and _runs_on_every_visit(c, node, parents, names) for c in calls):
         # AXF-VN-02: a filter over loop data (`for case in CASES: if case.expected: assert ...`) usually protects the
         # behavior; its risk is vacuity (no case reaches the assertion), not the condition itself
         # a literal loop whose condition never holds is proven vacuous: that stays a plain conditional assertion
-        in_loop = all(any(any(isinstance(q, (ast.For, ast.AsyncFor)) for q in _ancestors(g, parents, node))
-                          and _condition_decided(g, parents, node) is None for g in found)
-                      for found in guards)
+        # a loop over a directory listing has the same risk: with no file, nothing is checked
+        in_loop = all(empty or any(any(isinstance(q, (ast.For, ast.AsyncFor)) for q in _ancestors(g, parents, node))
+                                   and _condition_decided(g, parents, node) is None for g in found)
+                      for found, empty in zip(guards, listed))
         smells.append("FILTERED_LOOP_ASSERTION" if in_loop else "CONDITIONAL_ASSERTION")
     if _mocks_subject(node):
         smells.append("MOCKED_SUBJECT")
@@ -1064,6 +1079,56 @@ def _mock_no_op(item) -> bool:
         value = item.value
         return (isinstance(value, ast.Attribute) and value.attr in _MOCK_ASSERTS) or misspelled(value)
     return isinstance(item, ast.Assert) and misspelled(item.test)
+
+
+_SAYS = {"print", "log", "debug", "info", "warning", "warn"}
+
+
+def _runs_code(statements) -> bool:
+    """Whether a branch calls something other than a message: running the code without an error is a check of its own."""
+    from assertiva.pytest_audit import _expr_name
+
+    return any(isinstance(n, ast.Call) and (_expr_name(n.func) or "").split(".")[-1] not in _SAYS for s in statements for n in ast.walk(s))
+
+
+def _early_returns(node, parents) -> list[ast.If]:
+    """The `if` statements of the test's own body that leave it with nothing checked, not even by running the code."""
+    found = []
+    for item in nodes(node):
+        if not isinstance(item, ast.Return):
+            continue
+        above = []
+        for p in _ancestors(item, parents, node):
+            if p is node or isinstance(p, (*_FUNCTIONS, ast.Lambda)):
+                break
+            above.append(p)
+        branch = next((a for a in above if isinstance(a, ast.If)), None)
+        if p is node and branch is not None and not _runs_code(branch.body if _within(item, branch.body) else branch.orelse) \
+                and not _condition_holds(branch, parents, node):
+            found.append(branch)
+    return found
+
+
+_LISTINGS = {"glob", "rglob", "iterdir", "listdir", "scandir", "walk"}
+
+
+def _in_a_listing(check, node, parents) -> bool:
+    """Whether a check only runs inside a loop over a directory listing that nothing says has files."""
+    from assertiva.pytest_audit import _expr_name
+
+    def listing(value) -> bool:
+        if isinstance(value, ast.Name):
+            given = [a.value for a in nodes(node) if isinstance(a, ast.Assign) and any(isinstance(t, ast.Name) and t.id == value.id for t in a.targets)]
+            return len(given) == 1 and not isinstance(given[0], ast.Name) and listing(given[0])
+        if not isinstance(value, ast.Call):
+            return False
+        if isinstance(value.func, ast.Name) and value.func.id in {"enumerate", "sorted", "list", "tuple", "reversed", "set"} and value.args:
+            return listing(value.args[0])
+        return (_expr_name(value.func) or "").split(".")[-1] in _LISTINGS or isinstance(value.func, ast.Attribute) and value.func.attr in _LISTINGS
+
+    if not any(isinstance(p, (ast.For, ast.AsyncFor)) and listing(p.iter) for p in _ancestors(check, parents, node)):
+        return False
+    return not any(isinstance(n, ast.If) and n.lineno < check.lineno and _checks(n.body) for n in nodes(node))
 
 
 def _checks(statements) -> bool:

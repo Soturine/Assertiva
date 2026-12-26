@@ -20,15 +20,15 @@ from dataclasses import dataclass, field
 WEAK_ORACLES = frozenset({"EXISTENCE", "TRUTHY", "STATUS_ONLY", "BROAD_ERROR", "DETERMINISM", "TYPED_ERROR"})
 FALSE_GREEN_SMELLS = {
     "SWALLOWED_EXCEPTION": "an exception is caught and ignored, so the test passes whether or not the code fails",
-    "CONDITIONAL_ASSERTION": "every assertion sits behind a condition, so a run where it is false asserts nothing",
-    "FILTERED_LOOP_ASSERTION": "every assertion sits behind a filter over the loop's cases: it protects the behavior for the "
-                               "cases that match, and asserts nothing if no case matches (vacuity)",
+    "CONDITIONAL_ASSERTION": "every assertion sits behind a condition, or after an early return, so some runs assert nothing",
+    "FILTERED_LOOP_ASSERTION": "every assertion sits behind a filter over the loop's cases, or in a loop over a directory "
+                               "listing: it protects the behavior for the cases that match, and asserts nothing if no case matches (vacuity)",
     "TAUTOLOGY": "an assertion compares a value with itself or a constant with a constant: it cannot fail",
     "UNAWAITED_ASYNC": "asynchronous work is started but never awaited, so its failure cannot fail the test",
     "ACTION_WITHOUT_CHECK": "a user action is performed and nothing checks what it did",
     "SNAPSHOT_ONLY": "the only oracle is a snapshot, which an update accepts without review",
-    "NO_OP_ASSERTION": "a mock check is referenced but never called, or misspelled so that the mock answers it with a new "
-                       "attribute: it checks nothing",
+    "NO_OP_ASSERTION": "an expected exception is created and never entered, or a mock check is referenced but never called, or "
+                       "misspelled so that the mock answers it with a new attribute: it checks nothing",
     "VACUOUS_ASSERTION": "the assertion holds for any code: an empty collection is a subset of everything",
     "MOCKED_SUBJECT": "the test replaces the function it then calls and checks: the double answers, not the code under test",
     "SELF_REFERENTIAL_ORACLE": "the expected value is computed by the same call as the actual one: the test passes whatever "

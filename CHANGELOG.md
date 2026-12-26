@@ -6,6 +6,7 @@
 
 - **Checks made inside a helper function had no oracle in JavaScript, Kotlin and Java.** A test that clicked something and then called `check(...)` was reported as `ACTION_WITHOUT_CHECK`. Functions of the same file that assert, directly or through another, now count as `HELPER`, as they already did in Python; in JavaScript also those imported from a test-support file. An async helper that is not awaited does not count, and neither does a product function that asserts. Helper objects (`page.check()`) and custom matchers are still not followed.
 - **A name taken from Node's `assert` inside one test counted in the whole file.** It now counts where it is declared, and a test that gives the name to something else is not read as asserting.
+- **Python tests that can pass without checking anything looked fine.** Now reported: a test whose only check is a call (`pytest.raises`, `self.assertRaises`, a helper that asserts) under a condition; one that leaves with a silent `return` before its only check; one that only checks inside a loop over a directory listing, which may be empty; and `pytest.raises(X)` or `self.assertRaises(X)` written without `with`, which never was a check and no longer counts as one. An `if` that ends in `self.fail(...)` is itself the check and is not reported, and neither is a test whose other branch runs the code.
 
 ## [1.4.1] — 2026-12-26 — Node assertions taken from the module
 

@@ -282,12 +282,31 @@ def _typed_error_boundary(item: ast.AST) -> bool:
             and not any(isinstance(n, ast.Assert) for n in ast.walk(body)))
 
 
+def never_entered(node: ast.AST) -> set[int]:
+    """The ids of the calls that create an expected exception and check nothing: `pytest.raises(X)` or
+    `self.assertRaises(X)` as a statement of its own, or kept in a name nothing reads. An expectation handed to
+    something else is not judged."""
+    kept, read = {}, set()
+    out = set()
+    for item in nodes(node):
+        value = item.value if isinstance(item, (ast.Expr, ast.Assign)) else None
+        if isinstance(value, ast.Call) and (len(value.args) == 1 or not value.args and value.keywords) and _expected_failure_kind(value):
+            if isinstance(item, ast.Expr):
+                out.add(id(value))
+            elif all(isinstance(t, ast.Name) for t in item.targets):
+                kept[id(value)] = {t.id for t in item.targets}
+        elif isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
+            read.add(item.id)
+    return out | {call for call, names in kept.items() if not names & read}
+
+
 def _function_assertions(node: ast.FunctionDef | ast.AsyncFunctionDef, helpers: frozenset[str] = frozenset()) -> tuple[str, ...]:
     kinds = [_assertion_kind(item) for item in nodes(node) if isinstance(item, ast.Assert)]
+    idle = never_entered(node)
     for item in nodes(node):
         if _typed_error_boundary(item):
             kinds.append("TYPED_ERROR_BOUNDARY")
-        if isinstance(item, ast.Call):
+        if isinstance(item, ast.Call) and id(item) not in idle:
             kind = _expected_failure_kind(item) or _unittest_assertion_kind(item) or _call_oracle(item, helpers)
             if kind:
                 kinds.append(kind)

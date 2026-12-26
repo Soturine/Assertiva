@@ -125,8 +125,8 @@ def findings(evidence: dict) -> list:
              "why": "a breaking change is a decision about the contract, not a failing test; which revisions the two documents "
                     "are is not verified"},
             severity="medium",
-            recommendation="confirm each change is intended; then deprecate before removing, bump the major version and tell "
-                           "the consumers, or restore what the revision removed")]
+            recommendation="Confirm each change is intended; then deprecate before removing, bump the major version and tell "
+                           "the consumers, or restore what the revision removed.")]
     if status not in _ADVICE:
         return []
     severity, recommendation = _ADVICE[status]

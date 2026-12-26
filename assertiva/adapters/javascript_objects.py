@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .test_facts import (CHAIN, PAREN, _TEST_DIRS, _arguments, _block, _innermost_block, _js_assertion, _js_clause, _js_functions, _js_imports,
+from .test_facts import (ANY_OBJECT, CHAIN, PAREN, _TEST_DIRS, _arguments, _block, _innermost_block, _js_assertion, _js_clause, _js_functions, _js_imports,
                          _js_members, _node_bindings, _node_names, _strip_strings_and_comments, _top_level_items)
 
 _SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
@@ -25,6 +25,8 @@ _FIELD = re.compile(r"(?m)^\s*(?:(?:private|public|protected|readonly|declare|ov
                     rf"(?::\s*{_TYPE})?(?:(?P<given>=)(?![=>])\s*|;|$)")
 _PROPERTY = re.compile(rf"\b(?:private|public|protected|readonly)\s+(?P<name>[\w$]+)\s*[!?]?:\s*{_TYPE}(?=[,)=])")
 
+# a check whose origin the code does not say is known by its name, as in the Python reader; these check types only
+_NAMED = re.compile(r"(?<![\w$])(?!assert(?:Type|TypeOf|Never)\b)assert[A-Z][\w$]*(?=\s*\()")
 _WORD = re.compile(r"[\w$]+")
 
 
@@ -122,6 +124,11 @@ class Module:
         self.functions: list[tuple[Function, str, dict]] = []  # with its parameters and what `this` is
         self.classes: dict[int, _Class] = {}
         self.fixtures: list[tuple[_Fixtures, str, int, tuple[int, int]]] = []
+        self.used = _Fixtures()  # `test.use({...})`: for every test of the file
+        for m in re.finditer(r"\btest\s*\.\s*use\s*\((?=\s*\{)", self.clean):
+            given = _arguments(self.clean, m.end() - 1)
+            if given:
+                self.fixtures.append((self.used, "", m.start(), given[0][0]))
         self._read_names()
         self._read_members()
         self._read_exports()
@@ -274,7 +281,7 @@ class Module:
                     made.fields[m.group("name")] = value
         for out, base, position, (low, high) in self.fixtures:
             inherited = self._dotted(base, position)
-            out.update(inherited if isinstance(inherited, _Fixtures) else {})
+            out.update(inherited if out is not self.used and isinstance(inherited, _Fixtures) else {})
             opening = clean.index("{", low)
             for a, b in _top_level_items(clean, opening + 1, clean.rindex("}", low, high)):
                 key = re.match(r"\s*(?:async\s+)?([\w$]+)\s*[:(]", clean[a:b])
@@ -350,8 +357,12 @@ class Module:
         """Pattern of a call -> whether it is async, for the calls of a test that reach a check. ``test`` is the name of
         the function that declares it, which may hand it fixtures."""
         runner = self.lookup(test, *span)
-        found = self.reached(span, parameters, handed=runner if isinstance(runner, _Fixtures) else None)
-        return {pattern: f.lazy for pattern, f in found if f.checks}
+        found = self.reached(span, parameters, handed={**(runner if isinstance(runner, _Fixtures) else {}), **self.used})
+        out = {pattern: f.lazy for pattern, f in found if f.checks}
+        for name in set(_NAMED.findall(self.clean, *span)):
+            if self.lookup(name, *span) is None and not any(pattern.endswith(name) for pattern, _ in found):
+                out[f"{ANY_OBJECT}{name}"] = False
+        return out
 
 
 def _after_generics(clean: str, position: int) -> int:

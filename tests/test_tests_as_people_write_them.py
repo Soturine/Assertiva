@@ -95,3 +95,62 @@ def test_assertj_errors(tmp_path, statement, oracle):
     write(tmp_path / "src/test/java/x/ATest.java", f"package x;\nclass ATest {{ @Test void one() {{ {statement}; }} }}")
     fact = _facts(_jvm_facts, tmp_path)["one"]
     assert (fact.oracles, fact.assertions) == ((oracle,), 1)
+
+
+@pytest.mark.parametrize("statement, oracle", [
+    ("coVerify { storage.put(1) }", "INTERACTION"),
+    ("coVerify(exactly = 0) {\n      storage.put(1)\n    }", "INTERACTION"),
+    ("verifyOrder { a.open(); b.open() }", "INTERACTION"),
+    ("coVerifySequence { a.open() }", "INTERACTION"),
+    ("assertIs<Success>(load())", "VALUE"),
+    ("assertInstanceOf(Success::class.java, load())", "VALUE"),
+    ("flow.test { awaitItem(); expectNoEvents() }", "VALUE"),
+    ("lint().files(code).run().expectClean()", "VALUE"),
+    ("assertLoadedAs(Path.Main)", "HELPER"),  # an extension of the scope the test runs in
+    ("assertCartIsEmpty(cart)", "HELPER"),  # not found in the project's test sources: known by its name, as in Python
+])
+def test_kotlin_checks_known_by_name(tmp_path, statement, oracle):
+    write(tmp_path / "app/src/test/x/ATest.kt", f"""package x
+class ATest {{
+  @Test fun `it works`() = runTest {{
+    button.performClick()
+    {statement}
+  }}
+  private suspend fun TestScope.assertLoadedAs(path: Path) {{ assertEquals(path, view.path) }}
+}}""")
+    fact = _facts(_jvm_facts, tmp_path)["it works"]
+    assert (fact.oracles, fact.assertions) == ((oracle,), 1) and fact.smells == ()
+
+
+def test_a_kotlin_function_named_like_a_check_that_checks_nothing(tmp_path):
+    write(tmp_path / "app/src/test/x/ATest.kt", """package x
+class ATest {
+  @Test fun one() = runTest { button.performClick()
+    assertLoaded(cart) }
+  @Test fun two() { assertAll() }
+  private fun assertLoaded(cart: Cart) { log(cart) }
+}""")
+    assert {n: f.oracles for n, f in _facts(_jvm_facts, tmp_path).items()} == {"one": (), "two": ()}
+
+
+def test_js_checks_known_by_name(tmp_path):
+    write(tmp_path / "a.spec.ts", """import { test, expect } from '@playwright/test'
+class Blocks { async expectFocus(label) { await expect(this.page.locator(label)).toBeFocused() } }
+test.use({ blocks: async ({ page }, use) => { await use(new Blocks(page)) }, locale: 'pt' })
+for (const { assertInitialState } of fields) {
+  test('handed over', async ({ page }) => { button.click(); await assertInitialState(page) })
+}
+test('through an object', async ({ page }) => { button.click(); await shop.cart(page).assertEmpty() })
+test('used by the file', async ({ blocks }) => { button.click(); await blocks.expectFocus('a') })
+test('known to check nothing', async ({ page }) => { button.click(); await assertNothing(page) })
+test('types only', async ({ page }) => { button.click(); assertType<string>(name) })
+async function assertNothing(page) { await page.goto('/') }
+""")
+    assert {n: f.oracles for n, f in _facts(_javascript_facts, tmp_path).items()} == {
+        "handed over": ("HELPER",), "through an object": ("HELPER",), "used by the file": ("HELPER",), "known to check nothing": (), "types only": ()}
+
+
+def test_js_expect_that_was_commented_out(tmp_path):
+    write(tmp_path / "a.test.ts", "test('one', () => {\n  button.click();\n  // expect(total).toBe(3)\n})\n")
+    fact = _facts(_javascript_facts, tmp_path)["one"]
+    assert fact.oracles == () and fact.smells == ("ACTION_WITHOUT_CHECK",)

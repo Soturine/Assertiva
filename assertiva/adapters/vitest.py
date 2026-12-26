@@ -29,7 +29,7 @@ _PROVIDERS = {"@vitest/coverage-v8": "v8", "@vitest/coverage-istanbul": "istanbu
 FORMAT_LIMITS = [
     "Vitest's JSON report does not name the project a test ran in; a file included by several projects appears once per project",
     "after retries Vitest reports the final status; a pass after failed attempts is recognized by the failure messages it keeps, the attempt count is unknown",
-    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): custom matchers and helper objects are not followed",
+    "oracle and negative-path signals for JavaScript tests are lexical (see test effectiveness): an object a function returns, path aliases and packages are not followed",
 ]
 
 

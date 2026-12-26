@@ -42,7 +42,7 @@ Parse the whole JSON; do not sample or truncate it. Each run says who produced i
 
 - **Deterministic** (runner outcomes, collection errors, report parsing, links, artifact checks): true facts about what was observed. Their *importance* is still yours to judge in context.
 - **Declared** (CI and build configuration): what configuration says, not what ran.
-- **Heuristic** (`WEAK_ORACLE_SIGNAL`, `ERROR_STATUS_ONLY_SIGNAL`, `BROAD_ERROR_EXPECTATION_SIGNAL`, `SUITE_SMOKE_DOMINANT`, review candidates): static AST signals. They follow same-module helpers that assert, `assert*`-named calls, test-double interaction checks and call guards (`side_effect=AssertionError`), but not imported helpers, fixtures or custom matchers, and they cannot read a "must not raise" contract; so they still produce false positives and miss weak tests that look strong. `WEAK_ORACLE_SIGNAL` lists each candidate's signal (`evidence.signals`).
+- **Heuristic** (`WEAK_ORACLE_SIGNAL`, `ERROR_STATUS_ONLY_SIGNAL`, `BROAD_ERROR_EXPECTATION_SIGNAL`, `SUITE_SMOKE_DOMINANT`, review candidates): static AST signals. They follow helpers, page objects and fixtures of the test modules and test-support folders that assert, `assert*`-named calls, test-double interaction checks and call guards (`side_effect=AssertionError`), but not plugins or an object a function returns, and they cannot read a "must not raise" contract; so they still produce false positives and miss weak tests that look strong. `WEAK_ORACLE_SIGNAL` lists each candidate's signal (`evidence.signals`).
 
 Severities are the engine's defaults for the code, not a judgment of this project.
 

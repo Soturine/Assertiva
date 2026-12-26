@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .test_facts import CHAIN, PAREN, _arguments, _block, _expression_end, _jvm_checks, _strip_strings_and_comments, _top_level_items
+from .test_facts import ANY_OBJECT, CHAIN, PAREN, _arguments, _block, _expression_end, _jvm_checks, _strip_strings_and_comments, _top_level_items
 
 _IMPORT = re.compile(r"(?m)^\s*import\s+(?P<static>static\s+)?(?P<name>[\w.]+?)(?P<all>\.\*)?(?:\s+as\s+(?P<alias>\w+))?\s*;?\s*$")
 _CLASS = re.compile(r"(?<![.:\w])(?P<companion>companion\s+)?(?:class|object|interface|record)\s+(?P<name>[A-Z]\w*)\s*(?:<[^{(]*?>)?"
@@ -17,6 +17,8 @@ _BASES = re.compile(rf"\s*(?::|\bextends\b|\bimplements\b)(?P<bases>(?:\s*,?\s*(
 _KOTLIN = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:(?P<receiver>[\w.]+)(?:<[^()]*?>)?\??\.)?`?(?P<name>\w+)`?\s*\(")
 _JAVA = re.compile(r"(?<![\w.])(?P<type>[\w.]+(?:<[^;{}()=]*>)?(?:\[\])*)\s+(?P<name>\w+)\s*\(")
 _NOT_A_TYPE = {"new", "return", "throw", "else", "case", "assert", "yield", "class", "record", "enum", "interface"}
+# a check the project's test sources do not hold is known by its name, as in the Python reader; these hold others, or none
+_NAMED = re.compile(r"\b(?!assert(?:That|All|Softly|DoesNotThrow)\b|assertThat)assert[A-Z]\w*(?=\s*\()")
 _WORD = re.compile(r"\w+")
 _TYPE = r"(?P<type>[A-Z][\w.]*)(?:<[^;()=]*?>)?\??"
 _KOTLIN_NAMES = re.compile(rf"\b(?:val|var)\s+(?P<name>\w+)\s*(?::\s*{_TYPE}|:[^=\n]*)?\s*(?P<given>=|by\s+lazy\s*(?:{PAREN})?\s*\{{)?")
@@ -224,7 +226,7 @@ class _File:
             if f:
                 out.append((word, f))
             for f in self.find(self.sources.extensions, word) or ():
-                out.append((rf"\w+(?:\s*{PAREN})?{CHAIN}?\s*[?!]*\.\s*{word}", f))
+                out += [(rf"\w+(?:\s*{PAREN})?{CHAIN}?\s*[?!]*\.\s*{word}", f), (word, f)]  # `cart.isRight()`, or `isRight()` on the scope it runs in
         return out
 
 
@@ -256,4 +258,7 @@ class TestSources:
         """The patterns of the calls of a test that reach a check."""
         file = self.files[path]
         owner = min((c for c in file.classes if c.span[0] <= span[0] < c.span[1]), key=lambda c: c.span[1] - c.span[0], default=None)
-        return frozenset(pattern for pattern, f in file.reached(span, parameters, owner) if f.checks)
+        reached = file.reached(span, parameters, owner)
+        named = set(_NAMED.findall(file.clean, *span)) - {name for name, _ in file.functions}
+        named = {name for name in named if not any(pattern.endswith(name) for pattern, _ in reached)}
+        return frozenset({pattern for pattern, f in reached if f.checks} | {f"{ANY_OBJECT}{name}" for name in named})

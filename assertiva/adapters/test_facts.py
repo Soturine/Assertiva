@@ -3,9 +3,9 @@
 Python reads the AST (the same analysis as the weak-oracle signals, so helpers, guards and interaction checks count).
 JavaScript/TypeScript (Jest, Vitest, Testing Library, Playwright, Cypress) and Kotlin/Java (JUnit 4/5, kotlin.test,
 Kotest, Espresso, Compose UI test, MockK/Mockito) are read lexically: test blocks are found by their declaration and
-brace matching, assertions by their matcher names. A lexical reading follows helper functions in the same file (and,
-in JavaScript, one import away in test-support files), not helper objects, custom matchers or macros; that limit is
-stated with the results and the agent reads the code when it matters.
+brace matching, assertions by their matcher names. Checks made elsewhere, in a helper function, a page object
+or a fixture, are followed by ``javascript_objects`` and ``jvm_objects`` while the code names where they come from; that
+limit is stated with the results and the agent reads the code when it matters.
 """
 
 from __future__ import annotations
@@ -25,12 +25,14 @@ _SKIP_DIRS = {"node_modules", ".git", "build", "dist", ".gradle", "venv", ".venv
 _LEVEL_WORDS = (("e2e", "E2E"), ("end-to-end", "E2E"), ("integration", "INTEGRATION"), ("integrationtest", "INTEGRATION"),
                 ("functional", "FUNCTIONAL"), ("contract", "CONTRACT"), ("unit", "UNIT"))
 LIMITS = {
-    "python": ["Python tests are read from their syntax tree: helpers in other modules, fixtures and plugins are not followed"],
-    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions are followed in the same file and one import away in test-support files; "
-                   "custom matchers, helper objects and macros are not",
+    "python": ["Python tests are read from their syntax tree: helpers, page objects and fixtures of the test modules and test-support folders are "
+               "followed; an object a function returns and plugins are not"],
+    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions, objects and fixtures are followed in the same file "
+                   "and in the test-support files it imports by a relative path; an object a function returns, path aliases, packages and macros "
+                   "are not",
                    "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
-    "jvm": ["Kotlin/Java tests are read lexically: helper functions are followed in the same file; those in other files, custom matchers and inherited "
-            "setup are not",
+    "jvm": ["Kotlin/Java tests are read lexically: helper functions, objects, base tests and extensions are followed across the project's test "
+            "sources; an object whose class the code does not name, helpers of another module's main sources and screenshot checks are not",
             "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
 }
 
@@ -138,6 +140,7 @@ PAREN = r"\((?:[^()]++|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+\)"  # 
 # what is chained to an object: a page object's methods return the object, `cart.open().expectTotal(3)`
 CHAIN = rf"(?:\s*[?!]*\.\s*[\w$]+\s*{PAREN})*"
 _CHAINED = re.compile(CHAIN)
+ANY_OBJECT = rf"(?:[\w$]+(?:\s*{PAREN})?(?:\s*[?!]*\.\s*[\w$]+(?:\s*{PAREN})?)*?\s*[?!]*\.\s*)?"
 
 
 def _arguments(clean: str, opening: int) -> tuple[list[tuple[int, int]], int] | None:
@@ -1591,7 +1594,7 @@ _JVM_ORACLES = [
     (re.compile(r"\bassertThrows\s*<\s*(?:java\.lang\.)?(Exception|Throwable|RuntimeException)\s*>|assertFailsWith\s*<\s*(Exception|Throwable)\s*>|"
                 r"assertThrows\(\s*(Exception|Throwable|RuntimeException)(::class\.java|\.class)|shouldThrow\s*<\s*(Exception|Throwable)\s*>"), "BROAD_ERROR"),
     (re.compile(r"\bassertThrows\b|\bassertFailsWith\b|\bshouldThrow\b|expected\s*="), "SPECIFIC_ERROR"),
-    (re.compile(r"\b(verify|coVerify|verifyNoInteractions|verifyNoMoreInteractions|confirmVerified)\b"), "INTERACTION"),
+    (re.compile(r"\b((?:co)?[vV]erify(?:All|Order|Sequence|Count)?|verifyNoInteractions|verifyNoMoreInteractions|confirmVerified)\b"), "INTERACTION"),
     (re.compile(r"\bassertEquals\s*\(\s*\d{3}\s*,\s*[\w.()]*status\w*(\(\))?\s*\)|\bstatus\(\)\s*\.\s*is\w+\(\s*\)|"
                 r"status(Code)?(\(\))?\s*\)?\s*\.isEqualTo\(\s*\d{3}\s*\)|status(Code)?\s+shouldBe\s+\d{3}"), "STATUS_ONLY"),
     # Compose UI test: a node found by its text or tag, then checked for state, count or absence, pins behavior
@@ -1603,7 +1606,8 @@ _JVM_ORACLES = [
     (re.compile(r"\bassert(True|False)\s*\([^)]*(!=|==)\s*null|\bassert(True|False)\s*\(\s*null\s*(!=|==)"), "EXISTENCE"),
     # a predicate's boolean result checked exactly (assertTrue(accepts(x))) pins a value, like `assert accepts(x)`
     (re.compile(r"\bassert(True|False)\b|\.is(True|False)\(\)|shouldBe(True|False)"), "VALUE"),
-    (re.compile(r"\bassert(Equals|Same|ArrayEquals|ContentEquals|Null|NotEquals|Contains|LinesMatch|IterableEquals)\b|\.isEqualTo\(|containsExactly|"
+    (re.compile(r"\bassert(Equals|Same|NotSame|ArrayEquals|ContentEquals|Null|NotEquals|Contains|LinesMatch|IterableEquals|InstanceOf|Is|IsNot)\b|"
+                r"\bexpect(?:Clean|NoEvents|ErrorCount|WarningCount)\(|\.isEqualTo\(|containsExactly|"
                 r"\.hasSize\(|\bshould(Be|Contain|HaveSize|Equal)\b|assertText(Equals|Contains)|withText\(|\bfail\("), "VALUE"),
 ]
 
@@ -1611,7 +1615,7 @@ _JVM_ORACLES = [
 def _jvm_checks(body: str):
     """(statement, oracle) of each statement that checks something."""
     read = []
-    for m in re.finditer(r"[^\n;]*(?:assert|should|verify|check\(|isEqualTo|containsExactly|fail\(|andExpect)[^\n;]*", body):
+    for m in re.finditer(r"(?<![^\n;])[^\n;]*(?:assert|should|[vV]erify|check\(|isEqualTo|containsExactly|fail\(|andExpect|expect(?:Clean|NoEvents|\w+Count)\()[^\n;]*", body):
         oracle = next((o for pattern, o in _JVM_ORACLES if pattern.search(m.group())), None)
         if oracle:
             read.append(m.span())

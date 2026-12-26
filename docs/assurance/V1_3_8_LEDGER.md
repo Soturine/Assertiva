@@ -136,12 +136,12 @@ Not measured: memory by allocation, files visited per stage, subprocess counts, 
 
 ## Residual backlog
 
-| ID | P | What | Reopen when |
+| ID | P | What | State |
 | --- | --- | --- | --- |
-| B138-01 | P2 | the three false negatives above | a real suite shows one, or the next change to `FALSE_GREEN_CANDIDATE` |
-| B138-02 | P2 | the same path in two services counts as one operation | an API monorepo reports it |
-| B138-03 | P2 | a bare `self.assertRaises(X)` never entered counts as an assertion | seen in a real unittest suite |
-| B138-04 | P3 | `env` with options before a script is not read | seen in a real pipeline |
-| B138-05 | P3 | the second JDK source looks only at the latest release; its macOS bundle was tested synthetically | a pinned older JDK is needed |
-| B138-06 | P3 | one shared parse per test file | the static audit of a real project passes 30 s |
-| B138-07 | P3 | feedback routing bundle | two projects need manual consolidation |
+| B138-01 | P2 | the three false negatives above | fixed after 1.4.1, PR #72 |
+| B138-02 | P2 | the same path in two services counts as one operation | fixed after 1.4.1, PR #74: documents that name different APIs are different services |
+| B138-03 | P2 | a bare `self.assertRaises(X)` never entered counts as an assertion | fixed after 1.4.1, PR #72 |
+| B138-04 | P3 | `env` with options before a script is not read | fixed after 1.4.1, PR #74; `env -C DIR` still is not, because it changes the folder |
+| B138-05 | P3 | the second JDK source looks only at the latest release; its macOS bundle was tested synthetically | open, no defect: only a major version is ever requested, and the publisher's list of releases is not in a usable order. Reopen when a pinned older JDK is needed |
+| B138-06 | P3 | one shared parse per test file | open: reopen when the static audit of a real project passes 30 s |
+| B138-07 | P3 | feedback routing bundle | open: reopen when two projects need manual consolidation |

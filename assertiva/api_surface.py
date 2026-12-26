@@ -30,7 +30,7 @@ _PARAM = re.compile(r"^(?:\{\{?[^}]*\}?\}|\$\{[^}]*\}|:[A-Za-z_]\w*|<[^>]*>)$")
 
 
 def spec_operations(root: str | Path) -> list[dict]:
-    """[{file, method, path, prefix}] for every operation of every OpenAPI/Swagger document in the project."""
+    """[{file, method, path, prefix, title}] for every operation of every OpenAPI/Swagger document in the project."""
     import yaml
 
     root, out = Path(root), []
@@ -50,10 +50,11 @@ def spec_operations(root: str | Path) -> list[dict]:
             if not isinstance(data, dict) or not ({"openapi", "swagger"} & set(data)) or not isinstance(data.get("paths"), dict):
                 continue
             prefix = _prefix(data)
+            title = _title(data)
             rel = path.relative_to(root).as_posix()
             for route, item in data["paths"].items():
                 if isinstance(item, dict):
-                    out += [{"file": rel, "method": m.upper(), "path": str(route), "prefix": prefix} for m in item if m in _METHODS]
+                    out += [{"file": rel, "method": m.upper(), "path": str(route), "prefix": prefix, "title": title} for m in item if m in _METHODS]
     return out
 
 
@@ -76,6 +77,18 @@ def _prefix(data: dict) -> str:
     if isinstance(servers, list) and servers and isinstance(servers[0], dict):
         return urlsplit(str(servers[0].get("url", ""))).path.rstrip("/")
     return ""
+
+
+def _title(data: dict) -> str:
+    """The API a document names, without a version: `Orders API v2` and `orders api` are one contract at two moments."""
+    info = data.get("info")
+    title = str(info.get("title") or "") if isinstance(info, dict) else ""
+    return " ".join(re.sub(r"\bv?\d+(?:\.\d+)*\b", " ", title.casefold()).split())
+
+
+def _shared_folders(a: str, b: str) -> int:
+    """How many leading folders two project files have in common."""
+    return len(os.path.commonprefix([a.split("/")[:-1], b.split("/")[:-1]]))
 
 
 def path_of(url: str) -> str | None:
@@ -156,9 +169,17 @@ def removed_still_called(root: str | Path, test_files: list[str], contracts: lis
 
 def surface(root: str | Path, test_files: list[str]) -> dict | None:
     """Declared operations, the ones a test calls, and the ones none does; None when there is no API document. An
-    operation several documents declare (a previous contract kept beside the current one) counts once."""
+    operation several documents declare (a previous contract kept beside the current one) counts once; the same path in
+    documents that name different APIs is one operation of each. A call then counts for the document nearest to the test
+    file, or for all of them when none is nearer."""
     declared = spec_operations(root)
-    operations = list({(op["method"], op["prefix"] + op["path"]): op for op in reversed(declared)}.values())[::-1]
+    by_route: dict[tuple, dict[str, dict]] = {}
+    for op in declared:
+        by_route.setdefault((op["method"], op["prefix"] + op["path"]), {}).setdefault(op["title"], op)
+    for services in by_route.values():
+        if len(services) > 1:  # a document without a title does not say it is another service
+            services.pop("", None)
+    operations = [op for services in by_route.values() for op in services.values()]
     if not operations:
         return None
     calls = test_calls(root, test_files)
@@ -166,7 +187,9 @@ def surface(root: str | Path, test_files: list[str]) -> dict | None:
     for op in operations:
         routes = [_segments(op["path"])] + ([_segments(op["prefix"] + op["path"])] if op["prefix"] else [])
         hit = [c for c in calls if c["method"] == op["method"] and any(_matches(_segments(c["path"]), r) for r in routes)]
-        (exercised if hit else missing).append({**{k: op[k] for k in ("method", "path", "file")}, "by": sorted({c["file"] for c in hit})[:5]})
+        rivals = [o["file"] for o in by_route[op["method"], op["prefix"] + op["path"]].values() if o is not op]
+        hit = [c for c in hit if all(_shared_folders(c["file"], op["file"]) >= _shared_folders(c["file"], r) for r in rivals)]
+        (exercised if hit else missing).append({**{k: op[k] for k in ("method", "path", "file")}, "shared": bool(rivals), "by": sorted({c["file"] for c in hit})[:5]})
     return {"documents": sorted({op["file"] for op in declared}), "operations": len(operations), "calls": len(calls),
             "exercised": exercised, "not_exercised": missing}
 
@@ -176,7 +199,7 @@ def findings(view: dict | None) -> list:
 
     if not view or not view["calls"] or not view["not_exercised"]:
         return []
-    listed = [f"{op['method']} {op['path']}" for op in view["not_exercised"]]
+    listed = [f"{op['method']} {op['path']}" + (f" ({op['file']})" if op["shared"] else "") for op in view["not_exercised"]]
     return [Finding(
         "API_OPERATION_NOT_EXERCISED", "Some operations declared in the API document are called by no test request seen in the source.",
         {"documents": view["documents"], "operations": view["operations"], "exercised": len(view["exercised"]),

@@ -89,11 +89,38 @@ class CommandClass:
 
 
 def without_environment(tokens: list[str]) -> list[str]:
-    """`CI=1 npm test`, `env CI=1 npm test` and `cross-env CI=1 npm test` run `npm test`. `env` with options is left as it is."""
-    start = 1 if len(tokens) > 1 and tokens[0] in ("env", "cross-env") and _ENV_ASSIGNMENT.match(tokens[1]) else 0
+    """`CI=1 npm test`, `env -i CI=1 npm test` and `cross-env CI=1 npm test` run `npm test`. An `env` whose options say more
+    than which variables the command gets (`-C DIR` runs it elsewhere), or that names no command, is left as it is."""
+    start = 0
+    if len(tokens) > 1 and tokens[0] == "cross-env":
+        start = 1
+    elif tokens and tokens[0] == "env":
+        rest = _after_env_options(tokens[1:])
+        if not rest:
+            return tokens
+        tokens = rest
     while start < len(tokens) and _ENV_ASSIGNMENT.match(tokens[start]):
         start += 1
     return tokens[start:]
+
+
+def _after_env_options(rest: list[str]) -> list[str] | None:
+    """What follows the options of `env` that only choose variables; None when another option is there."""
+    while rest and rest[0].startswith("-"):
+        option, _, value = rest[0].partition("=")
+        if option in ("-", "-i", "--ignore-environment", "-v", "--debug") or option == "--unset" and value or re.fullmatch(r"-u\w+", option):
+            rest = rest[1:]
+        elif option in ("-u", "--unset"):
+            rest = rest[2:]
+        elif option in ("-S", "--split-string"):  # one string holding the options, the variables and the command
+            given = value or (rest[1] if len(rest) > 1 else "")
+            try:
+                rest = [*shlex.split(given), *rest[1 if value else 2:]]
+            except ValueError:
+                return None
+        else:
+            return rest[1:] if option == "--" else None
+    return rest
 
 
 def without_corepack(tokens: list[str]) -> list[str]:

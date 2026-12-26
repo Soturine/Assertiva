@@ -18,12 +18,14 @@ SCRIPTS = {"check": "node check.mjs", "lint": "eslint ."}
 
 @pytest.mark.parametrize("command", [
     "CI=1 npm run check", "A=1 B='x y' pnpm check", "env CI=1 yarn check", "cross-env NODE_ENV=test npm run check",
+    "env npm run check", "env -i PATH=/bin npm run check", "env - npm run check", "env -u CI npm run check", "env --unset=CI A=1 npm run check",
+    "env -- npm run check", "env -S 'npm run check'", "env -i -S 'A=1 npm run check'", "cross-env npm run check",
     "CI=1 corepack pnpm@10.1.0 check", "npm ci && CI=1 npm run check"])
 def test_a_script_called_with_variables_is_called(command):
     assert script_calls(command, SCRIPTS) == ["check"]
 
 
-@pytest.mark.parametrize("command", ["CI=1", "env", "env -i npm run check", "cross-env", "echo CI=1 npm run check", "CI=1 npm install"])
+@pytest.mark.parametrize("command", ["CI=1", "env", "env -i", "env -C web npm run check", "env --later-option npm run check", "cross-env", "echo CI=1 npm run check", "CI=1 npm install"])
 def test_what_is_not_a_plain_prefix_calls_nothing(command):
     assert script_calls(command, SCRIPTS) == []
 

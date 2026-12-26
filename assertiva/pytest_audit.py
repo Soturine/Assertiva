@@ -9,7 +9,7 @@ from pathlib import Path
 from .ci import CiPytestInvocation, discover_ci_pytest, discover_ci_unittest, indirect_invocations, path_selected_by_ci, scripts_running
 from .adapters.coverage_reports import load_coverage_report
 from .adapters.python_discovery import test_files
-from .adapters.python_test_classes import TESTCASE_METHOD_PREFIX, ClassKind, classify_classes, project_resolver
+from .adapters.python_test_classes import TESTCASE_METHOD_PREFIX, ClassKind, classify_classes, nodes, project_resolver
 from .models import CoverageSummary, Finding, TestCompositionRelation, TestDefinition
 
 
@@ -176,7 +176,7 @@ def negative_path_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tupl
     error_types: list[str] = []
     is_async = isinstance(node, ast.AsyncFunctionDef)
     blocks = []  # (with node, excinfo var)
-    for item in ast.walk(node):
+    for item in nodes(node):
         if isinstance(item, (ast.With, ast.AsyncWith)):
             for with_item in item.items:
                 call = _raises_call(with_item.context_expr)
@@ -193,7 +193,7 @@ def negative_path_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tupl
             if any(k.arg == "match" for k in item.keywords) or (_expr_name(item.func) or "").endswith("Regex"):
                 dims.add("MESSAGE")
 
-    asserts = [n for n in ast.walk(node) if isinstance(n, ast.Assert)]
+    asserts = [n for n in nodes(node) if isinstance(n, ast.Assert)]
     status_negative = any(_assertion_kind(a) == "ERROR_STATUS_ONLY" for a in asserts)
     if status_negative:
         dims.add("PROTOCOL_STATUS")
@@ -214,14 +214,14 @@ def negative_path_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tupl
 
     unobserved = False
     if is_async:
-        awaited = {n.id for aw in ast.walk(node) if isinstance(aw, ast.Await) for n in ast.walk(aw) if isinstance(n, ast.Name)}
-        for item in ast.walk(node):
+        awaited = {n.id for aw in nodes(node) if isinstance(aw, ast.Await) for n in ast.walk(aw) if isinstance(n, ast.Name)}
+        for item in nodes(node):
             value = item.value if isinstance(item, (ast.Assign, ast.Expr)) else None
             if isinstance(value, ast.Call) and (_expr_name(value.func) or "").split(".")[-1] in {"create_task", "ensure_future"}:
                 targets = [t.id for t in getattr(item, "targets", []) if isinstance(t, ast.Name)]
                 if not targets or not set(targets) & awaited:
                     unobserved = True
-    if not blocks and not status_negative and not any(_raises_call(n) for n in ast.walk(node)):
+    if not blocks and not status_negative and not any(_raises_call(n) for n in nodes(node)):
         dims = set()  # not a negative-path test: detail names alone prove nothing about failures
     ordered = tuple(d for d in NEGATIVE_DIMENSIONS if d in dims)
     return ordered, tuple(dict.fromkeys(error_types)), unobserved
@@ -271,10 +271,10 @@ def _call_oracle(call: ast.Call, helpers: frozenset[str]) -> str | None:
 def _typed_error_boundary(item: ast.AST) -> bool:
     """`try: decode(data)` / `except (DecodeError, TypeError): pass` with no assertion in the try: the test fails when any
     other exception escapes the call (AXF-06). A limited oracle: it says nothing about return values or effects."""
-    from .adapters.test_facts import typed_handler
-
     if not isinstance(item, ast.Try) or not item.handlers or item.orelse:
         return False
+    from .adapters.test_facts import typed_handler
+
     body = ast.Module(body=item.body, type_ignores=[])
     ignores = all(all(isinstance(s, (ast.Pass, ast.Continue)) or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
                       for s in h.body) for h in item.handlers)
@@ -283,8 +283,8 @@ def _typed_error_boundary(item: ast.AST) -> bool:
 
 
 def _function_assertions(node: ast.FunctionDef | ast.AsyncFunctionDef, helpers: frozenset[str] = frozenset()) -> tuple[str, ...]:
-    kinds = [_assertion_kind(item) for item in ast.walk(node) if isinstance(item, ast.Assert)]
-    for item in ast.walk(node):
+    kinds = [_assertion_kind(item) for item in nodes(node) if isinstance(item, ast.Assert)]
+    for item in nodes(node):
         if _typed_error_boundary(item):
             kinds.append("TYPED_ERROR_BOUNDARY")
         if isinstance(item, ast.Call):
@@ -441,7 +441,7 @@ def no_raise_contracts(tree: ast.Module) -> set:
     tests = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test")]
     rejected: set[str] = set()
     for test in tests:
-        for item in ast.walk(test):
+        for item in nodes(test):
             blocks = []
             if isinstance(item, (ast.With, ast.AsyncWith)) and any(_raises_call(w.context_expr) for w in item.items):
                 blocks = item.body
@@ -456,13 +456,11 @@ def no_raise_contracts(tree: ast.Module) -> set:
     rejected.discard("")
     out = set()
     for test in tests:
-        if _function_assertions(test) != ("NO_ASSERTION",):
-            continue
         explicit = any(isinstance(i, (ast.With, ast.AsyncWith)) and any(
             isinstance(w.context_expr, ast.Call) and (_expr_name(w.context_expr.func) or "").split(".")[-1] in _NO_RAISE_CONTEXTS
-            for w in i.items) for i in ast.walk(test))
-        called = {(_expr_name(c.func) or "").split(".")[-1] for c in ast.walk(test) if isinstance(c, ast.Call)}
-        if explicit or called & rejected:
+            for w in i.items) for i in nodes(test))
+        called = {(_expr_name(c.func) or "").split(".")[-1] for c in nodes(test) if isinstance(c, ast.Call)}
+        if (explicit or called & rejected) and _function_assertions(test) == ("NO_ASSERTION",):
             out.add(test)
     return out
 
@@ -583,7 +581,7 @@ def rejects_construction(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     """`with pytest.raises(Invalid): Price(-1)` and nothing built before it: the rejection happens while the value is
     constructed, so there is no object or state left to check afterwards (DG-0101-04). A call to a capitalized name is
     read as a construction; a test that builds anything before its rejection is not this."""
-    blocks = [w for w in ast.walk(node) if isinstance(w, (ast.With, ast.AsyncWith)) and any(_raises_call(i.context_expr) for i in w.items)]
+    blocks = [w for w in nodes(node) if isinstance(w, (ast.With, ast.AsyncWith)) and any(_raises_call(i.context_expr) for i in w.items)]
 
     def constructs(statement) -> bool:
         value = statement.value if isinstance(statement, (ast.Expr, ast.Assign)) else None
@@ -593,16 +591,16 @@ def rejects_construction(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     if not blocks or not all(b.body and all(constructs(s) for s in b.body) for b in blocks):
         return False
     first = min(b.lineno for b in blocks)
-    return not any(isinstance(s, (ast.Assign, ast.AnnAssign)) and s.lineno < first for s in ast.walk(node))
+    return not any(isinstance(s, (ast.Assign, ast.AnnAssign)) and s.lineno < first for s in nodes(node))
 
 
 def error_fields(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, ...]:
     """The attributes and keys a test's assertions read from the error it expects (`raised.value.exit_code` ->
     exit_code), so a finding can say what is asserted instead of "only the type"."""
     names: set[str] = set()
-    variables = {item.optional_vars.id for w in ast.walk(node) if isinstance(w, (ast.With, ast.AsyncWith)) for item in w.items
+    variables = {item.optional_vars.id for w in nodes(node) if isinstance(w, (ast.With, ast.AsyncWith)) for item in w.items
                  if _raises_call(item.context_expr) is not None and isinstance(item.optional_vars, ast.Name)}
-    for statement in ast.walk(node):
+    for statement in nodes(node):
         if isinstance(statement, ast.Assert) and any(_refers_to(statement, v) for v in variables):
             names |= _names(statement)
     return tuple(sorted(names - {"value", "type", "typename"}))
@@ -952,7 +950,7 @@ def review_candidates(root: str | Path) -> list[dict]:
             test_id = f"{rel}::{name}"
             marks = {_expr_name(d.func if isinstance(d, ast.Call) else d) for d in [*node.decorator_list, *class_decorators]}
             integration = "integration" in rel or any(m and m.endswith(".integration") for m in marks | module_marks)
-            calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)]
+            calls = [c for c in nodes(node) if isinstance(c, ast.Call)]
             for call in calls:
                 leaf = (_expr_name(call.func) or "").split(".")[-1]
                 if leaf in helpers:

@@ -10,6 +10,7 @@
 ### Changed
 
 - **The HTML report is easier to read for people who do not write tests.** It opens with what the test panel shows beside what Assertiva found, then a map with one plain question per area, where green is only what ran and passed and hatching is what nobody checked. Titles, actions and area names use everyday words in both languages; codes, metrics and the canonical JSON are the same. Motion follows the reader's actions and respects reduced motion. The file is still offline and self-contained, now with a 9.5 KB subset of its display typeface inside. The report model did not change.
+- **The static audit of a large Python suite takes about 40% less time** (24.4 s to 14.7 s on this repository at v1.3.7, 112 test files, median of 3; 23 to 26% on a medium suite and a synthetic monorepo; small projects are the same). The test inventory was built twice, and about fifteen readers walked the same functions again. Reports are identical except for ids and times. Peak memory is up to 14 MiB higher.
 
 ### Fixed
 

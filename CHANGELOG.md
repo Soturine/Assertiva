@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **An opened finding showed the engine's own key names** (`direct_test_count`, `static_materialization_count`) and caveats in English inside "Affected evidence", also in the Portuguese report. Single values now have a plain name in both languages ("Tests written in the code"), and caveats are translated. The engine's names and codes stay in the finding's technical details, and the JSON is the same. A test requires a name or a translation for every value the engine writes there.
+- **Three findings listed their context as the affected item**: an operation no test calls showed `openapi.json` instead of the operation, tests `unittest` never collects showed the CI command, and an accessibility violation showed the WCAG tag instead of the element.
 - **Tests that assert with Node's own `assert` module had no oracle at all.** The JavaScript reader only knew `expect(...)`, so in a `node --test` project every test counted zero assertions and one that clicked something was reported as `ACTION_WITHOUT_CHECK`. `assert`, `assert.ok`, `assert.equal` and the other methods, `assert.strict` and `t.assert` are now read like their `expect` equivalents: value, truthiness, existence, status only, specific or broad error, and tautologies. Functions imported by name (`import { equal } from 'node:assert'`) are still not recognized.
 
 ## [1.3.8] — 2026-12-25 — Fewer false alarms, a report anyone can read

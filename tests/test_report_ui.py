@@ -16,7 +16,7 @@ import assertiva
 from assertiva.audit import run_audit
 from assertiva.report import _RECOMMENDATION, render_html
 from assertiva.report_html import _rec_pair, _scope, narrate
-from assertiva.report_i18n import ACTIONS, FINDINGS, METRICS, UI
+from assertiva.report_i18n import ACTIONS, FACTS, FINDINGS, METRICS, NOTES, TECHNICAL_EVIDENCE, UI
 from assertiva.report_narrative import NARRATIVE
 
 from conftest import write
@@ -346,6 +346,102 @@ def test_findings_lead_with_title_and_consequence_and_keep_raw_evidence(report):
     assert '<details class="more">' in big  # long lists are disclosed progressively, never dropped
 
 
+def _evidence_block(finding: dict, report: dict, lang: str = "pt-BR") -> str:
+    """The affected-evidence block a reader sees when one finding is opened (never its technical details)."""
+    data = copy.deepcopy(report)
+    data["findings"] = [{"severity": "medium", "summary": "s", "id": "f-1", "recommendation": None, **finding}]
+    page_html = render_html(data, lang=lang)
+    start = page_html.index('id="finding-0-evidence"')
+    return html_lib.unescape(page_html[start:page_html.index('<details class="tech">', start)])
+
+
+def test_affected_evidence_names_facts_in_plain_words(report):
+    finding = {"code": "CI_PYTEST_NOT_OBSERVED",
+               "evidence": {"direct_test_count": 1234, "static_materialization_count": 0, "test_style": "pytest"}}
+    portuguese, english = _evidence_block(finding, report), _evidence_block(finding, report, "en")
+    for key in finding["evidence"]:
+        assert key not in portuguese and key not in english  # the engine's name stays in the technical details
+    assert "Testes escritos no código" in portuguese and ">1.234<" in portuguese
+    assert "Tests written in the code" in english and ">1,234<" in english
+    assert "<code>pytest</code>" in portuguese  # a tool's name is kept as it is
+
+
+def test_affected_evidence_formats_percentages_and_answers_yes_only_when_true(report):
+    finding = {"code": "LINE_BRANCH_COVERAGE_DIVERGENCE", "evidence": {"line_percent": 95.5, "branch_percent": 60, "truncated": False}}
+    block = _evidence_block(finding, report)
+    assert ">95,5%<" in block and ">60%<" in block
+    assert "Lista incompleta" not in block  # nothing was cut: nothing to say
+    finding["evidence"]["truncated"] = True
+    assert re.search(r"Lista incompleta</span></dt><dd><span[^>]*>sim<", _evidence_block(finding, report))
+
+
+@pytest.mark.parametrize("evidence, item, context", [
+    ({"documents": ["openapi.json"], "count": 1, "operations_not_exercised": ["DELETE /orders/{id}"]}, "DELETE /orders/{id}", "openapi.json"),
+    ({"ci_commands": ["python -m unittest"], "not_collected_by_unittest": ["tests/test_a.py::test_x"], "count": 1},
+     "tests/test_a.py::test_x", "python -m unittest"),
+    ({"rule": "label", "wcag": ["wcag2a"], "targets": ["#email"]}, "#email", "wcag2a"),
+])
+def test_the_affected_items_are_what_the_finding_is_about_not_its_context(report, evidence, item, context):
+    block = _evidence_block({"code": "API_OPERATION_NOT_EXERCISED", "evidence": evidence}, report)
+    assert f"<code>{item}</code>" in block and context not in block
+
+
+def test_engine_notes_are_translated_in_the_evidence_and_untranslated_ones_stay_technical(report):
+    why = ("the runs executed other test files of the same language; these may belong to another runner, a workspace package "
+           "with its own configuration, or a pattern the run excludes")
+    finding = {"code": "TEST_FILES_NOT_EXECUTED", "evidence": {"count": 1, "files": ["tests/test_a.py"], "basis": "INFERRED", "why": why}}
+    block = _evidence_block(finding, report)
+    assert "as execuções rodaram outros arquivos de teste da mesma linguagem" in block
+    assert "tests/test_a.py" in block and "INFERRED" not in block
+    finding["evidence"].update(why="a sentence nobody translated", key_from_the_future=3)
+    block = _evidence_block(finding, report)
+    assert "a sentence nobody translated" not in block and "key_from_the_future" not in block
+
+
+# Evidence whose value is always a list or a table: shown as items, or in the technical details.
+_LISTED = {"checks", "ci", "ci_commands", "declared", "differs", "documents", "gates", "links", "limitations", "missing", "modules",
+           "operations", "options", "os", "paths", "targets", "unobserved_test_files", "wcag", "changes", "estimate", "repeated", "signals", "sources", "tests", "unclassified"}
+
+
+def _evidence_items():
+    """(key, value node) of every evidence entry the engine writes in a Finding, nested ``**`` parts included."""
+    def entries(node):
+        if isinstance(node, ast.IfExp):
+            yield from entries(node.body)
+            yield from entries(node.orelse)
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if key is None:
+                    yield from entries(value)
+                elif isinstance(key, ast.Constant):
+                    yield key.value, value
+
+    for path in sorted(PACKAGE.rglob("*.py")):
+        if path.name == "assessment.py":
+            continue  # written by the auditing agent and shown as references
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Finding" and len(node.args) > 2:
+                yield from entries(node.args[2])
+
+
+def test_every_single_value_the_engine_reports_as_evidence_has_a_plain_name():
+    def many(value):
+        return (isinstance(value, (ast.List, ast.ListComp, ast.Dict, ast.DictComp))
+                or isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice)
+                or isinstance(value, ast.Call) and getattr(value.func, "id", "") in ("sorted", "list"))
+
+    found = list(_evidence_items())
+    assert len(found) > 80  # the scan sees the engine
+    unnamed = {key for key, value in found if not many(value)} - _LISTED - set(FACTS) - NOTES - TECHNICAL_EVIDENCE - {"count", "smoke_like", "total"}
+    assert not unnamed, unnamed
+
+
+def test_every_fixed_note_of_the_engine_is_translated():
+    notes = {(key, _shape(value)) for key, value in _evidence_items() if key in NOTES}
+    assert len({key for key, text in notes if text}) >= 5
+    assert not [(key, text) for key, text in notes if text and not narrate(text)]
+
+
 # --- evidence, delta and metrics ---------------------------------------------------------------
 
 def test_delta_leads_with_movement_and_collapses_unchanged_metrics():
@@ -565,7 +661,7 @@ def test_every_fixed_recommendation_of_the_engine_is_translated():
 
 
 def test_every_catalog_entry_has_both_languages():
-    for table in (UI, METRICS, ACTIONS):
+    for table in (UI, METRICS, ACTIONS, FACTS):
         for key, (en, pt) in table.items():
             assert en and pt, key
     for en, pt in NARRATIVE:

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-26 — Checks that may never run
+
+[Release notes](docs/releases/v1.5.0.md). Merged through PRs #71 to #74.
+
 ### Fixed
 
 - **Checks made inside a helper function had no oracle in JavaScript, Kotlin and Java.** A test that clicked something and then called `check(...)` was reported as `ACTION_WITHOUT_CHECK`. Functions of the same file that assert, directly or through another, now count as `HELPER`, as they already did in Python; in JavaScript also those imported from a test-support file. An async helper that is not awaited does not count, and neither does a product function that asserts. Helper objects (`page.check()`) and custom matchers are still not followed.

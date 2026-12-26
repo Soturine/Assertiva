@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Checks made inside a helper function had no oracle in JavaScript, Kotlin and Java.** A test that clicked something and then called `check(...)` was reported as `ACTION_WITHOUT_CHECK`. Functions of the same file that assert, directly or through another, now count as `HELPER`, as they already did in Python; in JavaScript also those imported from a test-support file. An async helper that is not awaited does not count, and neither does a product function that asserts. Helper objects (`page.check()`) and custom matchers are still not followed.
+- **A name taken from Node's `assert` inside one test counted in the whole file.** It now counts where it is declared, and a test that gives the name to something else is not read as asserting.
+
 ## [1.4.1] — 2026-12-26 — Node assertions taken from the module
 
 [Release notes](docs/releases/v1.4.1.md). Merged through PR #69.

@@ -98,6 +98,41 @@ def test_assertions_under_another_name_are_oracles(tmp_path, header, call):
     assert (fact.oracles, fact.assertions) == (("VALUE",), 1)
 
 
+@pytest.mark.parametrize("header, call", [
+    ("import assert from 'node:assert';\nconst { equal, ok } = assert;", "equal(total([]), 0)"),
+    ("import assert from 'node:assert'\nconst { deepEqual: same } = assert.strict // strict", "same(total([]), 0)"),
+    ("const assert = require('assert');\nconst {\n  equal,\n} = assert;", "equal(total([]), 0)"),
+    ("import assert from 'node:assert';\nconst same = assert.deepStrictEqual;", "same(total([]), 0)"),
+    ("import assert from 'node:assert';\nconst check = assert.strict;\nconst { equal } = check;", "equal(total([]), 0)"),
+    ("import * as check from 'node:assert';\nconst { strict } = check;", "strict.equal(total([]), 0)"),
+], ids=["methods", "renamed, no semicolon", "several lines", "one method", "in two steps", "the strict module"])
+def test_assertions_taken_from_the_module_after_the_import_are_oracles(tmp_path, header, call):
+    fact = _facts(tmp_path, f"test('taken', () => {{ button.click(); {call}; }});\n", header)["taken"]
+    assert (fact.oracles, fact.assertions) == (("VALUE",), 1)
+    assert "ACTION_WITHOUT_CHECK" not in fact.smells
+
+
+def test_assertions_taken_from_the_test_context_are_oracles(tmp_path):
+    fact = _facts(tmp_path, "test('context', (t) => { const { equal } = t.assert; equal(total([]), 0); });\n", "")["context"]
+    assert (fact.oracles, fact.assertions) == (("VALUE",), 1)
+
+
+@pytest.mark.parametrize("taken", [
+    "const { equal } = geometry;",
+    "const { equal } = geometry.assert;",
+    "const { equal } = assert(geometry);",
+    "const equal = assert.equal(1, 1);",
+    "const equal = assert.AssertionError;",
+    "const equal = assert || geometry.equal;",
+    "// const { equal } = assert;",
+    "const example = 'const { equal } = assert;';",
+])
+def test_a_name_not_taken_from_the_module_itself_is_not_an_assertion(tmp_path, taken):
+    fact = _facts(tmp_path, "test('no check', () => { button.click(); equal(a, 3); });\n",
+                  "import assert from 'node:assert';\n" + taken)["no check"]
+    assert fact.oracles == () and "ACTION_WITHOUT_CHECK" in fact.smells
+
+
 @pytest.mark.parametrize("header", [
     "import { equal } from './geometry.mjs';",
     "// import { equal } from 'node:assert';",

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tests that assert with Node's own `assert` module had no oracle at all.** The JavaScript reader only knew `expect(...)`, so in a `node --test` project every test counted zero assertions and one that clicked something was reported as `ACTION_WITHOUT_CHECK`. `assert`, `assert.ok`, `assert.equal` and the other methods, `assert.strict` and `t.assert` are now read like their `expect` equivalents: value, truthiness, existence, status only, specific or broad error, and tautologies. Functions imported by name (`import { equal } from 'node:assert'`) are still not recognized.
+
 ## [1.3.8] — 2026-12-25 — Fewer false alarms, a report anyone can read
 
 [Release notes](docs/releases/v1.3.8.md). Merged through PRs #47 to #61.

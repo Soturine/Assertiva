@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import builtins
 from enum import Enum
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -27,6 +28,13 @@ _CASE_MODULES = {
     "django.test": {"SimpleTestCase", "TestCase", "TransactionTestCase", "LiveServerTestCase"},
     "rest_framework.test": {"APISimpleTestCase", "APITestCase", "APITransactionTestCase", "APILiveServerTestCase"},
 }
+
+
+@lru_cache(maxsize=512)
+def nodes(node: ast.AST) -> tuple[ast.AST, ...]:
+    """`ast.walk(node)`, kept: about fifteen readers walk the same test one after the other, and nothing edits a tree.
+    The bound holds the functions of a large module; older trees are released."""
+    return tuple(ast.walk(node))
 
 
 class ClassKind(str, Enum):

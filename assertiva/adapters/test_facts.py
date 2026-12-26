@@ -15,6 +15,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
+from assertiva.adapters.python_test_classes import nodes
 from assertiva.effectiveness import TestFacts
 
 _MANIFESTS = ("package.json", "pyproject.toml", "setup.py", "settings.gradle", "settings.gradle.kts", "build.gradle",
@@ -376,7 +377,7 @@ def _python_facts(root: Path) -> list[TestFacts]:
         imported, names = _imported_files(tree, path, root), _module_names(tree)
         for test_id, node, scope in functions:
             facts = _python_test(test_id, rel, node, scope, node in contracts, names)
-            used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            used = {n.id for n in nodes(node) if isinstance(n, ast.Name)}
             out.append(replace(facts, subjects=tuple(sorted({imported[name] for name in used if name in imported}))))
     return out
 
@@ -430,7 +431,7 @@ _OUTPUT_CAPTURE = frozenset({"builtins.print", "print", "sys.stdout", "sys.stder
 def _in_uncalled_stub(item: ast.AST, node: ast.AST, parents: dict) -> bool:
     """Whether ``item`` sits in a function defined inside the test that the test never calls itself: it stands in for
     a slow or stuck collaborator handed to the code under test, so its sleep is the stimulus, not a wait."""
-    called = {n.func.id for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    called = {n.func.id for n in nodes(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     current = parents.get(item)
     while current is not None and current is not node:
         if isinstance(current, ast.Lambda):
@@ -498,7 +499,7 @@ def _runs_on_every_visit(call: ast.Call, node, parents: dict, names: tuple[froze
         if isinstance(parent, ast.Assign):
             kept = {t.id for t in parent.targets if isinstance(t, ast.Name)}
             entered = any(isinstance(w, ast.withitem) and isinstance(w.context_expr, ast.Name) and w.context_expr.id in kept
-                          for w in ast.walk(node))
+                          for w in nodes(node))
         if not entered:
             return False
     elif leaf in lazy and isinstance(parent, ast.Expr):
@@ -521,7 +522,7 @@ def _runs_on_every_visit(call: ast.Call, node, parents: dict, names: tuple[froze
         child = p
     # a way out before the check: `return` anywhere earlier in the test's own body, `break`/`continue` earlier in its loop
     loop = next((p for p in _ancestors(call, parents, node) if isinstance(p, (ast.For, ast.AsyncFor, ast.While))), None)
-    for item in ast.walk(node):
+    for item in nodes(node):
         leaves = isinstance(item, ast.Return) or (loop is not None and isinstance(item, (ast.Break, ast.Continue)) and loop in
                                                   _ancestors(item, parents, node))
         if leaves and item.lineno < call.lineno and not any(isinstance(p, (*_FUNCTIONS, ast.Lambda)) for p in
@@ -536,7 +537,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
 
     kinds = [k for k in _function_assertions(node, helpers) if k != "NO_ASSERTION"] or (["NO_RAISE_CONTRACT"] if no_raise else [])
     oracles = tuple(dict.fromkeys(_PY_ORACLES.get(k, "VALUE") for k in kinds))
-    parents = {child: parent for parent in ast.walk(node) for child in ast.iter_child_nodes(parent)}
+    parents = {child: parent for parent in nodes(node) for child in ast.iter_child_nodes(parent)}
     asserts, signature, doubles, smells = [], [], [], []
     replaced: set[str] = set()  # distinct things replaced, for EXCESSIVE_MOCKING (the same patch in two blocks is one)
     boundaries, simulated, surfaces = set(), set(), set()
@@ -545,7 +546,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
     if "snapshot" in {a.arg for a in node.args.args} and re.search(r"==\s*snapshot\b|\bsnapshot\.assert_match\s*\(", ast.unparse(node)):
         basis = (*basis, "SNAPSHOT")
     repeated = _assigned_repetitions(node)
-    for item in ast.walk(node):
+    for item in nodes(node):
         if _mock_no_op(item):
             smells.append("NO_OP_ASSERTION")
         if isinstance(item, ast.Assert):
@@ -619,7 +620,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
         surfaces.add("EXCEPTION")
     if asserts and not surfaces:
         surfaces.add("RETURN")
-    for item in ast.walk(node):  # an exception caught and ignored where it hides the behavior, not in cleanup
+    for item in nodes(node):  # an exception caught and ignored where it hides the behavior, not in cleanup
         if not isinstance(item, ast.Try) or any(isinstance(a, ast.Try) and _within(item, a.finalbody) for a in _ancestors(item, parents, node)):
             continue
         guarded = {id(n) for n in ast.walk(ast.Module(body=item.body, type_ignores=[]))}
@@ -641,7 +642,7 @@ def _python_test(test_id: str, rel: str, node, helpers, no_raise: bool = False,
     # never passes without checking, whatever an extra `if case == ...: assert ...` after it does
     if asserts and all(guards) and not any(
             isinstance(c, ast.Call) and (_expected_failure_kind(c) or _call_oracle(c, helpers)) and not conditions(c)
-            and _runs_on_every_visit(c, node, parents, names) for c in ast.walk(node)):
+            and _runs_on_every_visit(c, node, parents, names) for c in nodes(node)):
         # AXF-VN-02: a filter over loop data (`for case in CASES: if case.expected: assert ...`) usually protects the
         # behavior; its risk is vacuity (no case reaches the assertion), not the condition itself
         # a literal loop whose condition never holds is proven vacuous: that stays a plain conditional assertion
@@ -805,7 +806,7 @@ def _patch_targets(node) -> set[tuple[str, str]]:
     from assertiva.pytest_audit import _expr_name
 
     targets = set()
-    for item in ast.walk(node):
+    for item in nodes(node):
         if not isinstance(item, ast.Call) or not item.args:
             continue
         name = _expr_name(item.func) or ""
@@ -830,8 +831,8 @@ def _mocks_subject(node) -> bool:
     targets = _patch_targets(node)
     if not targets:
         return False
-    checked = [n for n in ast.walk(node) if isinstance(n, ast.Assert)] + [
-        n for n in ast.walk(node) if isinstance(n, ast.Call) and (_expr_name(n.func) or "").startswith("self.assert")]
+    checked = [n for n in nodes(node) if isinstance(n, ast.Assert)] + [
+        n for n in nodes(node) if isinstance(n, ast.Call) and (_expr_name(n.func) or "").startswith("self.assert")]
     for check in checked:
         for call in (n for n in ast.walk(check) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
             base = ast.unparse(call.func.value)

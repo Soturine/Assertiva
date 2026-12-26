@@ -109,13 +109,13 @@ class PythonStatic:
 
         return review_candidates(root)
 
-    def static_signals(self, root: str | Path) -> dict[str, int]:
-        """Static (E3) oracle / negative-path signals from the bounded AST analysis."""
-        from assertiva.pytest_audit import audit_pytest_project
-
+    def static_signals(self, root: str | Path, tests: list | None = None) -> dict[str, int]:
+        """Static (E3) oracle / negative-path signals from the bounded AST analysis. ``tests``: the inventory of this
+        same tree, when the caller already has it."""
+        from assertiva import pytest_audit
         from assertiva.pytest_audit import is_negative_path, lacks_contract_detail
 
-        tests = audit_pytest_project(root).tests
+        tests = pytest_audit.discover_pytest_definitions(root) if tests is None else tests
         return {
             "weak_oracle_tests": sum(test.smoke_like for test in tests),
             "broad_error_expectations": sum("BROAD_ERROR_EXPECTATION" in t.assertion_kinds for t in tests),
@@ -126,9 +126,10 @@ class PythonStatic:
             "negative_paths_with_state_after_rejection": sum("STATE_AFTER_REJECTION" in t.negative_dims for t in tests),
         }
 
-    def static_negative_paths(self, root: str | Path) -> dict[str, list[str]]:
+    def static_negative_paths(self, root: str | Path, tests: list | None = None) -> dict[str, list[str]]:
         """Negative-path test id -> observable failure-contract dimensions (static, E3)."""
-        from assertiva.pytest_audit import audit_pytest_project, is_negative_path
+        from assertiva import pytest_audit
 
-        return {t.node_id: list(t.negative_dims) for t in audit_pytest_project(root).tests if is_negative_path(t)}
+        tests = pytest_audit.discover_pytest_definitions(root) if tests is None else tests
+        return {t.node_id: list(t.negative_dims) for t in tests if pytest_audit.is_negative_path(t)}
 

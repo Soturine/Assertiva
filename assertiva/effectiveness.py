@@ -50,8 +50,6 @@ SMELL_NOTES = {
     "RETRY": "retries are configured: a pass may hide intermittent failures",
     "EXCESSIVE_MOCKING": "many collaborators are replaced: the test may verify the doubles more than the code",
 }
-DIMENSIONS = ("oracle_strength", "behavioral_surfaces", "negative_and_boundary_paths", "fidelity", "double_fidelity",
-              "distinct_contribution", "mutation_sensitivity", "determinism", "maintainability")
 MAX_LISTED = 20
 
 

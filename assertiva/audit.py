@@ -616,13 +616,14 @@ def run_audit(
                 )
             )
             limitations.append("test evidence is UNKNOWN for this toolchain until an adapter or portable report is available")
-        static_total = 0
+        static_total, inventories = 0, {}
         for adapter in static_providers(adapters):
             static_audit = getattr(adapter, "static_audit", None)
             if static_audit is None:
                 continue
             static = static_audit(root, coverage_json or next(iter(coverage_reports), None))
             findings.extend(static.findings)
+            inventories[adapter.adapter_id] = static.tests
             static_total += len(static.tests) + len(static.materializations)
             limitations.append(f"{adapter.adapter_id}: static inventory is bounded source analysis, not native collection")
         if execute and adapters:
@@ -635,7 +636,8 @@ def run_audit(
                              "audit --execute measures them in a disposable copy")
             current.budget += [BudgetDecision("tests", "NOT_RUN", not_requested), BudgetDecision("artifact", "NOT_RUN", not_requested)]
             for adapter in static_providers(adapters):
-                current.static.update(adapter.static_signals(root))
+                known = (inventories[adapter.adapter_id],) if adapter.adapter_id in inventories else ()
+                current.static.update(adapter.static_signals(root, *known))
             if adapters:
                 limitations.append("tests were not executed; --execute collects native evidence by running project code in an isolated copy")
         reproduced, declared_findings, reproduced_runs, runs_reported = [], [], [], []

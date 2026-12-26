@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.8] — 2026-12-25 — Fewer false alarms, a report anyone can read
+
+[Release notes](docs/releases/v1.3.8.md). Merged through PRs #47 to #61.
+
 ### Added
 
 - **Upstream maintenance policy** (`references/UPSTREAM_MAINTENANCE.md`, linked from `SKILL.md` and `CONTRIBUTING.md`): how an agent that hits a defect of Assertiva during real use reproduces, routes, fixes and integrates it, with autonomy by risk, limits and privacy. It grants no authority by itself. Documentation only.

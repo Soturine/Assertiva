@@ -25,14 +25,16 @@ _SKIP_DIRS = {"node_modules", ".git", "build", "dist", ".gradle", "venv", ".venv
 _LEVEL_WORDS = (("e2e", "E2E"), ("end-to-end", "E2E"), ("integration", "INTEGRATION"), ("integrationtest", "INTEGRATION"),
                 ("functional", "FUNCTIONAL"), ("contract", "CONTRACT"), ("unit", "UNIT"))
 LIMITS = {
-    "python": ["Python tests are read from their syntax tree: helpers, page objects and fixtures of the test modules and test-support folders are "
-               "followed; an object a function returns and plugins are not"],
-    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions, objects and fixtures are followed in the same file "
-                   "and in the test-support files it imports by a relative path; an object a function returns, path aliases, packages and macros "
-                   "are not",
+    "python": ["Python tests are read from their syntax tree: helpers, page objects, fixtures and what functions return are followed "
+               "in the test modules and test-support folders; plugins, and a function that returns objects of different classes, are "
+               "not"],
+    "javascript": ["JavaScript/TypeScript tests are read lexically: helper functions, objects, fixtures and what functions return are "
+                   "followed in the same file and in the test-support files it imports by a relative path or an alias of tsconfig.json; "
+                   "packages, aliases of other tools and macros are not",
                    "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
-    "jvm": ["Kotlin/Java tests are read lexically: helper functions, objects, base tests and extensions are followed across the project's test "
-            "sources; an object whose class the code does not name, helpers of another module's main sources and screenshot checks are not",
+    "jvm": ["Kotlin/Java tests are read lexically: helper functions, objects, base tests, extensions and what functions return are "
+            "followed across the project's test sources and the modules made for tests; an object whose class the code does not "
+            "name and helpers in the main sources of a product module are not",
             "fixture projects inside test directories (tests/fixtures, testdata, __fixtures__) are inputs of the tests and are not read"],
 }
 
@@ -517,6 +519,52 @@ def _block(clean: str, start: int) -> tuple[int, int] | None:
             if depth == 0:
                 return open_at, i + 1
     return None
+
+
+# A function that says by its name that it checks is taken at its word; a class that stands in for something is not an oracle
+CHECKS_BY_NAME = re.compile(r"(?i)check|assert|expect|verif|should|must|ensure|valid|confirm|compare|match")
+STANDS_IN = re.compile(r"(?:^|_|(?<=[a-z0-9]))(?:Fake|Stub|Mock|Dummy|Spy|InMemory)(?![a-z])|^(?:fake|stub|mock|dummy|spy)(?![a-z])")
+
+
+def _statements(clean: str, start: int, end: int) -> list[str]:
+    """The statements of a body, by line breaks and `;` outside brackets; a line that starts with `.` goes on with the last."""
+    out, depth, begin = [], 0, start
+    for i in range(start, end):
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(clean[i], 0)
+        if depth == 0 and (clean[i] == ";" or clean[i] == "\n" and clean[i:end].lstrip()[:1] != "."):
+            out.append(clean[begin:i])
+            begin = i + 1
+    return [s.strip() for s in (*out, clean[begin:end]) if s.strip()]
+
+
+_IN_RANGE = re.compile(r"(?<![=<>])[<>](?![<>])|\btypeof\b|\binstanceof\b|\b(?:toBeGreater|toBeLess|isAtLeast|isAtMost|isGreater|isLess|isPositive|isNotNegative)")
+
+
+def states_what_it_needs(clean: str, span: tuple[int, int], name: str, parameters: set[str], owner: str | None, assertion: re.Pattern) -> bool:
+    """Whether a method that asserts only states what it needs of its caller: one of a stand-in (`FakeClock`) that looks at
+    nothing but its arguments, or one that checks the range or the type of an argument and then changes its own object
+    (`assert(ms >= 0); this.now += ms`). ``owner``: the class, "" for an object without a name, None for a plain function."""
+    if owner is None or CHECKS_BY_NAME.search(name):
+        return False
+    start, end = span
+    if clean[start:start + 1] == "{":
+        start, end = start + 1, end - 1
+    stands_in, changes, asserted = bool(STANDS_IN.search(owner)), False, False
+    for statement in _statements(clean, start, end):
+        if not assertion.search(statement):
+            changes = changes or bool(re.search(r"(?:^|[{;\n])\s*(?:this\s*\.\s*)?#?[\w$]+\s*(?:[-+*/]?=(?![=>])|\+\+|--)", statement))
+            continue
+        if changes and not stands_in:
+            return False
+        asserted = True
+        left = re.sub(r"(?<=\))(?:\s*\.\s*\w+(?=\s*[.(]))+", " ", assertion.sub("(", statement))
+        read = re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)(\s*[?!]*[.\[(])?", left)
+        read = [(word, after) for word, after in read if word not in ("true", "false", "null", "undefined", "typeof", "is", "L")]
+        if not read or not {word for word, _ in read} <= parameters:
+            return False
+        if not stands_in and (any(after for _, after in read) or not _IN_RANGE.search(statement)):
+            return False
+    return asserted and (changes or stands_in)
 
 
 def _swallowed(clean_body: str, assertion: re.Pattern) -> bool:
@@ -1589,7 +1637,11 @@ def _js_test(test_id, rel, body, body_clean, file_doubles, level, msw, retries, 
 _JVM_FILE = re.compile(r"/src/[A-Za-z]*[Tt]est[A-Za-z]*/.+\.(kt|java)$")
 _JVM_TEST = re.compile(r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|Property)\b(?:\([^)]*\))?[\s\S]*?\b(?:fun|void)\s+(?:`(?P<quoted>[^`]*)`|(?P<name>[^\s(`]+))\s*\(", re.M)
 _KOTEST = re.compile(r"""(?:\b(?:test|should|it|scenario|then)\(\s*"(?P<a>[^"]+)"\s*\)|^\s*"(?P<b>[^"]+)"\s*)\s*\{""", re.M)
-_JVM_ASSERT = re.compile(r"\b(assert\w*|should\w*|verify|coVerify|fail|check|expectThat|expect|andExpect\w*|isEqualTo|containsExactly)\b\s*[({<]")
+_JVM_SHOTS = r"captureRobo(?:Last|All)?Image|captureScreenRoboImage|compareScreenshot|assertAgainstGolden|expectSelfie|toMatchSnapshot|assertSnapshot"
+_REST_CHECKS = ("statusCode", "statusLine", "body", "header", "headers", "cookie", "cookies", "contentType", "time", "spec")
+_JVM_ASSERT = re.compile(r"\b(assert\w*|should\w*|verify|coVerify|fail|check|expectThat|expect|andExpect\w*|isEqualTo|containsExactly|"
+                         rf"expect(?:Status|Header|Cookie|Body|BodyList)|{_JVM_SHOTS})\b\s*[({{<]|"
+                         rf"\bthen\(\s*\)(?=\s*\.\s*(?:assertThat|log|{'|'.join(_REST_CHECKS)})\b)|\bThen\s*(?=\{{)")
 _JVM_ORACLES = [
     (re.compile(r"\bassertThrows\s*<\s*(?:java\.lang\.)?(Exception|Throwable|RuntimeException)\s*>|assertFailsWith\s*<\s*(Exception|Throwable)\s*>|"
                 r"assertThrows\(\s*(Exception|Throwable|RuntimeException)(::class\.java|\.class)|shouldThrow\s*<\s*(Exception|Throwable)\s*>"), "BROAD_ERROR"),
@@ -1612,9 +1664,65 @@ _JVM_ORACLES = [
 ]
 
 
-def _jvm_checks(body: str):
+_JVM_LIBRARY = re.compile(rf"\b(?P<shot>{_JVM_SHOTS})\s*(?:<[^()]*?>\s*)?(?=[({{])|\.\s*expect(?P<web>Status|Header|Cookie|Body|BodyList)\s*(?:<[^()]*?>\s*)?(?=\()|"
+                          r"\.\s*(?P<rest>then)\s*\(\s*\)|(?<![\w.])(?P<block>Then)\s*(?=\{)|(?<![\w$])(?P<old>expect)\s*\(\s*\)(?=\s*\.)")
+_WEB_PRESENCE = frozenset("exists isNotEmpty isArray isMap isBoolean isNumber hasJsonPath".split())
+_WEB_CHOOSE = frozenset("jsonPath xpath consumeWith and".split())
+
+
+def _jvm_library_checks(body: str, clean: str, shots: str = ""):
+    """(start, end, statement, oracle) of the checks a library of its own makes: a screenshot compared with the approved one
+    (``shots``: the names of the file's Paparazzi rules), Spring's WebTestClient, REST-assured."""
+    for m in _JVM_LIBRARY.finditer(clean):
+        if m.group("shot"):
+            if re.search(r"\bfun\b[^\n]*$", clean[:m.start()]):
+                continue  # its declaration
+            yield m.start(), (_arguments(clean, m.end()) or (None, m.end()))[1], m.group("shot"), "SNAPSHOT"
+        elif m.group("web"):
+            found = _arguments(clean, m.end())
+            asked, begin, choice = m.group("web"), m.start(), ""
+            for name, args, start, end in _jvm_links(body, clean, found[1]) if found else ():
+                if name.startswith("expect") or name == "returnResult":
+                    break
+                if name in _WEB_CHOOSE or name == "value" and args and (clean[args[0] - 1] == "{" or "->" in clean[slice(*args)]):
+                    begin, choice = start, body[start:end]  # what to look at, or a block whose own checks are read by themselves
+                    continue
+                statement = f"expect{asked}{choice}{body[start:end]}"
+                yield begin, end, statement, "STATUS_ONLY" if asked == "Status" else "EXISTENCE" if name in _WEB_PRESENCE or _JVM_PRESENCE.search(body[start:end]) else "VALUE"
+                begin = end
+        elif m.group("block"):
+            span = _block(clean, m.end())
+            for call in re.finditer(rf"(?<![\w.])(?:{'|'.join(_REST_CHECKS)})(?=\s*\()", clean[slice(*span)]) if span else ():
+                start = span[0] + call.start()
+                found = _arguments(clean, span[0] + call.end() + len(clean[span[0] + call.end():]) - len(clean[span[0] + call.end():].lstrip()))
+                if found and found[0]:
+                    yield start, found[1], f"then().{body[start:found[1]]}", _rest_oracle(call.group(), body[start:found[1]])
+        else:
+            for name, args, start, end in _jvm_links(body, clean, m.end()):
+                if name in ("extract", "when", "block"):
+                    break
+                if name in _REST_CHECKS and args and clean[slice(*args)].strip():
+                    yield start, end, f"then(){body[start:end].strip()}", _rest_oracle(name, body[start:end])
+    for m in re.finditer(rf"(?<![\w.])(?:this\s*\.\s*)?(?:{shots or 'paparazzi'})\s*\.\s*(?:snapshot|gif)\s*(?=[({{])", clean):
+        yield m.start(), (_arguments(clean, m.end()) or (None, m.end()))[1], "snapshot", "SNAPSHOT"
+
+
+def _rest_oracle(name: str, call: str) -> str:
+    return "STATUS_ONLY" if name.startswith("status") else "HELPER" if name == "spec" else "EXISTENCE" if _JVM_PRESENCE.search(call) else "VALUE"
+
+
+def paparazzi_rules(clean: str) -> str:
+    """The pattern of the names a file gives to its Paparazzi rules."""
+    return "|".join(sorted({"paparazzi", *re.findall(r"\b(\w+)\s*(?::\s*Paparazzi\s*)?=\s*(?:new\s+)?Paparazzi\s*\(", clean)}))
+
+
+def _jvm_checks(body: str, shots: str = ""):
     """(statement, oracle) of each statement that checks something."""
     read = []
+    if _JVM_LIBRARY.search(body) or re.search(r"\.\s*(?:snapshot|gif)\s*[({]", body):
+        for start, end, statement, oracle in list(_jvm_library_checks(body, _strip_strings_and_comments(body), shots)):
+            yield statement, oracle
+            body = body[:start] + re.sub(r"[^\n]", " ", body[start:end]) + body[end:]  # read: not again below
     for m in re.finditer(r"(?<![^\n;])[^\n;]*(?:assert|should|[vV]erify|check\(|isEqualTo|containsExactly|fail\(|andExpect|expect(?:Clean|NoEvents|\w+Count)\()[^\n;]*", body):
         oracle = next((o for pattern, o in _JVM_ORACLES if pattern.search(m.group())), None)
         if oracle:
@@ -1677,16 +1785,26 @@ def _jvm_matchers(body: str):
 def _jvm_chain(body: str, clean: str, end: int) -> tuple[list[str], int]:
     """The methods chained from ``end`` on, and where the chain ends."""
     called = []
-    while link := re.compile(r"\s*\??\.\s*(?P<name>\w+|`[^`]*`)\s*(?:<[^()]*?>\s*)?(?P<call>[({])?").match(clean, end):
-        after = link.end()
-        if link.group("call"):
-            called.append(body[slice(*link.span("name"))].strip("`"))
-            inside = _arguments(clean, after - 1) if link.group("call") == "(" else (None, (_block(clean, after - 1) or (0, 0))[1])
-            if inside is None or not inside[1]:
-                break
-            after = inside[1]
+    for name, args, _, after in _jvm_links(body, clean, end):
         end = after
+        called += [name] if args else []
     return called, end
+
+
+_JVM_LINK = re.compile(r"\s*\??\.\s*(?P<name>\w+|`[^`]*`)[^\S\n]*(?:<[^()]*?>[^\S\n]*)?(?P<call>[({])?")
+
+
+def _jvm_links(body: str, clean: str, end: int):
+    """(name, span of its arguments or None when it is not called, start, end) of each member chained from ``end`` on."""
+    while link := _JVM_LINK.match(clean, end):
+        begin, end, args = link.start(), link.end("name"), None
+        if link.group("call"):
+            opening = link.end() - 1
+            close = (_arguments(clean, opening) or (None, 0))[1] if link.group("call") == "(" else (_block(clean, opening) or (0, 0))[1]
+            if not close:
+                return
+            args, end = (opening + 1, close - 1), close
+        yield body[slice(*link.span("name"))].strip("`"), args, begin, end
 
 
 _JVM_ANY_ERROR = re.compile(r"\b(?:Exception|Throwable|RuntimeException)(?:\.class|::class)")
@@ -1708,21 +1826,38 @@ def _jvm_thrown(body: str, clean: str, m: re.Match) -> tuple[int, str] | None:
     return end, "BROAD_ERROR" if broad else "SPECIFIC_ERROR"
 
 
-def _jvm_files(root: Path) -> list[Path]:
-    return _walk(root, lambda p: p.suffix in (".kt", ".java") and bool(_JVM_FILE.search("/" + p.relative_to(root).as_posix())))
+# a module made for tests (`core/screenshot-testing`, `e2e-tests`) keeps its helpers in its main sources
+_JVM_SUPPORT = re.compile(r"/(?:[^/]*[-_.])?(?:test|tests|testing|testutils?|testkit|testlib)(?:[-_.][^/]*)?/src/(?:main|\w+Main)/.+\.(?:kt|java)$", re.I)
+_JVM_TEST_LIBRARY = re.compile(r"(?m)^\s*import\s+(?:static\s+)?(?:org\.junit|junit\.|kotlin\.test|kotlinx\.coroutines\.test|org\.assertj|org\.hamcrest|io\.kotest|"
+                               r"com\.google\.common\.truth|strikt|org\.mockito|io\.mockk|androidx\.(?:compose\.ui\.)?test\b|org\.robolectric|"
+                               r"com\.github\.takahirom\.roborazzi|app\.cash\.(?:paparazzi|turbine)|io\.restassured|org\.springframework\.(?:\w+\.)*test\b|org\.testng)")
+
+
+def _jvm_files(root: Path) -> tuple[list[Path], list[Path]]:
+    """The files of the test source sets, and the main sources of the modules made for tests."""
+    found = {p: "/" + p.relative_to(root).as_posix() for p in _walk(root, lambda p: p.suffix in (".kt", ".java"))}
+    return [p for p, rel in found.items() if _JVM_FILE.search(rel)], [p for p, rel in found.items() if not _JVM_FILE.search(rel) and _JVM_SUPPORT.search(rel)]
 
 
 def _jvm_facts(root: Path) -> list[TestFacts]:
     from .jvm_objects import TestSources
 
     out, texts = [], {}
-    for path in _jvm_files(root):
+    tests, support = _jvm_files(root)
+    lent = set(support)
+    for path in (*tests, *(support if tests else ())):
         try:
-            texts[path] = path.read_text(encoding="utf-8", errors="replace")
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if path in lent and not _JVM_TEST_LIBRARY.search(text):
+            continue  # a product module that happens to be named after tests, or data it holds
+        texts[path] = text
     sources = TestSources(texts)
-    for path, text in texts.items():
+    for path in tests:
+        if path not in texts:
+            continue
+        text = texts[path]
         rel = path.relative_to(root).as_posix()
         clean = sources.files[path].clean
         instrumented = "/src/androidTest/" in "/" + rel
@@ -1763,7 +1898,7 @@ def _jvm_facts(root: Path) -> list[TestFacts]:
                 found.append((f"{rel}::{label}", span, "", (), ""))
         for test_id, span, parameters, rows, header in found:
             out.append(_jvm_test(test_id, rel, text[slice(*span)], clean[slice(*span)], rows, class_doubles, level, instrumented, robolectric,
-                                 header, sources.helpers(path, span, parameters)))
+                                 header, sources.helpers(path, span, parameters), sources.files[path].shots))
     return out
 
 
@@ -1796,9 +1931,9 @@ def _csv_rows(text: str, clean: str, start: int, end: int) -> tuple[str, ...]:
 
 
 def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instrumented, robolectric, header="",
-              helpers: frozenset[str] = frozenset()) -> TestFacts:
+              helpers: frozenset[str] = frozenset(), shots: str = "") -> TestFacts:
     oracles, signature, smells = [], [], []
-    for statement, oracle in _jvm_checks(body):
+    for statement, oracle in _jvm_checks(body, shots):
         oracles.append(oracle)
         signature.append(_norm(statement))
         if re.search(r"assertTrue\(\s*true\s*\)", statement):
@@ -1807,7 +1942,7 @@ def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instru
     if helpers:
         assertion = re.compile(rf"{_JVM_ASSERT.pattern}|(?<![\w.$])(?:{'|'.join(sorted(helpers))})\s*\(")
         for start, end in _helper_calls(body, body_clean, dict.fromkeys(sorted(helpers), False)):
-            if not any(True for _ in _jvm_checks(body[start:end])):  # a name that is itself a known assertion was read above
+            if not any(True for _ in _jvm_checks(body[start:end], shots)):  # a name that is itself a known assertion was read above
                 oracles.append("HELPER")
                 signature.append(_norm(body[start:end]))
     smells += _jvm_assertion_smells(body, body_clean)
@@ -1827,7 +1962,7 @@ def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instru
     if re.search(r"MockWebServer|WireMock|MockEngine", body):
         boundaries.add("HTTP")
         simulated.add("HTTP")
-    if re.search(r"\bmockMvc\.|webTestClient|TestRestTemplate|\.exchange\(", body):
+    if re.search(r"\bmockMvc\.|webTestClient|TestRestTemplate|\.exchange\(", body) or any(s.startswith("then()") for s in signature):
         boundaries.add("HTTP")
     if re.search(r"inMemoryDatabaseBuilder|Repository|EntityManager|jdbcTemplate|\.save\(", body):
         boundaries.add("DATABASE")
@@ -1837,11 +1972,15 @@ def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instru
                 simulated.add(boundary)
         boundaries.update(simulated)
     for statement in signature:
-        if re.search(r"status|isOk\(\)|is4xx|is5xx", statement):
+        if re.search(r"^expect(?:Body|Json)|^then\(\)\s*\.\s*body\(", statement):
+            surfaces.add("RESPONSE_BODY")
+        elif re.search(r"^expectHeader|^then\(\)\s*\.\s*(?:header|contentType)", statement):
+            surfaces.add("RESPONSE_HEADER")
+        elif re.search(r"status|isOk\(\)|is4xx|is5xx|^expectStatus", statement):
             surfaces.add("RESPONSE_STATUS")
         elif re.search(r"verify|coVerify", statement):
             surfaces.add("INTERACTION")
-        elif re.search(r"onNode|onView|assertIsDisplayed|assertText", statement):
+        elif re.search(r"onNode|onView|assertIsDisplayed|assertText|RoboImage|^snapshot$|compareScreenshot", statement):
             surfaces.add("UI")
         else:
             surfaces.add("RETURN")
@@ -1857,6 +1996,8 @@ def _jvm_test(test_id, rel, body, body_clean, rows, class_doubles, level, instru
         smells.append("UNAWAITED_ASYNC")
     if not oracles and re.search(r"performClick\(\)|perform\(\s*click\(\)", body):
         smells.append("ACTION_WITHOUT_CHECK")
+    if oracles and set(oracles) == {"SNAPSHOT"}:
+        smells.append("SNAPSHOT_ONLY")
     if len(doubles) >= 4:
         smells.append("EXCESSIVE_MOCKING")
     # CSV rows are string literals: their values are fixed by the source, so no row is computed at run time

@@ -107,6 +107,7 @@ def test_a_command_table_launched_through_a_variable_is_inferred_not_static():
     assert _python_script_basis(table, "pytest") is None
     direct = "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'pytest'])\n"
     assert _python_script_basis(direct, "pytest") == "STATIC"
+    assert _python_script_basis("import pytest\npytest.main([])\n", "pytest") == "STATIC"
     # controls: a table that is never launched, and a launcher whose lists do not name the runner
     assert _python_script_basis("STEPS = [['python', '-m', 'unittest']]\nprint(STEPS)\n", "unittest") is None
     assert _python_script_basis("import subprocess\nsubprocess.run(['node', 'x.mjs'])\nX = ['-m', 'other']\n", "unittest") is None

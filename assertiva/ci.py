@@ -159,7 +159,7 @@ def _python_script_basis(text: str, tool: str) -> str | None:
             continue
         func = node.func
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == tool and func.attr == "main":
-            return True
+            return "STATIC"
         leaf = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
         if leaf not in _LAUNCHERS:  # `print("pytest")` mentions the runner; it does not run it
             continue

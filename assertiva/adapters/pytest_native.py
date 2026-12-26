@@ -85,10 +85,6 @@ def collection_cause(message: str | None) -> dict:
             "chain": [sanitize_message(line, 300) for _, line in (chain if len(chain) <= 3 else [chain[0], *chain[-2:]])], "sanitizer": SANITIZER_VERSION}
 
 
-def _collection_cause(message: str | None) -> str:
-    return collection_cause(message)["cause"]
-
-
 def _outcome(reports: dict[str, dict]) -> Outcome:
     setup, call, teardown = reports.get("setup"), reports.get("call"), reports.get("teardown")
     if setup and setup["outcome"] == "failed":

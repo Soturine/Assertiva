@@ -138,12 +138,6 @@ _SHELL_RUNS = {"pytest": re.compile(r"(?:^|[\s;&|(])(?:python[\d.]*\s+-m\s+)?pyt
                "unittest": re.compile(r"(?:^|[\s;&|(])python[\d.]*\s+-m\s+unittest\b")}
 
 
-def _python_script_runs(text: str, tool: str) -> bool:
-    """Whether a Python script's source invokes ``tool``: `pytest.main(...)`, `unittest.main(...)`, or the runner's
-    name as a literal argument of a call (`subprocess.run([sys.executable, "-m", "pytest"])`). Read, never run."""
-    return _python_script_basis(text, tool) is not None
-
-
 def _python_script_basis(text: str, tool: str) -> str | None:
     """How a script's source shows it runs ``tool`` (STATIC: in the launching call itself; INFERRED: an argument list
     ``[..., "-m", tool, ...]`` kept in a table and launched elsewhere through a variable), or None."""

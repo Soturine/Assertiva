@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-12-27 — Go, .NET, Rust, C++, PHP and Ruby
+
+[Release notes](docs/releases/v1.9.0.md). Merged through PRs #91 to #93 and #95.
+
 ### Added
 
 - **Go, from the files to the mutants.** `audit --execute` runs `go test -json` in every module of the project, each with its own result: `./...` at the root never reaches a nested module, so a green root does not stand for it. Tests, subtests, examples and fuzz seeds have outcomes; a package that does not build, a panic, a timeout, a `TestMain` that ends before its tests and lost output are never a pass. Nothing is downloaded by a run (`GOTOOLCHAIN=local`, `GOPROXY=off`): what is missing is BLOCKED with the reason.

@@ -146,6 +146,7 @@ A local rehearsal on a synthetic repository made for it, not a report from a rea
 | reproduced, then corrected here | `eec56f1`, a commit found in this repository |
 | tests run again and recorded | 40 passed |
 | the same audit with this branch | the Elixir files are named by `TESTS_WITHOUT_A_RUNNER` |
+| the same tests at `cdabad5`, the merge on `main` | 40 passed; the entry is `VERIFIED_AT_SHA` |
 
 A real one arrived during the campaign from another project's session: a project called `engine` got a feedback file that
 Assertiva refused to read. It was corrected with its own test in PR #93.

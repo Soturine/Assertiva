@@ -26,6 +26,7 @@
 - **In a repository with several stacks, the tests of a language without a runner left no trace** beside the ones that ran.
 - **The count of Python tests read in the source was compared with the tests of every language** (`STATIC_INVENTORY_DIVERGES_FROM_NATIVE`). Only Python runs are compared now.
 - **pytest at the root of a repository uses no configuration of the folders that have their own**, and nothing said so. The run now names those files.
+- **A test PHPUnit 8 and 9 only call risky was read as an error**, in runs that passed. It is PASSED now, and the run names the tests that made no assertion.
 - The origin of a failure is read from .NET, Rust, Ruby, PHP and C++ messages too.
 
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file

@@ -839,6 +839,8 @@ NARRATIVE: list[tuple[str, str]] = [
      "{unit}: as dependências do Composer do projeto não estão instaladas (vendor/autoload.php)"),
     ("{unit} {target}: not run: it needs the features {features}",
      "{unit} {target}: não rodou: precisa das features {features}"),
+    ("{count} test(s) are risky for PHPUnit (they made no assertion or broke a strict rule): {tests}",
+     "{count} teste(s) são arriscados para o PHPUnit (não fizeram nenhuma verificação ou quebraram uma regra estrita): {tests}"),
     ("{count} test(s) passed without making an assertion: {tests}",
      "{count} teste(s) passaram sem fazer nenhuma verificação: {tests}"),
     ("coverage of several test projects is not joined: only the first one is shown",

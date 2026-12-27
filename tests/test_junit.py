@@ -293,3 +293,12 @@ def test_a_case_that_did_not_run_is_not_a_pass(tmp_path, case, outcome):
     run = _read(tmp_path, f'<testsuite name="s">{case}<testcase name="other"/></testsuite>')
     assert run.invocations[0].outcome is outcome
     assert run.status is (StageStatus.FAIL if outcome is Outcome.ERROR else StageStatus.PASS)
+
+
+def test_a_test_phpunit_only_calls_risky_did_not_fail(tmp_path):
+    """PHPUnit 8 and 9 write a test without assertions as an <error> and still end with code 0."""
+    case = '<testcase name="testNothing" class="FeeTest" assertions="0"><error type="PHPUnit\\Framework\\{}">Risky Test</error></testcase>'
+    risky = _read(tmp_path, f'<testsuite name="s" tests="1" errors="1">{case.format("RiskyTestError")}</testsuite>')
+    assert (risky.invocations[0].outcome, risky.status) == (Outcome.PASSED, StageStatus.PASS)
+    assert "1 test(s) are risky for PHPUnit (they made no assertion or broke a strict rule): testNothing" in risky.limitations[-1]
+    assert _read(tmp_path, f'<testsuite name="s" tests="1" errors="1">{case.format("Exception")}</testsuite>').status is StageStatus.FAIL

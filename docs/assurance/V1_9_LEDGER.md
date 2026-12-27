@@ -33,7 +33,7 @@ One small project per stack with a known failure, a skip and a trap its own tool
 
 | ID | What was checked | How | Result |
 | --- | --- | --- | --- |
-| N-01 | outcomes of every stack | .NET SDK 10, Cargo 1.93, CMake 4.2, PHPUnit 13 and RSpec 3.13, in the CI job `stacks` (Ubuntu 26.04) and in a container without network; .NET also on Windows | as the ground truth says |
+| N-01 | outcomes of every stack | .NET SDK 10, Cargo 1.93, CMake 4.2, PHPUnit 13 (its log also from 8.5, 9.6 and 10.5) and RSpec 3.13, in the CI job `stacks` (Ubuntu 26.04) and in a container without network; .NET also on Windows | as the ground truth says |
 | N-02 | Microsoft.Testing.Platform | xUnit v3 4.0.4 and MSTest 4.5.3 on Windows | as the ground truth says; it showed that a floating package version needs a local source, now given |
 | N-03 | names of C# tests against Roslyn | 7 public projects, 8,545 tests | none missing; 200 extra, all under `#if` |
 | N-04 | names of Rust tests against `syn` | 8 public projects, 6,724 tests | none missing; 73 extra, inside macros such as `proptest!` |

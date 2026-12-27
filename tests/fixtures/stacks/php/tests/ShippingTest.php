@@ -10,6 +10,7 @@ final class ShippingTest extends TestCase
         return ['small' => [1, 990], 'free' => [20000, 0]];
     }
 
+    /** @dataProvider totals */
     #[DataProvider('totals')]
     public function testFeeByTotal(int $total, int $fee): void
     {

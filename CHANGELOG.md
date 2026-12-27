@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tests run with Busted 2.3.0 were not tied to their files.** That version writes `spec.cart_spec_lua:3` where 2.2.0 wrote `spec/cart_spec.lua:3`. Outcomes were right, but each file was said to be in no executed run. The file is now looked up, and left as reported when two could match.
+
 ## [1.8.0] — 2026-12-27 — The tests a product is missing
 
 [Release notes](docs/releases/v1.8.0.md). Merged through PRs #80 to #83.

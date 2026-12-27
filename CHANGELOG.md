@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.9.2] — 2026-12-27 — Go sets are exact checks
+
+[Release notes](docs/releases/v1.9.2.md). Merged through PR #99.
+
 ### Fixed
 
 - **A Go test that checks that a name belongs to a set was called weak.** A set (`map[string]struct{}`) holds nothing but its members, so `if _, ok := seen[name]; !ok { t.Fatal() }` is a whole check, as `Contains` already was. The same goes for a map of what the test expects (`want…`, `expect…`, `allowed…`). In any other map the value is ignored, and the check still only says that something is there.

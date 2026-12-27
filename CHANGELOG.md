@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The terminal did not say that the tests gave no result.** When the test tool was missing, the run stopped or an imported report could not be read, only the page and the JSON said so. The summary now starts with it and the reason, and "Not evidenced" lists it, also on the page.
+
 ## [1.8.0] — 2026-12-27 — The tests a product is missing
 
 [Release notes](docs/releases/v1.8.0.md). Merged through PRs #80 to #83.

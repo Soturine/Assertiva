@@ -833,6 +833,7 @@ NARRATIVE: list[tuple[str, str]] = [
      "{unit}: o projeto precisa de um CMake mais novo: {detail}"),
     ("{unit}: this CTest writes no JUnit report (it needs CMake 3.21 or newer)",
      "{unit}: este CTest não escreve relatório JUnit (precisa do CMake 3.21 ou mais novo)"),
+    ("{unit}: RSpec was not found (PATH or ASSERTIVA_RSPEC)", "{unit}: o RSpec não foi encontrado (PATH ou ASSERTIVA_RSPEC)"),
     ("{unit}: PHPUnit is not installed in the project (vendor/bin/phpunit) nor on PATH",
      "{unit}: o PHPUnit não está instalado no projeto (vendor/bin/phpunit) nem no PATH"),
     ("{unit}: the project's Composer dependencies are not installed (vendor/autoload.php)",

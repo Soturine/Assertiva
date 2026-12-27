@@ -98,6 +98,8 @@ class RSpecAdapter(NativeRunner):
     def execute(self, tool: str, root: Path, unit: Unit, tmp: Path, left: float, run: RunEvidence):
         folder, report = root / unit.folder, tmp / "rspec.json"
         bundler = shutil.which("bundle") if (folder / "Gemfile.lock").is_file() and not self.configured() else None
+        if not bundler and Path(tool).stem == "bundle" and not (folder / "Gemfile").is_file():
+            return [], Read(blocked=self.missing)  # Bundler is here, RSpec is not
         command = [bundler, "exec", "rspec"] if bundler else [tool] if Path(tool).stem != "bundle" else [tool, "exec", "rspec"]
         result = self._command([*command, "--no-color", "--format", "json", "--out", str(report), *unit.arguments], folder, left)
         said = result.stdout + "\n" + result.stderr

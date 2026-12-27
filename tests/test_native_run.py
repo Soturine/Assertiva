@@ -227,3 +227,17 @@ def test_an_imported_trx_that_shows_no_pass_is_not_one(tmp_path, text, status):
     (tmp_path / "ci").mkdir()
     (tmp_path / "ci/r.trx").write_text(text, encoding="utf-8")
     assert [r.status.value for r in load_result_paths(tmp_path / "ci")] == [status]
+
+
+def test_bundler_alone_is_not_rspec(tmp_path, monkeypatch):
+    """Ruby with Bundler, no `rspec` and no Gemfile: the tool is missing, the project is not at fault."""
+    from assertiva.adapters import rspec
+
+    (tmp_path / "spec").mkdir()
+    (tmp_path / "spec/a_spec.rb").write_text("RSpec.describe('a') { it('b') { expect(1).to eq(1) } }\n", encoding="utf-8")
+    monkeypatch.delenv("ASSERTIVA_RSPEC", raising=False)
+    monkeypatch.setattr(rspec.shutil, "which", lambda name: "bundle" if name == "bundle" else None)
+    monkeypatch.setattr(rspec.RSpecAdapter, "version", lambda self, tool, root: "2.6")
+    monkeypatch.setattr(rspec.RSpecAdapter, "_command", lambda self, *a, **k: pytest.fail("nothing can run here"))
+    run = rspec.RSpecAdapter().run(tmp_path)
+    assert run.status.value == "BLOCKED" and "RSpec was not found (PATH or ASSERTIVA_RSPEC)" in run.limitations[-1]

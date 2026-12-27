@@ -57,6 +57,17 @@ def _failure_text(node: ET.Element) -> str | None:
     return combined or None
 
 
+def _status(case: ET.Element) -> Outcome | None:
+    """What a case without a failure says in `status`. CTest writes a disabled test without `<skipped>`, and one whose
+    program does not exist as skipped, although it fails the run; GoogleTest writes a disabled one as `notrun`."""
+    status = (case.get("status") or "").lower()
+    if case.find("failure") is not None or case.find("error") is not None or status not in ("notrun", "disabled"):
+        return None
+    skipped = case.find("skipped")
+    lost = status == "notrun" and skipped is not None and re.match(r"Unable to find|Required Files Missing|Could not|Failed to start", skipped.get("message") or "", re.I)
+    return Outcome.ERROR if lost else Outcome.SKIPPED
+
+
 def _count(element: ET.Element, *names: str) -> int:
     """What an element says it counts; an absent or unreadable counter says nothing."""
     return sum(int(value) for name in names if (value := (element.get(name) or "").strip()).isdigit())
@@ -131,6 +142,8 @@ def load_junit(path: str | Path) -> RunEvidence:
                         if element.get("package") == "com.oasdiff":  # the change is in the text; the message is generic
                             message = (node.text or "").strip()[:MESSAGE_LIMIT] or message
                         break
+                if (state := _status(child)) is not None:
+                    outcome, message = state, message or child.get("status")
                 for stream in ("system-out", "system-err"):
                     system_out += sum(len(s.text or "") for s in child.findall(stream))
                 case = "::".join(x for x in (child.get("classname"), child.get("name")) if x)

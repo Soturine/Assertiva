@@ -86,8 +86,14 @@ def _maven(python=None):
     return MavenAdapter(python=python)
 
 
+def _busted(python=None):
+    from .busted import BustedAdapter
+
+    return BustedAdapter(python=python)
+
+
 # Plain lists of factories (called with the target interpreter); no plugin machinery.
-RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle]
+RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted]
 ARTIFACT_FACTORIES = [_python_package]
 
 

@@ -444,7 +444,9 @@ def test_every_fixed_note_of_the_engine_is_translated():
 
 def _every_effectiveness_note():
     from assertiva.adapters.api_collections import LIMITS as COLLECTIONS
+    from assertiva.adapters.busted import FORMAT_LIMITS as BUSTED
     from assertiva.adapters.hurl import LIMITS as HURL
+    from assertiva.adapters.lua import LIMITS as LUA
     from assertiva.adapters.test_facts import LIMITS
     from assertiva.effectiveness import FALSE_GREEN_SMELLS, SMELL_NOTES, TestFacts as Facts, candidates
 
@@ -458,7 +460,8 @@ def _every_effectiveness_note():
                for level in ("INTEGRATION", "E2E"))]
     found = candidates(facts)
     assert {c.kind for c in found} == {"FALSE_GREEN", "WEAK_ORACLE", "FIDELITY_MISMATCH", "REDUNDANCY", "DUPLICATE_CASES", "SMELL"}
-    return found, [*(t for texts in LIMITS.values() for t in texts), *COLLECTIONS, *HURL]
+    return found, [*(t for texts in LIMITS.values() for t in texts), *COLLECTIONS, *HURL, *LUA, *BUSTED,
+                   "Busted was not found (PATH or ASSERTIVA_BUSTED)", "busted produced no results: x", "busted could not run: x"]
 
 
 def test_every_note_about_what_the_tests_prove_is_translated():

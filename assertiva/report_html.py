@@ -2092,6 +2092,10 @@ def _contracts(r: _R) -> str:
             counts = _e(item["error"])
         elif item["kind"] == "verification":
             counts = f'{item["interactions"]} ({item["verified"]} / {item["failed"]} / {item["pending_failed"]})'
+        elif item["kind"] == "api-diff":
+            removed = item.get("removed_operations") or []
+            counts = (r.t("contracts.not_compared") if item["status"] == "NOT_COMPARED" else
+                      r.t("contracts.api_diff", n=item["changes"], m=item["breaking"]) + (f' {r.items(removed, kind="code")}' if removed else ""))
         else:
             counts = f'{item["interactions"]} · {_e(item.get("consumer"))} → {_e(item.get("provider"))}'
         rows.append(f'<tr><th scope="row"><code>{_e(item["source"])}</code></th>'

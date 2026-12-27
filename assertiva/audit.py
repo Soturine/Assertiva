@@ -662,6 +662,10 @@ def run_audit(
         for result in accessibility:
             findings.extend(accessibility_findings(result))
         contracts = [load_contract_evidence(item) for item in contract_reports] + diffs
+        if any(item["kind"] == "api-document" for item in contracts):
+            from .api_surface import compare_previous
+
+            contracts = [compare_previous(root, item) if item["kind"] == "api-document" else item for item in contracts]
         for item in contracts:
             findings.extend(contract_findings(item))
         if current.runs:

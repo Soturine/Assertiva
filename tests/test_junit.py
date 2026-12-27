@@ -232,3 +232,49 @@ def test_the_gate_on_imported_results_sees_an_error_outside_any_test(tmp_path, c
     assert cli.main(["audit", str(tmp_path / "p"), "--test-results", str(BUSTED / f"{name}.xml"), "--output", "json",
                      "--fail-on", "imported-failure", "--report-dir", str(tmp_path / "r")]) == code
     assert ("IMPORTED_TEST_RESULTS_FAILING" in _findings(json.loads(capsys.readouterr().out))) is bool(code)
+
+
+# --- a report whose own counts contradict its cases -------------------------------------------------------------------
+
+def _read(tmp_path, xml):
+    (tmp_path / "r.xml").write_text(xml, encoding="utf-8")
+    return load_junit(tmp_path / "r.xml")
+
+
+@pytest.mark.parametrize("xml", [
+    '<testsuite name="cart" tests="2" failures="1"><testcase name="successful_test"/></testsuite>',
+    '<testsuites><testsuite name="cart" tests="1" errors="1"><testcase name="ok"/></testsuite></testsuites>',
+    '<testsuites failures="1"><testsuite name="cart"><testcase name="ok"/></testsuite></testsuites>',
+    '<testsuite name="cart" failures="1"><testsuite name="inner" failures="0"><testcase name="ok"/></testsuite></testsuite>',
+])
+def test_a_failure_that_is_only_counted_is_never_a_pass(tmp_path, xml):
+    run = _read(tmp_path, xml)
+    assert run.status is StageStatus.FAIL
+    assert len(run.collection_errors) == 1 and "counts 1 failure(s) or error(s) that no test case shows" in run.collection_errors[0]
+
+
+def test_the_contradiction_is_said_once_and_where_it_is(tmp_path):
+    run = _read(tmp_path, '<testsuites name="all" failures="2"><testsuite name="a" failures="1"><testcase name="bad"><failure/></testcase></testsuite>'
+                          '<testsuite name="b" failures="1"><testcase name="ok"/></testsuite></testsuites>')
+    assert [e.split(":")[0] for e in run.collection_errors] == ["all/b"]
+
+
+@pytest.mark.parametrize("xml", [
+    '<testsuite tests="1"><testcase name="ok"/></testsuite>',  # the counters are optional
+    '<testsuite tests="1" failures="" errors="n/a"><testcase name="ok"/></testsuite>',
+    '<testsuite tests="1" failures="0" flakes="1"><testcase name="ok"><flakyFailure/></testcase></testsuite>',  # Surefire: a retry that passed
+    '<testsuite tests="7" failures="0"><testcase name="ok"/></testsuite>',  # Catch2 counts assertions, not cases
+])
+def test_what_is_not_a_contradiction_stays_a_pass(tmp_path, xml):
+    run = _read(tmp_path, xml)
+    assert run.status is StageStatus.PASS and run.collection_errors == []
+
+
+def test_several_failures_in_one_case_explain_the_count(tmp_path):
+    run = _read(tmp_path, '<testsuite failures="2"><testcase name="bad"><failure/><failure/></testcase></testsuite>')
+    assert run.status is StageStatus.FAIL and run.collection_errors == []
+
+
+def test_fewer_cases_than_the_report_counts_is_said(tmp_path):
+    run = _read(tmp_path, '<testsuite name="cart" tests="3"><testcase name="ok"/></testsuite>')
+    assert any("counts 3 tests and lists 1" in li for li in run.limitations)

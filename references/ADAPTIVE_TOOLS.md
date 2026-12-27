@@ -8,7 +8,7 @@
 - Reconciliation and what not to claim
 - Worked examples
 
-The engine runs a known set of runners natively. Everything else — C, C++, C#, F#, Ruby, Go, Rust, PHP, Lua, Swift, Dart, Elixir, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
+The engine runs a known set of runners natively. Everything else — C, C++, C#, F#, Ruby, Rust, PHP, Swift, Dart, Elixir, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
 
 ## The protocol
 

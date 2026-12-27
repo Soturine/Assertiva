@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Go, from the files to the mutants.** `audit --execute` runs `go test -json` in every module of the project, each with its own result: `./...` at the root never reaches a nested module, so a green root does not stand for it. Tests, subtests, examples and fuzz seeds have outcomes; a package that does not build, a panic, a timeout, a `TestMain` that ends before its tests and lost output are never a pass. Nothing is downloaded by a run (`GOTOOLCHAIN=local`, `GOPROXY=off`): what is missing is BLOCKED with the reason.
+- **Go tests are read without Go**: `testing`, testify and its suites, gomega, Ginkgo, gomock, gotest.tools, quicktest and `is`, with helpers followed in the package and in the project's own packages.
+- **The new weak oracle `NO_ERROR`**: a test that checks only that no error came back (`if err != nil { t.Fatal(err) }`), never what the code did.
+- **Statement coverage from Go profiles**, also imported with `--coverage-report`. Go measures no branches, and the report says so.
+- **Mutation testing with Gremlins** (`--mutate FILE`, or its JSON with `--mutation-report`), only over a green suite.
+- **Go in `--changed-since`** (packages, `go:embed`, `go.mod`; a test that starts another program is always added), in the module graph and in `--provision` (the official Go by its published checksum, then `go mod download`).
+- `staticcheck`, `golangci-lint`, `gofmt`, `govulncheck`, `gosec`, `gotestsum` and `gremlins` are recognized as checks of their own kind, and the Go version of a CI job is compared with the one `go.mod` declares.
+- `tests.runners` in `.assertiva.toml` also accepts `node-test`, `busted` and `go-test`.
+
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
 
 [Release notes](docs/releases/v1.8.2.md). Merged through PRs #84 and #89.

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -49,13 +50,59 @@ def spec_operations(root: str | Path) -> list[dict]:
                 continue
             if not isinstance(data, dict) or not ({"openapi", "swagger"} & set(data)) or not isinstance(data.get("paths"), dict):
                 continue
-            prefix = _prefix(data)
-            title = _title(data)
-            rel = path.relative_to(root).as_posix()
-            for route, item in data["paths"].items():
-                if isinstance(item, dict):
-                    out += [{"file": rel, "method": m.upper(), "path": str(route), "prefix": prefix, "title": title} for m in item if m in _METHODS]
+            out += _operations(data, path.relative_to(root).as_posix())
     return out
+
+
+def _operations(data: dict, rel: str) -> list[dict]:
+    prefix, title = _prefix(data), _title(data)
+    return [{"file": rel, "method": m.upper(), "path": str(route), "prefix": prefix, "title": title}
+            for route, item in data["paths"].items() if isinstance(item, dict) for m in item if m in _METHODS]
+
+
+def compare_previous(root: str | Path, evidence: dict, today: date | None = None) -> dict:
+    """The operations of a previous API document that the project's documents of the same API no longer declare.
+
+    The API is told by its title; a project with one API document needs no title to match only when either has none. A
+    parameter's name and the server's address are not part of an operation. A removal announced with ``deprecated`` and
+    whose ``x-sunset`` date passed (or that has none) is not breaking, as in oasdiff, but it is still a removal: the
+    tests that call it are looked for all the same."""
+    from .adapters.contracts import NOT_COMPARED, api_diff
+
+    before, source = evidence["document"], evidence["source"]
+    title = _title(before)
+    declared = spec_operations(root)
+    titles = {op["title"] for op in declared}
+    same = [op for op in declared if op["title"] == title]
+    if not same and len(titles) == 1 and (not title or titles == {""}):
+        same = declared
+    if not same:
+        return {"source": source, "kind": "api-diff", "tool": "assertiva", "status": NOT_COMPARED, "changes": 0, "breaking": 0, "breaking_changes": [],
+                "removed_operations": [], "reason": "no API document of the project has this title" if declared else "the project has no API document"}
+
+    def key(op: dict) -> tuple:
+        return op["method"], tuple("{}" if _PARAM.match(s) else s for s in _segments(op["path"]))
+
+    current = {key(op) for op in same}
+    changes = []
+    for op in _operations(before, source):
+        if key(op) in current:
+            continue
+        detail = before["paths"][op["path"]][op["method"].lower()]
+        detail = detail if isinstance(detail, dict) else {}
+        sunset = str(detail.get("x-sunset") or "")
+        try:
+            due = not sunset or date.fromisoformat(sunset[:10]) <= (today or date.today())
+        except ValueError:
+            due = False
+        announced = detail.get("deprecated") is True and due
+        changes.append({"rule": "operation-removed", "level": "INFO" if announced else "ERR", "operation": f"{op['method']} {op['path']}",
+                        "text": "removed" + (", deprecated before" if detail.get("deprecated") is True else " without deprecation")
+                                + (f", sunset {sunset[:30]}" if sunset else "")})
+    item = api_diff(changes, source, tool="assertiva")
+    item["removed_operations"] = sorted({c["operation"] for c in changes})
+    item["compared_with"] = sorted({op["file"] for op in same})
+    return item
 
 
 def operation_names(root: str | Path) -> dict[str, str]:

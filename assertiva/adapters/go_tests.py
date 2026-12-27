@@ -92,6 +92,11 @@ _LIBRARIES = (("testify/assert", "testify"), ("testify/require", "testify"), ("m
               ("alecthomas/assert", "testify"), ("go-playground/assert", "testify"), ("shoenig/test", "testify"), ("gopkg.in/check", "check"), ("go-check/check", "check"))
 _STRENGTH = {name: rank for rank, name in enumerate(("NO_ERROR", "TRUTHY", "EXISTENCE", "BROAD_ERROR", "STATUS_ONLY", "INTERACTION", "VALUE",
                                                      "SPECIFIC_ERROR"))}
+# A condition is a `bool`, so checking one compares with an exact value. Two kinds of name are not that check: the second
+# result that only says whether the first is there, and the flag of a table that says whether an error is due.
+_PRESENT = re.compile(r"(?i)(?:is|was)?(?:ok|okay|found|exists?|existed|present|loaded)\d*")
+_LOOKED_UP = re.compile(r"[\w.\[\]\"]+(?:\([^\n]*\))?(?:\[[^\n]*\]|\.\([^\n()]*\))\s*(?:$|[;{])|<-")
+_ERROR_DUE = re.compile(r"(?i)(?:[\w.\[\]]+\.)?(?:should|want|expect|must|exp)\w*(?:err|fail|panic)\w*")
 _MATCHERS = (("NO_ERROR", re.compile(r"^(?:gomega\.)?(?:Succeed)\b")), ("ERROR", re.compile(r"^(?:gomega\.)?HaveOccurred\b")),
              ("SPECIFIC_ERROR", re.compile(r"^(?:gomega\.)?(?:MatchError|PanicWith)\b")), ("BROAD_ERROR", re.compile(r"^(?:gomega\.)?Panic\b")),
              ("NIL", re.compile(r"^(?:gomega\.)?BeNil\b")), ("STATUS_ONLY", re.compile(r"^(?:gomega\.)?HaveHTTPStatus\b")),
@@ -318,6 +323,10 @@ class _Reader:
                 break
         cuts = [start, *(p for m in source.outside(_JOINS, start, end) for p in m.span()), end]
         judged = [self._part(a, b, holds, header, before) for a, b in zip(cuts[::2], cuts[1::2])]
+        if not holds and len(judged) > 1 and not any(m.group() == "||" for m in source.outside(_JOINS, start, end)):
+            # `if tt.strict && got == nil { t.Fatal() }`: the flag says when the check applies
+            judged = [j for j in judged if j[0] != "TRUTHY"] or judged
+        judged = [("VALUE", *j[1:]) if j[0] == "TRUTHY" and not j[2] else j for j in judged]
         oracle, surface, smell = max(judged, key=lambda j: _STRENGTH.get(j[0], 0))
         return oracle, surface, smell if len(judged) == 1 else None
 
@@ -339,7 +348,10 @@ class _Reader:
                 return "INTERACTION", "INTERACTION", None
             if re.fullmatch(r"true|false", name):
                 return "TRUTHY", surface, "TAUTOLOGY"
-            if not called and (assigned := self._assigned(name, before)):
+            must_be_true = holds != (text[:len(text) - len(name)].count("!") % 2 == 1)
+            if not called and _ERROR_DUE.fullmatch(name):
+                return ("NO_ERROR" if must_be_true else "BROAD_ERROR"), "EXCEPTION", None
+            if not called and (assigned := self._assigned(name, start, must_be_true)):
                 return assigned
             return "TRUTHY", surface, None
         left, right = (_text(source, *span) for span in ((start, compared.start()), (compared.end(), end)))
@@ -371,16 +383,19 @@ class _Reader:
         made = [m for m in re.finditer(rf"\b{re.escape(owner)}\s*(?:,\s*\w+\s*)?:?=\s*(?:&|new\(\s*)?(?P<type>[\w.]+)", self.source.code[:before])]
         return bool(_STANDS_IN.search(owner) or made and _STANDS_IN.search(made[-1]["type"].rpartition(".")[2]))
 
-    def _assigned(self, name: str, before: int) -> tuple[str, str, str | None] | None:
-        """`same := got == want` before `if !same`."""
+    def _assigned(self, name: str, before: int, must_be_true: bool) -> tuple[str, str, str | None] | None:
+        """`same := got == want` before `if !same`; `item, ok := items[k]` before `if !ok`, which only says it is there."""
         if not re.fullmatch(r"\w+", name):
             return None
         found = None
-        for found in re.finditer(rf"\b{name}\s*:?=(?!=)\s*(?P<value>[^\n]+)", self.source.code[:before]):
+        since = max((f.body[0] for f in self.file.functions if f.body[0] < before < f.body[1]), default=0)
+        for found in re.finditer(rf"\b{name}(?P<more>(?:\s*,\s*[\w.]+)*)\s*:?=(?!=)\s*(?P<value>[^\n]+)", self.source.code[since:before]):
             pass
-        if not found or before - found.start() > 4000:
+        if not found or found["more"] or before - since - found.start() > 4000:
             return None
         value = found["value"]
+        if must_be_true and re.search(r"[\w.\])][ \t]*,[ \t]*$", self.source.code[:since + found.start()]) and (_PRESENT.fullmatch(name) or _LOOKED_UP.match(value)):
+            return "EXISTENCE", "RETURN", None
         if re.match(r"[\w.]+(?=\()", value) and _COMPARING.search(re.match(r"[\w.]+", value).group()) or not re.match(r"[\w.]+\(", value) and _COMPARES.search(value):
             return "VALUE", "RETURN", None
         return None
@@ -438,7 +453,7 @@ class _Reader:
             oracle, surface, smell = self.judge(*args[0], word not in ("false", "falsef"), "", call.start())
             return Check(call.start(), end, oracle, surface, text, smell, setup=oracle == "NO_ERROR")
         if rule == "WAIT":
-            return Check(call.start(), end, "VALUE" if _COMPARES.search(source.code, opens, end) else "TRUTHY", "STATE", text)
+            return Check(call.start(), end, "VALUE", "STATE", text)
         if rule == "NIL":
             rule = "NO_ERROR" if texts and _ERROR_NAME.match(texts[0]) else "VALUE"
         if rule == "BROAD_ERROR" and kind == "gotest" and len(args) > 1:
@@ -468,11 +483,14 @@ class _Reader:
         source, end = self.source, self.source.end(call.end())
         texts = [_text(source, *a) for a in args]
         word = (texts[1] if len(texts) > 1 else re.sub(r"\(.*", "", texts[0], flags=re.S)).rpartition(".")[2].lower()
+        if word in ("istrue", "isfalse", "shouldbetrue", "shouldbefalse"):
+            oracle, surface, smell = self.judge(*args[0], word.endswith("true"), "", call.start())
+            return Check(call.start(), end, oracle, surface, _text(source, call.start(), end), smell, setup=oracle == "NO_ERROR")
         about_error = bool(_ERROR_NAME.match(texts[0]))
         rule = ("SPECIFIC_ERROR" if re.search(r"error(?:is|as|matches)|panicmatches", word) else
                 "BROAD_ERROR" if word in ("shouldpanic", "isnotnil") and about_error else
                 "NO_ERROR" if about_error and word in ("isnil", "shouldbenil") else
-                "EXISTENCE" if word in ("isnotnil", "shouldnotbenil") else "TRUTHY" if word in ("istrue", "isfalse", "shouldbetrue", "shouldbefalse") else "VALUE")
+                "EXISTENCE" if word in ("isnotnil", "shouldnotbenil") else "VALUE")
         return Check(call.start(), end, rule, "EXCEPTION" if rule.endswith("ERROR") else "RETURN", _text(source, call.start(), end), setup=rule == "NO_ERROR")
 
     def _interactions(self) -> list[Check]:
@@ -514,7 +532,7 @@ class _Reader:
                 rule = "STATUS_ONLY"
             elif rule == "TRUTHY":
                 opened = source.split(match.end() + 1, subject - 1)
-                rule = self.judge(*opened[0], True, "", match.start())[0] if opened else rule
+                rule = self.judge(*opened[0], ("BeFalse" in matcher) == negated, "", match.start())[0] if opened else "VALUE"
             smell = "TAUTOLOGY" if matcher in (f"Equal({given})", f"BeEquivalentTo({given})") and "(" not in given else None
             out.append(Check(match.start(), end, rule, "EXCEPTION" if rule.endswith("ERROR") else "RETURN", _text(source, match.start(), end), smell,
                              setup=rule == "NO_ERROR"))

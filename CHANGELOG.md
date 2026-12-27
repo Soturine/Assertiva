@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The limits the 1.7.0 notes listed for the test readers.** A function that returns objects of different classes is followed: a call checks when it does in every class that has the method, in Python, JavaScript, Kotlin and Java, also through an interface or an abstract class. Imports are followed through `moduleNameMapper` of Jest, `resolve.alias` of Vite and Vitest, `imports` of `package.json`, and to a package of the same workspace; in Python, fixtures are followed into the project's own plugins (`pytest_plugins`) and through an import. Installed packages still are not: whether they are there depends on the machine.
+- **A test that only waits for something looked like one without a check.** `page.waitForURL`, `locator.waitFor()`, `cy.wait('@saved')`, Compose's `waitUntil`, Awaitility, Selenium's `WebDriverWait` and Turbine's `awaitItem()` fail when the thing does not happen, so such a test now counts as `EXISTENCE`, a weak check. A fixed time, the end of a load and a wait nobody awaits still say nothing.
+- **Errors that JUnit 4 and TestNG tests announce** (`thrown.expect(…)`, `@Test(expected = …)`, `expectedExceptions`) were not read. Kotlin's `assertEquals(expected = 3, actual = total)` was read as an expected error; it checks a value.
+- **A Kotlin or Java matcher that cannot fail** is reported as `VACUOUS_ASSERTION`: Hamcrest's `matchesSafely` that returns true, Kotest's `MatcherResult(true, …)`, an AssertJ method that only hands the object back, and `anything()`.
+- **A fake that checks how it stands itself** (`assert self.open` before it goes on) no longer counts as a check. One that checks what it recorded (`assertEquals(listOf(1), sent)`) still does.
+- **Kotlin calls that were missed:** a helper called with only a block (`rejects { cart.pay() }`) or on a property (`slot.captured.isPaid()`), and what Android's `lint()…run().expect(…)` checks. Spring 7's `RestTestClient` counts as HTTP.
+
 ## [1.7.0] — 2026-12-26 — Library checks and returned objects
 
 [Release notes](docs/releases/v1.7.0.md). Merged through PR #78.

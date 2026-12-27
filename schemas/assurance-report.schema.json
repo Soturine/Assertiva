@@ -886,6 +886,34 @@
         }
       }
     },
+    "test_kinds": {
+      "type": "object",
+      "description": "Kinds of test for what the product has (a screen, a route, a database, a migration, firmware...), in any language, each with whether a test names it. Leads only: INFERRED, no finding, no status and no gate depend on it.",
+      "required": ["kinds", "test_files", "basis", "how", "note"],
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "status", "question", "count", "where", "evidence", "options"],
+            "properties": {
+              "kind": {"type": "string"},
+              "status": {"enum": ["SEEN", "DECLARED_ONLY", "NOT_SEEN"]},
+              "question": {"type": "string"},
+              "count": {"type": "integer", "description": "Product files that have it; `where` lists the first."},
+              "where": {"type": "array", "items": {"type": "string"}},
+              "evidence": {"type": "array", "items": {"type": "object", "required": ["file", "text"]}},
+              "options": {"type": "array", "items": {"type": "object", "required": ["stack", "tools"]}}
+            }
+          }
+        },
+        "test_files": {"type": "integer"},
+        "not_read": {"type": "integer", "description": "Files left out: links, unreadable or over 1 MB."},
+        "basis": {"const": "INFERRED"},
+        "how": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    },
     "test_effectiveness": {
       "type": "object",
       "description": "What the tests prove, from the same normalized facts and rules for every language: per-language reading limits, dimensions (oracle strength, surfaces, negative paths, fidelity, doubles, distinct contribution, mutation sensitivity, determinism, maintainability) and candidates (FALSE_GREEN, WEAK_ORACLE, FIDELITY_MISMATCH, REDUNDANCY, DUPLICATE_CASES, SMELL) with their basis. Never a score.",

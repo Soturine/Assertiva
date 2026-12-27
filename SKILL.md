@@ -1,6 +1,6 @@
 ---
 name: assertiva
-description: Audits what a project's tests and verification actually prove, and improves them with before/after evidence. Use when the user asks whether tests are good or can be trusted, whether a green suite or CI run means anything, about weak assertions, mocked-away integrations, coverage or mutation meaning, flaky tests, CI/local or built-artifact gaps, which tests a change needs, refactor safety, or to strengthen a test suite without touching the project until approval.
+description: Audits what a project's tests and verification actually prove, and improves them with before/after evidence. Use when the user asks whether tests are good or can be trusted, whether a green suite or CI run means anything, about weak assertions, mocked-away integrations, coverage or mutation meaning, flaky tests, CI/local or built-artifact gaps, which tests a change needs, which kinds of test a project is missing, refactor safety, or to strengthen a test suite without touching the project until approval.
 license: Apache-2.0
 metadata:
   assertiva-version: "1.7.0"
@@ -33,6 +33,7 @@ Work in a loop:
    | Would a real defect be caught? | mutation runs (`--execute --mutate FILE`: the tool that fits the project, `--mutation-tool` when several do), mutation reports, negative controls; survivors come with the line they changed |
    | Why did it fail, and is it new? | the history panel: inferred origin (product, test, infrastructure, or unknown for an assertion), new / recurring / regression since a revision, failures raised at the same place; improve probes order dependence |
    | Does the provider honor its consumers, is the UI usable by assistive technology? | `--contract` (Pact contracts and verifications; an empty or pending-only run is not verified), `--accessibility-report` (axe-core; no violation is not accessibility) |
+   | What does this product have that no test looks at? | the audit's `test_kinds` leads (a screen, a route, a migration, a parser, a board… in any language) and your own reading of what it does; see below |
    | Does the shipped artifact behave like the source tree? | engine artifact qualification |
    | What does this change affect, and what to run first? | `assertiva audit --changed-since REV`: proven paths, widening, cosmetic and dependency changes, project-declared maps, a history-based order |
 
@@ -47,6 +48,17 @@ Work in a loop:
 ### When no adapter fits
 
 `CUSTOM`, `UNKNOWN`, `NOT_SUPPORTED` or `NO_EXECUTABLE_TEST_ADAPTER_RECOGNIZED` means the engine cannot run this stack, not that it cannot be tested. Find the project's own runner (manifests, lockfiles, CI) and the smallest instrument that answers the question; check the current documentation of the version in use instead of guessing flags; with the user's consent, prepare it in real confinement (a container with no network for the run, separate from a download stage; never global installs, `sudo` or `curl | sh`); run it on a copy; keep the command, exit code, versions and raw output; import standard results (`--test-results`, `--mutation-report`, …) and record the run as an external execution receipt in your assessment. A lint is not a test run, zero tests is not a pass, and your run is never ENGINE_EXECUTED. When it cannot be done safely, say BLOCKED and what would unblock it. [references/ADAPTIVE_TOOLS.md](references/ADAPTIVE_TOOLS.md)
+
+### When a kind of test is missing
+
+A suite can be strong in what it checks and silent about a whole side of the product: screens nobody compares, a migration nobody runs on old data, a parser that saw three examples. Look for it in every full audit, also when there are no tests at all, in any language or stack. Start from the product, never from a list of tools:
+
+1. **What does it have, and what would hurt?** `test_kinds` shows what the engine recognized; it knows some markers, not every product, so add what you see. Drop what the project covers elsewhere, tests on purpose another way, or could break with little harm.
+2. **What question is unanswered, and what is the cheapest check that answers it?** Often it is one more case in the runner the project already has.
+3. **Only then a tool**, when the question needs one: what the project already declares first, then options that fit its versions, platform, licence and CI. Look up the current documentation; tools are renamed, archived and replaced.
+4. **Propose, do not install.** Say what is not protected and the evidence, the first one to three tests worth writing, the tool and why it fits, what it costs to keep, and what it would still not prove. The user decides; a new dependency always needs their yes.
+
+Suggest the few that matter, in order of consequence. A missing kind is a gap to weigh, never a failure, and "not needed here, because…" is a good answer. [references/TEST_KINDS.md](references/TEST_KINDS.md)
 
 ## Know when you are done
 
@@ -123,6 +135,7 @@ Audit first. Then drive `assertiva improve`: it measures the baseline in isolati
 
 - [references/ENGINE.md](references/ENGINE.md) — engine calls, what each costs and buys, reading its output, the assessment format, driving `improve`.
 - [references/TEST_QUALITY.md](references/TEST_QUALITY.md) — oracles and observation surfaces, test doubles, harness fidelity, data and fixtures, negative paths and error contracts, coverage, mutation, parameterized/property tests, UI and browser tests.
+- [references/TEST_KINDS.md](references/TEST_KINDS.md) — kinds of test a product may be missing, in any stack: what each one answers, when it pays, tools to start from, how to propose one.
 - [references/DELIVERY.md](references/DELIVERY.md) — verification surface, CI and revision provenance, artifacts, test selection, flaky tests, failure diagnosis, refactor safety.
 - [references/DOCUMENTS.md](references/DOCUMENTS.md) — documentary context: sources, reading methods and completeness, authority, behavior slices, traceability to tests and evidence, stale links.
 - [references/ADAPTIVE_TOOLS.md](references/ADAPTIVE_TOOLS.md) — stacks without an adapter: discovery, current-documentation research, consent and confinement, external execution receipts, reconciliation.

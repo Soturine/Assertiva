@@ -35,7 +35,7 @@ from .adapters.ci_runs import green, identity, load_ci_run
 from .report import audit_model, execution_budget, execution_manifest, selection_summary
 from .selection import select_changes
 from .verification import GateMode, VerificationKind, artifact_lineage, delivery_matrix, discover_surface, matrix_findings, surface_findings
-from .workspace import boundary_report, capture_baseline, read_only_guard, remove_tree
+from .workspace import boundary_report, capture_baseline, project_files, read_only_guard, remove_tree
 
 
 def _imported_findings(imported: list) -> list[Finding]:
@@ -692,6 +692,9 @@ def run_audit(
             findings.extend(dependency_findings(dependency_view))
         effectiveness, facts = _effectiveness(root, current)
         findings.extend(_effectiveness_findings(effectiveness))
+        from .kinds_of_test import survey
+
+        kinds = survey(root, project_files(root))  # leads for the agent: no finding, no status
         from .api_surface import findings as api_findings, removed_still_called, surface as api_view
 
         findings.extend(api_findings(api_view(root, [f.path for f in facts])))
@@ -781,6 +784,7 @@ def run_audit(
                 f"CI run reported by {run['provider']} for {run['head_sha'][:12]}: {run['conclusion']} ({run['identity']})")
     report["environment"] = environment_summary(prepared, execute)
     report["test_effectiveness"] = effectiveness
+    report["test_kinds"] = kinds
     if unexecuted:
         sample = ", ".join(unexecuted[:3]) + (", ..." if len(unexecuted) > 3 else "")
         report["claim_boundary"]["not_evidenced"].append(

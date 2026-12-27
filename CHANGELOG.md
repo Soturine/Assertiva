@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Kinds of test the product may be missing.** The audit now shows what the product has and no test seen looks at: screens (use, look, accessibility), HTTP routes, roles, published contracts, databases, migrations, queues, code that reads outside data, concurrency, commands, infrastructure, data pipelines, AI models, firmware, smart contracts and translations, in any language and also in a project without tests. Each one comes as the question such a test answers, where the product has it, and options for its stack. They are leads (`test_kinds`, "Tests worth considering" on the page): no finding, status or gate depends on them.
+- **The Skill proposes the missing kinds that matter**, starting from what would hurt and not from a tool, with the cost and what would still not be proven, and never installs anything on its own: [references/TEST_KINDS.md](references/TEST_KINDS.md).
+
 ### Fixed
 
 - **The limits the 1.7.0 notes listed for the test readers.** A function that returns objects of different classes is followed: a call checks when it does in every class that has the method, in Python, JavaScript, Kotlin and Java, also through an interface or an abstract class. Imports are followed through `moduleNameMapper` of Jest, `resolve.alias` of Vite and Vitest, `imports` of `package.json`, and to a package of the same workspace; in Python, fixtures are followed into the project's own plugins (`pytest_plugins`) and through an import. Installed packages still are not: whether they are there depends on the machine.

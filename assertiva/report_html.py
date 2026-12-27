@@ -1237,7 +1237,7 @@ def _snapshot(r: _R) -> str:
 def _evidence_area(r: _R) -> str:
     from .report_context_html import context_panel, external_panel
 
-    panels = (context_panel(r) + external_panel(r) + _metrics_panel(r) + _effectiveness(r) + _surface(r) + _runs(r) + _ci_runs(r) + _negative(r) + _mutation(r) + _artifacts(r)
+    panels = (context_panel(r) + external_panel(r) + _metrics_panel(r) + _effectiveness(r) + _test_kinds(r) + _surface(r) + _runs(r) + _ci_runs(r) + _negative(r) + _mutation(r) + _artifacts(r)
               + _delivery(r) + _selection(r) + _history(r) + _contracts(r) + _accessibility(r))
     return (f'<section id="evidence" class="area" aria-labelledby="h-evidence"><div class="area-head">'
             f'<h2 id="h-evidence">{r.t("evidence.heading")}</h2>{r.t("evidence.lead", tag="p", cls="lead")}</div>{_snapshot(r)}'
@@ -1876,6 +1876,30 @@ def _effectiveness(r: _R) -> str:
             f'<p class="tech-label">{r.t("eff.affected")}</p><ul class="list">{tests}</ul></li>')
     body = table + f'<dl class="kv">{kv}</dl>' + (f'<ul class="runs">{"".join(cards)}</ul>' if cards else r.t("eff.none", tag="p", cls="empty"))
     return _panel(r, "effectiveness", "eff.title", r.t("eff.summary", n=len(data.get("candidates") or []), m=len(languages)), body, "eff.lead")
+
+
+def _test_kinds(r: _R) -> str:
+    """What the product has and no test looks at, as suggestions; the kinds a test already names are listed apart."""
+    data = r.report.get("test_kinds") or {}
+    kinds = data.get("kinds") or []
+    if not kinds:
+        return ""
+    cards = []
+    for k in (k for k in kinds if k["status"] != "SEEN"):
+        where = "".join(f"<li><code>{_e(w)}</code></li>" for w in k["where"])
+        options = "".join(f'<li>{_e(o["stack"]) + ": " if o["stack"] != "Any" else ""}'
+                          f'{r.narr(o["tools"]) if narrate(o["tools"]) else _e(o["tools"])}</li>' for o in k["options"])
+        cards.append(
+            f'<li class="run"><div class="run-head"><span class="run-title">{r.t("test-kind." + k["kind"])}</span>'
+            f'<span class="tech-label">{r.t("kinds." + k["status"])}</span></div><p>{r.narr(k["question"])}</p>'
+            f'<p class="tech-label">{r.t("kinds.where", n=k["count"])}</p><ul class="list">{where}</ul>'
+            f'<p class="tech-label">{r.t("kinds.options")}</p><ul class="list">{options}</ul></li>')
+    seen = [k for k in kinds if k["status"] == "SEEN"]
+    looked = "".join(f'<li>{r.t("test-kind." + k["kind"])} <code>{_e(k["evidence"][0]["file"])}</code></li>' for k in seen)
+    body = ((f'<ul class="runs">{"".join(cards)}</ul>' if cards else r.t("kinds.none", tag="p", cls="empty"))
+            + (f'<p class="tech-label">{r.t("kinds.seen")}</p><ul class="list">{looked}</ul>' if seen else "")
+            + f'<p class="run-how">{r.narr(data["note"])}</p><p class="run-how">{r.narr(data["how"])}</p>')
+    return _panel(r, "test-kinds", "kinds.title", r.t("kinds.summary", n=len(cards), m=len(seen)), body, "kinds.lead")
 
 
 def _ci_runs(r: _R) -> str:

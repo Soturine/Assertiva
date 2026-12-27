@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from assertiva.effectiveness import TestFacts
 
 from .go_project import folder_of, ignored, is_test_name, modules
+from .go_sets import Sets
 from .lexical import BRACKETS, Check, Source, between, blank, inside, outermost, pair
 
 LIMITS = [
@@ -96,10 +97,6 @@ _STRENGTH = {name: rank for rank, name in enumerate(("NO_ERROR", "TRUTHY", "EXIS
 # result that only says whether the first is there, and the flag of a table that says whether an error is due.
 _PRESENT = re.compile(r"(?i)(?:is|was)?(?:ok|okay|found|exists?|existed|present|loaded)\d*")
 _LOOKED_UP = re.compile(r"[\w.\[\]\"]+(?:\([^\n]*\))?(?:\[[^\n]*\]|\.\([^\n()]*\))\s*(?:$|[;{])|<-")
-_IN_A_MAP = re.compile(r"(?P<map>[\w.]+)(?P<keys>(?:\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\])+)\s*(?:$|[;{])")
-_SET = r"map\[(?:[^\[\]\n]|\[\w*\])+\]\s*struct\s*\{\s*\}"
-_SET_TYPE = re.compile(rf"\btype\s+(\w+)\s*=?\s*{_SET}")
-_EXPECTED = re.compile(r"(?i)(?:want|expect|allowed)\w*")
 _ERROR_DUE = re.compile(r"(?i)(?:[\w.\[\]]+\.)?(?:should|want|expect|must|exp)\w*(?:err|fail|panic)\w*")
 _MATCHERS = (("NO_ERROR", re.compile(r"^(?:gomega\.)?(?:Succeed)\b")), ("ERROR", re.compile(r"^(?:gomega\.)?HaveOccurred\b")),
              ("SPECIFIC_ERROR", re.compile(r"^(?:gomega\.)?(?:MatchError|PanicWith)\b")), ("BROAD_ERROR", re.compile(r"^(?:gomega\.)?Panic\b")),
@@ -215,11 +212,11 @@ def _text(source: Source, start: int, end: int) -> str:
 class _Reader:
     """The checks of one file, read once."""
 
-    def __init__(self, file: _File, suites: set[str]):
-        self.file, self.source, self.suites = file, file.source, suites
+    def __init__(self, file: _File, suites: set[str], sets: Sets):
+        self.file, self.source, self.suites, self.sets = file, file.source, suites, sets
         self.assertions: dict[str, tuple[str, bool]] = {}  # name -> (library, whether the first argument is t)
         for name, path in file.imports.items():
-            kind = next((k for part, k in _LIBRARIES if part in path), "gotest" if re.search(r"gotest\.tools/(?:v\d+/)?assert", path) else None)
+            kind = next((k for part, k in _LIBRARIES if part in path), "gotest" if re.search(r"gotest\.tools/(?:v\d+/)?assert$", path) else None)
             if kind:
                 self.assertions[name] = (kind, True)
         self.dotted = next((self.assertions.pop(name)[0] for name in [*self.assertions] if "/" in name), None)  # `. "…/assert"`
@@ -399,36 +396,10 @@ class _Reader:
             return None
         value = found["value"]
         if must_be_true and re.search(r"[\w.\])][ \t]*,[ \t]*$", self.source.code[:since + found.start()]) and (_PRESENT.fullmatch(name) or _LOOKED_UP.match(value)):
-            return "VALUE" if self._member(value, before) else "EXISTENCE", "RETURN", None
+            return "VALUE" if self.sets.member(self.file, since + found.start("value")) else "EXISTENCE", "RETURN", None
         if re.match(r"[\w.]+(?=\()", value) and _COMPARING.search(re.match(r"[\w.]+", value).group()) or not re.match(r"[\w.]+\(", value) and _COMPARES.search(value):
             return "VALUE", "RETURN", None
         return None
-
-    def _member(self, value: str, before: int) -> bool:
-        """Whether a lookup asks if something belongs: in a set, which holds nothing else, or among what the test expects."""
-        looked = _IN_A_MAP.match(value)
-        if not looked:
-            return False
-        name, code = looked["map"].rpartition(".")[2], self.source.code
-        if _EXPECTED.fullmatch(name):
-            return True
-        if re.search(r"\]\[", looked["keys"]):
-            return False  # what is looked up is inside something else
-        # where the name gets its type: the last time before the lookup, or the field of a struct declared after it
-        given = [m for m in re.finditer(rf"(?<![\w.]){re.escape(name)}(?:\s*:?=\s*(?:make\(\s*)?|[ \t]+|\s*:\s*)(?=(?:map\[|\[\]|[A-Za-z_]\w*[{{),\n]))", code)]
-        if not given:
-            return False
-        nearest = next((m for m in reversed(given) if m.end() < before), given[0])
-        if name == looked["map"]:  # a variable: of this function, or of the package
-            here = next((f for f in self.file.functions if f.body[0] < before < f.body[1]), None)
-            since = here.signature[0] if here else 0
-            given = [m for m in given if since <= m.start() < before or not any(f.signature[0] <= m.start() < f.body[1] for f in self.file.functions)]
-            assigned = [m.start() for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\s*:?=(?!=)", code[since:before])]
-            nearest = next((m for m in reversed(given) if since <= m.start() < before), given[0] if given else None)
-            if nearest is None or assigned and nearest.start() < since + assigned[-1]:
-                return False
-        sets = [_SET, *(rf"{re.escape(t)}\b" for t in _SET_TYPE.findall(code))]
-        return bool(re.match("|".join(sets), code[nearest.end():]))
 
     # --- assertion libraries ---
 
@@ -489,7 +460,7 @@ class _Reader:
         if rule == "BROAD_ERROR" and kind == "gotest" and len(args) > 1:
             rule = "SPECIFIC_ERROR"  # gotest.tools compares the message
         smell = None
-        if rule == "VALUE" and "nil" in texts[:2]:
+        if rule == "VALUE" and len(texts) > 1 and "nil" in texts[:2]:
             other = texts[1] if texts[0] == "nil" else texts[0]
             if word.startswith("not"):
                 rule = "BROAD_ERROR" if _ERROR_NAME.match(other) or "Err" in other else "EXISTENCE"
@@ -577,6 +548,8 @@ class _Project:
         self.modules = modules(root)
         self.packages: dict[str, _Package] = {}
         self.outside: dict[str, set[tuple[str, str]]] = {}
+        self.sources: dict[str, list[_File]] = {}
+        self.sets = Sets(self.files, lambda path: folder_of(self.modules, path))
 
     def package(self, folder: str) -> _Package:
         """The files of a folder that can hold tests or their helpers, with what each checks."""
@@ -589,9 +562,17 @@ class _Project:
                 found.files.append(_file(path.relative_to(self.root).as_posix(), raw))
         found.suites, found.runs = _suites(found.files), _runs(found.files)
         for file in found.files:
-            file.checks = _Reader(file, found.suites).read()
+            file.checks = _Reader(file, found.suites, self.sets).read()
         found.checking = self._checking(found)
         return found
+
+    def files(self, folder: str) -> list[_File]:
+        """Every Go file of a folder, read when a type is looked for."""
+        if folder not in self.sources:
+            known = {f.rel: f for f in self.packages[folder].files} if folder in self.packages else {}
+            paths = [(p, p.relative_to(self.root).as_posix()) for p in sorted((self.root / folder).glob("*.go"))]
+            self.sources[folder] = [known.get(rel) or _file(rel, p.read_text(encoding="utf-8", errors="replace")) for p, rel in paths]
+        return self.sources[folder]
 
     def _checking(self, package: _Package) -> set[str]:
         direct, callers = set(), {}

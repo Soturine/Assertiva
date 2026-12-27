@@ -125,9 +125,113 @@ def test_the_same_name_can_be_a_set_in_one_test_and_a_map_in_another(tmp_path):
     assert (found["TestA"].oracles, found["TestB"].oracles) == (("VALUE",), ("EXISTENCE",))
     unknown = "func Test%s(t *testing.T) {\n%s\t_, ok := seen[\"pen\"]\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n\n"
     found = facts(tmp_path, test % ("A", "struct{}") + unknown % ("B", "\tseen := load()\n") + unknown % ("C", "") + unknown % ("D", "\tseen := map[int]struct{}{}\n\tseen = load()\n"))
-    assert [found[f"Test{x}"].oracles for x in "ABCD"] == [("VALUE",), ("EXISTENCE",), ("EXISTENCE",), ("EXISTENCE",)]
+    # in D the later value comes from an unknown function, but a variable keeps the type it was declared with
+    assert [found[f"Test{x}"].oracles for x in "ABCD"] == [("VALUE",), ("EXISTENCE",), ("EXISTENCE",), ("VALUE",)]
     found = facts(tmp_path, "var seen = map[string]struct{}{}\n\n" + unknown % ("A", ""))
     assert found["TestA"].oracles == ("VALUE",)
+
+
+# The type of a map can be written in another file of the package or in another package of the project.
+ELSEWHERE = """package shop
+
+import "example.com/shop/stock"
+
+type names map[string]struct{}
+
+type Empty struct{}
+
+type group[T comparable] map[T]Empty
+
+type items map[string]Item
+
+type (
+	codes  map[int]struct{}
+	prices = map[string]float64
+)
+
+type store struct {
+	members     names // who is in
+	tags, marks map[string]struct{}
+	byName      map[string]Item
+	either      map[string]struct{}
+}
+
+type shelf struct {
+	either map[string]Item
+}
+
+var known = map[string]struct{}{"pen": {}}
+
+var (
+	reserved = names{}
+	priced   prices
+	shared   = stock.Load()
+)
+
+func load() map[string]struct{} { return nil }
+
+func read(path string) (names, error) { return nil, nil }
+
+func table() (n int, found map[string]Item) { return 0, nil }
+
+func (s *store) keys() names { return s.members }
+
+func (s *store) all() map[string]struct{} { return s.tags }
+
+func (s *shelf) all() map[string]Item { return s.either }
+"""
+STOCKED = """package stock
+
+type Set map[string]struct{}
+
+type Shelf struct {
+	Labels Set
+	Prices map[string]int
+}
+
+var Known = Set{}
+
+func Load() Set { return nil }
+
+func Prices() map[string]int { return nil }
+"""
+
+
+@pytest.mark.parametrize("before, lookup, oracle", [
+    # a type
+    ("seen := names{}", "seen[name]", "VALUE"), ("seen := make(names, 2)", "seen[name]", "VALUE"), ("var seen codes", "seen[1]", "VALUE"),
+    ("seen := group[string]{}", "seen[name]", "VALUE"), ("seen := stock.Set{}", "seen[name]", "VALUE"), ("var seen stock.Set", "seen[name]", "VALUE"),
+    ("seen := items{}", "seen[name]", "EXISTENCE"), ("var seen prices", "seen[name]", "EXISTENCE"), ("seen := other.Set{}", "seen[name]", "EXISTENCE"),
+    # what a function returns
+    ("seen := load()", "seen[name]", "VALUE"), ("var seen = load()", "seen[name]", "VALUE"), ("var seen = stock.Prices()", "seen[name]", "EXISTENCE"), ("seen, err := read(path(1))", "seen[name]", "VALUE"), ("seen := s.keys()", "seen[name]", "VALUE"),
+    ("seen := stock.Load()", "seen[name]", "VALUE"), ("", "load()[name]", "VALUE"), ("", "stock.Load()[name]", "VALUE"), ("seen := load()[name]", "seen[name]", "EXISTENCE"),
+    ("_, seen := table()", "seen[name]", "EXISTENCE"), ("seen := stock.Prices()", "seen[name]", "EXISTENCE"), ("seen := unknown()", "seen[name]", "EXISTENCE"),
+    ("seen := load().byName", "seen[name]", "EXISTENCE"),
+    # a variable or a field
+    ("", "known[name]", "VALUE"), ("", "reserved[name]", "VALUE"), ("", "shared[name]", "VALUE"), ("", "stock.Known[name]", "VALUE"), ("", "priced[name]", "EXISTENCE"),
+    ("", "s.members[name]", "VALUE"), ("", "s.tags[name]", "VALUE"), ("", "s.marks[name]", "VALUE"), ("seen := s.members", "seen[name]", "VALUE"),
+    ("", "shelf.Labels[name]", "VALUE"), ("", "s.byName[name]", "EXISTENCE"), ("", "shelf.Prices[name]", "EXISTENCE"), ("seen := s.byName", "seen[name]", "EXISTENCE"),
+    # the name says one thing in one place and another elsewhere: not known
+    ("", "s.either[name]", "EXISTENCE"), ("seen := s.all()", "seen[name]", "EXISTENCE"),
+    # what the test declares comes first
+    ("known := map[string]Item{}", "known[name]", "EXISTENCE"), ("known := unknown()", "known[name]", "EXISTENCE"),
+    ("for _, known := range rows {\n\t}", "known[name]", "EXISTENCE"),
+])
+def test_the_type_of_a_set_is_found_in_the_other_files_of_the_project(tmp_path, before, lookup, oracle):
+    body = f"func TestIt(t *testing.T) {{\n\t{before}\n\tif _, ok := {lookup}; !ok {{\n\t\tt.Fatal(name)\n\t}}\n}}\n"
+    imports = '"example.com/shop/stock";"example.org/other"'
+    assert facts(tmp_path, body, imports, shelf=ELSEWHERE, stock__stock=STOCKED)["TestIt"].oracles == (oracle,)
+
+
+def test_a_set_of_a_package_that_is_not_in_the_project_is_not_known(tmp_path):
+    body = 'func TestIt(t *testing.T) {\n\tseen := sets.New("pen")\n\tif _, ok := seen[name]; !ok {\n\t\tt.Fatal(name)\n\t}\n}\n'
+    assert facts(tmp_path, body, '"k8s.io/apimachinery/pkg/util/sets"')["TestIt"].oracles == ("EXISTENCE",)
+
+
+def test_types_that_name_each_other_and_a_file_that_does_not_close_end_the_search(tmp_path):
+    body = "func TestIt(t *testing.T) {\n\tvar seen a\n\tif _, ok := seen[name]; !ok {\n\t\tt.Fatal(name)\n\t}\n}\n"
+    loop = "package shop\n\ntype a b\n\ntype b a\n"
+    assert facts(tmp_path, body, shelf=loop, broken="package shop\n\nfunc load( {\n\ntype c map[string\n")["TestIt"].oracles == ("EXISTENCE",)
 
 
 def test_a_name_is_read_where_it_was_last_given_a_value(tmp_path):
@@ -352,3 +456,14 @@ def test_a_failure_after_the_call_that_must_panic(tmp_path):
 def test_cases_made_by_a_function_of_the_tests_are_not_a_result(tmp_path):
     fact = one(tmp_path, "for _, c := range longCases() {\n\tif Add(c, 0) != c {\n\t\tt.Error(c)\n\t}\n}", more_test="package shop\n\nfunc longCases() []int {\n\treturn []int{1}\n}\n")
     assert fact.smells == ()
+
+
+def test_a_comparison_of_gotest_tools_is_read_through_the_assertion_that_uses_it(tmp_path):
+    imports = '"gotest.tools/v3/assert";is "gotest.tools/v3/assert/cmp"'
+    assert one(tmp_path, "assert.Check(t, is.Equal(got, nil))", imports).oracles == ("VALUE",)
+    assert one(tmp_path, "assert.Check(t, is.Equal(got, 3))\n\tassert.Assert(t, is.Len(items, 2))", imports).assertions == 2
+    assert one(tmp_path, "ok := is.Equal(got, nil)\n\t_ = ok", imports).assertions == 0  # compared, and nothing asserted
+
+
+def test_an_assertion_without_all_its_arguments_does_not_end_the_audit(tmp_path):
+    one(tmp_path, "assert.NotEqual(t, nil)\n\tassert.Equal(t)\n\tassert.Equal(t, nil)", '"github.com/stretchr/testify/assert"')

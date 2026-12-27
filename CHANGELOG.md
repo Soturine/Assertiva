@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Go set written in another file was read as any other map.** The type of the map is now followed through a variable, a field, what a function or a method returns, and a named type, in the file, in its package and in the project's own packages. A name declared in more than one way counts as a set only when every declaration is one; the packages of other modules are not read.
+- **`is.Equal(got, nil)` of `gotest.tools/v3/assert/cmp` ended the audit with an `IndexError`.** The comparison was taken for an assertion that receives `t`. An assertion written without all its arguments no longer ends the audit either.
+
 ## [1.9.2] — 2026-12-27 — Go sets are exact checks
 
 [Release notes](docs/releases/v1.9.2.md). Merged through PR #99.

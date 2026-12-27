@@ -30,6 +30,7 @@
 - **pytest at the root of a repository uses no configuration of the folders that have their own**, and nothing said so. The run now names those files.
 - **A test PHPUnit 8 and 9 only call risky was read as an error**, in runs that passed. It is PASSED now, and the run names the tests that made no assertion.
 - The origin of a failure is read from .NET, Rust, Ruby, PHP and C++ messages too.
+- **A project named like one of the report's own words gave a feedback file that Assertiva refused to read.** The project's name is removed from the feedback (`audit.dogfood.json`) also inside other words, and that reached fields with fixed values: in a project called `engine`, `"component": "engine"` became `"<project>"`; in a folder called `aud`, `"workflow": "audit"` became `"<project>it"`. Fixed fields keep their value now; free text is cleaned as before.
 
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
 

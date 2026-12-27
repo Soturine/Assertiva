@@ -211,6 +211,20 @@ def test_dogfood_is_sanitized_including_markdown(project, capsys):
     assert "<b>" not in to_markdown(doc)
 
 
+@pytest.mark.parametrize("name", ["engine", "aud", "reviewed", "observed", "agent"])
+def test_a_project_named_like_a_field_value_still_gives_a_readable_document(name, project, capsys):
+    """The project's name leaves the free text; the closed vocabulary stays, or the document is refused by its own reader."""
+    report = _audit(project, capsys)
+    entry = {**AGENT_DOGFOOD["feedback"][0], "component": "engine", "title": f"Seen in {name} today"}
+    assessed = apply_assessment(report, _assess(report, dogfood={**AGENT_DOGFOOD, "feedback": [entry]}), project)
+    assessed["project"] = {**assessed["project"], "name": name, "root": f"/srv/{name}"}
+    doc = build(assessed)
+    assert validate_document(doc)["feedback"]
+    assert doc["workflow"] == "audit" and doc["provenance"] == "AGENT_REPORTED"
+    assert {item["component"] for item in doc["feedback"]} >= {"engine"}
+    assert "Seen in <project> today" in {item["title"] for item in doc["feedback"]}
+
+
 def test_writing_can_be_disabled_and_a_failure_never_loses_the_report(project, capsys, monkeypatch):
     monkeypatch.setenv("ASSERTIVA_DOGFOOD", "off")
     report = _audit(project, capsys)

@@ -61,7 +61,7 @@ Cross-stack
 - [x] LCOV / Cobertura / JaCoCo coverage with numerators and denominators
 - [x] Playwright semantic browser evidence (declared / selected / executed projects)
 - [x] Java test evidence (JUnit Platform via Maven Surefire/Failsafe, JaCoCo; Gradle not yet at M2 close — *added in M3, 0.7.2*)
-- .NET / Go / Rust, Vitest, Gradle: not required for M2 (Python, Jest, Playwright and Maven/Java proved the cross-stack core); not implemented in M2 — *Vitest and Gradle were added in M3; .NET, Go and Rust remain open*
+- .NET / Go / Rust, Vitest, Gradle: not required for M2 (Python, Jest, Playwright and Maven/Java proved the cross-stack core); not implemented in M2 — *Vitest and Gradle were added in M3; .NET, Go and Rust in 1.9.0*
 
 Impact and selection
 - [x] revision-scoped test impact graph with evidence tiers
@@ -103,7 +103,7 @@ Started with what the 0.6.0 dogfood exposed (evidence integrity, execution safet
 - [ ] optional MCP server and revision-aware local evidence store
 - [ ] optional FTD import and FTE/Azure bridges
 - [ ] benchmark corpora: CI-green/deploy-fail, inherited/composed tests, expected-error paths
-- [ ] multi-stack qualification (Python, JS, Playwright, Django, Java, .NET, Android, monorepo) — unittest, Django, Vitest, Gradle/Kotlin/Android local done; .NET, Go, Rust, PHP open
+- [ ] multi-stack qualification (Python, JS, Playwright, Django, Java, .NET, Android, monorepo) — unittest, Django, Vitest, Gradle/Kotlin/Android local done; .NET, Go, Rust, C++, PHP and Ruby in 1.9.0
 - [ ] paired baseline vs Assertiva trials
 
 Milestones may reopen when new evidence exposes reusable gaps.

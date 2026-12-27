@@ -253,7 +253,7 @@ The Skill is this repository's `SKILL.md` and its [references](references/); put
 | JUnit XML, CTRF, Allure, mutation reports, coverage reports, Pact, axe-core | IMPORT_ONLY | parsed in the suites; counted as `imported_*`, never as executed |
 | CI providers (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit, package scripts | DECLARED evidence (static) | static readers in the suites; dogfood on Randomizer |
 | .NET, Go, Rust, PHP, Ruby | UNKNOWN (portable results only) | — (executors deferred, see [ROADMAP](ROADMAP.md)) |
-| Lua: Busted runs; Busted, plenary and LuaUnit tests read | SUPPORTED | Busted 2.1.1, 2.2.0 and 2.3.0 in disposable containers (passing, failing; with 2.1.1 also a file that does not load); reports of Busted 2.2.0 ([fixture](tests/fixtures/busted-results)). Not run in CI |
+| Lua: Busted runs; Busted, plenary and LuaUnit tests read | SUPPORTED | Busted 2.1.1, 2.2.0 and 2.3.0 in disposable containers (passing, failing; with 2.1.1 also a file that does not load); reports of Busted 2.2.0 ([fixture](tests/fixtures/busted-results)). CI runs Busted 2.2.0 on `main` and tags |
 | .NET, Ruby (1.1) | AGENT_EXTERNAL (receipts; no native adapter) | .NET 10 xUnit + Stryker.NET 5.1.0 and Ruby minitest run in containers by the agent, imported and recorded (1.1 dogfood) |
 
 Contract changes since 0.10.1: [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md).

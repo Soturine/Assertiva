@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **CI runs the real API tools, Busted and macOS** on `main`, on tags and on demand: Hurl, Bruno, Newman, Schemathesis, oasdiff and Busted on the engine's own examples, and the JDK and Gradle the engine provisions on macOS. Nothing changes in the package.
+
 ## [1.8.1] — 2026-12-27 — Tests without a result are said
 
 [Release notes](docs/releases/v1.8.1.md). Merged through PRs #86 and #87.

@@ -1,6 +1,6 @@
 # Additional Test Modalities
 
-Assertiva should recognize relevant evidence without requiring every project to use every modality.
+Assertiva should recognize relevant evidence without requiring every project to use every modality. What the audit shows as missing (`test_kinds`) is a lead for the agent, not a requirement; [references/TEST_KINDS.md](../references/TEST_KINDS.md) says what each kind answers and when it pays.
 
 ## Snapshot / golden
 

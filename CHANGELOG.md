@@ -16,6 +16,7 @@
 ### Fixed
 
 - **A JUnit report that counts a failure no test case shows was read as a pass** (`<testsuite tests="2" failures="1">` with one passing case). The run is now FAIL and names the suite. Optional counters, nested suites, retries that passed and several failures in one case are not contradictions; a suite that counts more tests than it lists is said as a limitation.
+- **A project named like one of the report's own words gave a feedback file that Assertiva refused to read.** The project's name is removed from the feedback (`audit.dogfood.json`) also inside other words, and that reached fields with fixed values: in a project called `engine`, `"component": "engine"` became `"<project>"`; in a folder called `aud`, `"workflow": "audit"` became `"<project>it"`. Fixed fields keep their value now; free text is cleaned as before.
 
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
 

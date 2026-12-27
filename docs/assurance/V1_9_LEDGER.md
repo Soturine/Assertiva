@@ -181,8 +181,8 @@ The labels are by the author of the rule: blind, not independent. The table of t
 
 ### Go sets, after 1.9.1
 
-Belonging to a set, or to a map of what the test expects, is a whole check. A variable counts as a set when its type is written
-in the same file; one that comes from a function or from another file does not, and stays weak.
+Belonging to a set, or to a map of what the test expects, is a whole check. In 1.9.2 a variable counts as a set when its type is
+written in the same file; the next section is about the others.
 
 | | Result |
 | --- | --- |
@@ -192,3 +192,21 @@ in the same file; one that comes from a function or from another file does not, 
 
 The projects: nats.go `bb9a25c`, minio-go `06c4d52`, consul-template `e23dc92`, memberlist `5cd2c4b`, prometheus/common `4480bd0`,
 go-github `21ef171`, bbolt `eeed89e`, fsnotify `20b1e15` and kubernetes/utils `0fdc4ec`. The labels are by the author of the rule.
+
+### Go sets of another file, after 1.9.2
+
+The type of the map is followed through variables, fields, functions, methods and named types, in the package and in the
+project's own packages. A type of another module stays unknown, and so does a name whose declarations disagree.
+
+| | Result |
+| --- | --- |
+| checks that changed in the projects already used and in four new ones for calibration (26,717 tests) | 2, both sets declared in another file |
+| blind labels on ten new projects (18,200 tests), every map lookup of the 1.9.2 reader that the script found | 334 of 334 agree: 331 are not sets and 3 are |
+| checks that changed in those ten | 3, the ones labelled as sets |
+
+Such sets are rare: the numbers show that other maps are left alone, and say little about the sets that are still missed.
+
+Calibration: etcd `f85a0b3`, prometheus `af9983c`, containerd `fe1c32d` and helm `b7d816c`. Blind: nomad `d7d6b9c`, golang/tools
+`505531a`, docker/cli `ede7277`, traefik `b66bd2d`, hugo `a6bbad4`, grpc-go `698819a`, kustomize `5fcaa5b`, opa `229de47`, serf
+`de09668` and thanos `2c2b49a`. The labels are by the author of the rule. docker/cli also showed that a comparison of
+`gotest.tools` ended the reader; the 1.9.2 side of the table was measured with that one line corrected.

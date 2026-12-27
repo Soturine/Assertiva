@@ -921,30 +921,36 @@ _KIND_SHAPE = {"st": r"[A-Z][A-Z_]*", "metrics": r"[a-z_]+(?:, [a-z_]+)*", "num"
 
 
 @lru_cache(maxsize=None)
-def _compiled() -> list[tuple[re.Pattern, str, str, dict[str, str]]]:
-    out = []
-    for en, pt in NARRATIVE:
-        kinds: dict[str, str] = {}
-        parts, last = [], 0
-        for m in _PLACEHOLDER.finditer(en):
-            parts.append(re.escape(en[last:m.start()]))
-            shape = _KIND_SHAPE.get(m.group(2) or "") or _SHAPE.get(m.group(1)) or ".+?"
-            parts.append(f"(?P<{m.group(1)}>{shape})")
-            if m.group(2):
-                kinds[m.group(1)] = m.group(2)
-            last = m.end()
-        parts.append(re.escape(en[last:]))
-        out.append((re.compile("".join(parts), re.S), en, pt, kinds))
-    return out
+def _literals() -> list[tuple[str, tuple[str, ...]]]:
+    """The fixed text of each template: how it starts, and every piece. Few sentences reach a pattern, so few are compiled."""
+    pieces = [_PLACEHOLDER.sub("\0", en).split("\0") for en, _pt in NARRATIVE]
+    return [(p[0], tuple(t for t in p[1:] if t)) for p in pieces]
+
+
+@lru_cache(maxsize=None)
+def _pattern(index: int) -> tuple[re.Pattern, dict[str, str]]:
+    en, kinds, parts, last = NARRATIVE[index][0], {}, [], 0
+    for m in _PLACEHOLDER.finditer(en):
+        parts.append(re.escape(en[last:m.start()]))
+        shape = _KIND_SHAPE.get(m.group(2) or "") or _SHAPE.get(m.group(1)) or ".+?"
+        parts.append(f"(?P<{m.group(1)}>{shape})")
+        if m.group(2):
+            kinds[m.group(1)] = m.group(2)
+        last = m.end()
+    parts.append(re.escape(en[last:]))
+    return re.compile("".join(parts), re.S), kinds
 
 
 def match(sentence: str) -> tuple[int, dict[str, str], dict[str, str]] | None:
     """(template index, values, presentation kinds) for a whole-sentence match; the most literal template wins."""
     best = None
-    for index, (pattern, en, _pt, kinds) in enumerate(_compiled()):
+    for index, (start, rest) in enumerate(_literals()):
+        if not sentence.startswith(start) or not all(text in sentence for text in rest):
+            continue
+        pattern, kinds = _pattern(index)
         m = pattern.fullmatch(sentence)
         if m:
-            literal = len(_PLACEHOLDER.sub("", en))
+            literal = len(start) + sum(map(len, rest))
             if best is None or literal > best[0]:
                 best = (literal, index, m.groupdict(), kinds)
     return None if best is None else (best[1], best[2], best[3])

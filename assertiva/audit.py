@@ -700,7 +700,8 @@ def run_audit(
         findings.extend(_effectiveness_findings(effectiveness))
         from .kinds_of_test import survey
 
-        kinds = survey(root, project_files(root))  # leads for the agent: no finding, no status
+        files = project_files(root)
+        kinds = survey(root, files)  # leads for the agent: no finding, no status
         from .api_surface import findings as api_findings, removed_still_called, surface as api_view
 
         findings.extend(api_findings(api_view(root, [f.path for f in facts])))
@@ -719,7 +720,7 @@ def run_audit(
                                "run it, or record why they are out of scope; until then they are neither passing nor failing."))
         from .test_languages import without_a_runner
 
-        unrun = without_a_runner(project_files(root), adapters, current.runs)
+        unrun = without_a_runner(files, adapters, current.runs)
         if unrun:
             findings.append(Finding(
                 "TESTS_WITHOUT_A_RUNNER", "The project has test files in a language no runner of this audit takes; their outcomes are UNKNOWN.",

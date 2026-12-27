@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
+
+[Release notes](docs/releases/v1.8.2.md). Merged through PRs #84 and #89.
+
 ### Fixed
 
 - **Imported Busted reports were not tied to the spec files.** A test of `--test-results` now has the name the files give it (`spec/cart_spec.lua::cart adds`), also with the names of Busted 2.3.0 or a report written from a folder of the project, so `assertiva explain` finds its result. A name that could mean two files stays as reported.

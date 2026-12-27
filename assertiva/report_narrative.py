@@ -26,6 +26,8 @@ NARRATIVE: list[tuple[str, str]] = [
     ("{n} declared verification checks (configuration, not run evidence)",
      "{n} verificações declaradas (configuração, não evidência de execução)"),
     ("ingested mutation report(s): {reports}", "relatório(s) de mutação ingerido(s): {reports}"),
+    ("test outcomes of {adapter}: no result to rely on ({status:st}), so they are UNKNOWN",
+     "resultados dos testes de {adapter}: nenhum resultado confiável ({status:st}), então são DESCONHECIDOS"),
     ("no tests were executed; test outcomes are UNKNOWN", "nenhum teste foi executado; os resultados dos testes são DESCONHECIDOS"),
     ("whether declared CI checks actually ran, on which revision, and whether they gate merges",
      "se as verificações de CI declaradas realmente executaram, em qual revisão e se bloqueiam merges"),

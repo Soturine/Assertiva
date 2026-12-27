@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [1.8.1] — 2026-12-27 — Tests without a result are said
+
+[Release notes](docs/releases/v1.8.1.md). Merged through PRs #86 and #87.
+
+### Fixed
+
+- **Tests run with Busted 2.3.0 were not tied to their files.** That version writes `spec.cart_spec_lua:3` where 2.2.0 wrote `spec/cart_spec.lua:3`. Outcomes were right, but each file was said to be in no executed run. The file is now looked up, and left as reported when two could match.
+- **The terminal did not say that the tests gave no result.** When the test tool was missing, the run stopped or an imported report could not be read, only the page and the JSON said so. The summary now starts with it and the reason, and "Not evidenced" lists it, also on the page.
+
+## [1.8.0] — 2026-12-27 — The tests a product is missing
+
+[Release notes](docs/releases/v1.8.0.md). Merged through PRs #80 to #83.
+
 ### Added
 
 - **Kinds of test the product may be missing.** The audit now shows what the product has and no test seen looks at: screens (use, look, accessibility), HTTP routes, roles, published contracts, databases, migrations, queues, code that reads outside data, concurrency, commands, infrastructure, data pipelines, AI models, firmware, smart contracts and translations, in any language and also in a project without tests. Each one comes as the question such a test answers, where the product has it, and options for its stack. They are leads (`test_kinds`, "Tests worth considering" on the page): no finding, status or gate depends on them.

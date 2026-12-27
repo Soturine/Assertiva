@@ -199,7 +199,7 @@ jobs:
     # nothing installed globally but Ubuntu's Busted package. A tool that is missing fails the job instead of skipping.
     name: API tools and Busted
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Hurl 8.1.0 needs libxml2.so.2, which Ubuntu 26.04 no longer has
     steps:
       - uses: actions/checkout@v7
         with:

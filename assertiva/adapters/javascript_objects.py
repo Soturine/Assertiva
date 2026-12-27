@@ -1,20 +1,17 @@
 """Which calls of a JavaScript or TypeScript test reach a check written elsewhere: a function, a method of a page object,
-a member of a group of helpers, in the test file or in the test-support files it imports, by a relative path or by an alias
-of `tsconfig.json`. What a function returns is read from its `return`, or from the type it declares. Lexical, like the
+a member of a group of helpers, in the test file or in the test-support files it imports (``javascript_imports``). What a function returns is read from its `return`, or from the type it declares. Lexical, like the
 reader that uses it: a value whose origin the code does not name (an element of an array) is not followed."""
 
 from __future__ import annotations
 
-import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .javascript_imports import named_file
 from .test_facts import (ANY_OBJECT, CHAIN, PAREN, _TEST_DIRS, _arguments, _block, _innermost_block, _js_assertion, _js_clause, _js_functions, _js_imports,
                          _js_members, _node_bindings, _node_names, _strip_strings_and_comments, _top_level_items, states_what_it_needs)
 
-_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
 _SUPPORT_DIRS = _TEST_DIRS | {"testing", "e2e", "cypress", "__helpers__", "test-utils", "test-helpers"}
 _LIBRARY = re.compile(r"(?:\bfrom|\brequire\()\s*[\"'](?:@playwright/test|@jest/globals|vitest|chai|cypress)[\"']")
 _FROM = re.compile(r"\bexport\s*(?P<names>\{[^}]*\}|\*(?:\s*as\s+(?P<alias>[\w$]+))?)\s*from\s*(?P<q>[\"'])(?P<spec>[^\"']*)(?P=q)")
@@ -31,6 +28,7 @@ _PROPERTY = re.compile(rf"\b(?:private|public|protected|readonly)\s+(?P<name>[\w
 _NAMED = re.compile(r"(?<![\w$])(?!assert(?:Type|TypeOf|Never)\b)assert[A-Z][\w$]*(?=\s*\()")
 _WORD = re.compile(r"[\w$]+")
 _DEEP = 20  # functions that return what another one does, one after the other: nobody writes more
+_MOST = 8  # classes one object may be of: past that, the code says nothing useful about it
 _CALLED = r"[^\S\n]*(?:<[^()=;]*?>[^\S\n]*)?(?P<call>\()?"
 _NAME, _MEMBER = re.compile(rf"(?P<name>[\w$]+){_CALLED}"), re.compile(rf"!?\s*\??\.\s*(?P<name>#?[\w$]+){_CALLED}")
 _RETURNED = re.compile(r"\s*:\s*(?:Promise\s*<\s*)?(?P<type>[\w$.]+)")
@@ -50,6 +48,10 @@ class Function:
     result: str | None = None  # the type it declares
     checks: bool = False
     calls: list["Function"] = field(default_factory=list)
+    each: tuple["Function", ...] = ()  # one method of objects of different classes: which one runs is not known
+
+    def asserts(self) -> bool:
+        return all(f.asserts() for f in self.each) if self.each else self.checks
 
 
 @dataclass(eq=False)
@@ -62,6 +64,7 @@ class _Class:
     methods: dict[str, Function] = field(default_factory=dict)
     statics: dict[str, Function] = field(default_factory=dict)
     fields: dict[str, object] = field(default_factory=dict)
+    parts: tuple["_Class", ...] = ()  # the classes an object may be of, when the code leaves that open
 
     def all(self, kind: str) -> dict:
         lineage, here = [], self
@@ -103,7 +106,7 @@ def settle(functions) -> None:
     while changed:
         changed = False
         for f in functions:
-            if not f.checks and any(c.checks for c in f.calls):
+            if not f.checks and any(c.asserts() for c in f.calls):
                 f.checks = changed = True
 
 
@@ -175,12 +178,20 @@ class Module:
             start, end = f.span
             code = self._own_code(f)
             assertion = _js_assertion(_node_names(self.bindings, start, end))
+            owner, body = self._around(f)
             f.checks = bool(assertion.search(code, start, end)) and not states_what_it_needs(
-                code, f.span, f.name, set(self._parameters(f.parameters, start)), (getattr(getattr(f.this["this"], "of", None), "name", "") if "this" in f.this else None), assertion)
+                code, f.span, f.name, set(self._parameters(f.parameters, start)), owner, assertion, body)
             if not f.checks:
                 f.calls = [g for pattern, g in self.reached(f.span, f.parameters, f.this)
                            if re.compile(rf"(?<![\w.$]){pattern}\s*\(").search(code, start, end)]
         settle(self.functions)
+
+    def _around(self, f: Function) -> tuple[str | None, str]:
+        """The name of the class a function belongs to ("" for an object without one, None for a plain function), and its code."""
+        if "this" not in f.this:
+            return None, ""
+        of = getattr(f.this["this"], "of", None)
+        return (of.name, self.clean[slice(*of.span)]) if of is not None and of.home is self else (getattr(of, "name", ""), "")
 
     def _own_code(self, f: Function) -> str:
         """The code of the file without the functions that ``f`` only hands back: `return { expectTotal(n) { … } }` checks
@@ -235,6 +246,11 @@ class Module:
 
     def returned(self, f: Function, on: "_Object | None" = None):
         """What a call of ``f`` gives, on the object it is called on: the one value its `return`s name, or its type."""
+        if f.each:
+            if ("returned", id(f)) not in self.cache:
+                self.cache["returned", id(f)] = None  # a method that returns itself through another
+                self.cache["returned", id(f)] = self._either([g.home.returned(g) for g in f.each])
+            return self.cache["returned", id(f)]
         if f.home is not self:
             return f.home.returned(f, on)
         on = on or f.this.get("this")
@@ -245,16 +261,68 @@ class Module:
         start, end = f.span
         given = {**self._parameters(f.parameters, start), "this": on}
         if self.clean[start:start + 1] == "{":
-            found = [self._value(m.end(), given) for m in re.compile(r"(?<![\w$.])return\b(?=[^\S\n]*[^\s;}])").finditer(self.clean, start, end)
-                     if self._returns_from(m.start(), start)]
+            starts = [m.end() for m in re.compile(r"(?<![\w$.])return\b(?=[^\S\n]*[^\s;}])").finditer(self.clean, start, end)
+                      if self._returns_from(m.start(), start)]
         else:
-            found = [self._value(start, given)]
-        distinct = {id(v.of) if isinstance(v, _Object) else id(v): v for v in found if v is not None}
-        if len(distinct) == 1:
-            self.results[key] = next(iter(distinct.values()))
+            starts = [start]
+        either = self._either([self._value(at, given) for first in starts for at in self._branches(first)])
+        if either is not None:
+            self.results[key] = either
         elif f.result and isinstance(of := self._dotted(f.result, start), _Class):
             self.results[key] = _Object(of)
         return self.results[key]
+
+    def _either(self, found: list):
+        """The one value several places name; for objects of different classes, an object with the methods of all of them:
+        a call checks when it does in every class that has the method."""
+        distinct = {id(v.of) if isinstance(v, _Object) else id(v): v for v in found if v is not None}
+        if len(distinct) < 2 or not all(isinstance(v, _Object) for v in distinct.values()):
+            return next(iter(distinct.values())) if len(distinct) == 1 else None
+        parts = {id(c): c for v in distinct.values() for c in v.of.parts or (v.of,)}
+        if len(parts) > _MOST:
+            return None
+        key = ("either", *sorted(parts))
+        if key not in self.cache:
+            held = [c.all("methods") for c in parts.values()]
+            made = _Class(" | ".join(c.name for c in parts.values()), (0, 0), self, None, parts=tuple(parts.values()))
+            for name in dict.fromkeys(n for methods in held for n in methods):
+                each = tuple(methods[name] for methods in held if name in methods)
+                made.methods[name] = each[0] if len(each) == 1 else Function(any(f.lazy for f in each), (0, 0), self, name, each=each)
+            self.cache[key] = _Object(made)
+        return self.cache[key]
+
+    def _branches(self, at: int, depth: int = 0) -> list[int]:
+        """Where each value of `small ? new Phone() : new Desk()` starts; ``at`` itself when there is no such choice."""
+        clean, choice, inside = self.clean, None, 0
+        at += len(clean[at:at + 200]) - len(clean[at:at + 200].lstrip())
+        for i in range(at, min(len(clean), at + 2000)):
+            ch = clean[i]
+            if ch in "([{":
+                inside += 1
+            elif ch in ")]}":
+                inside -= 1
+                if inside < 0:
+                    break
+            elif inside:
+                continue
+            elif ch in ";," or clean.startswith("=>", i) or ch == "\n" and clean[i:i + 200].lstrip()[:1] not in ("?", ":", "."):
+                break
+            elif ch == "?" and clean[i + 1:i + 2] not in (".", "?") and clean[i - 1] != "?" and depth < 5:
+                choice = i
+                break
+        if choice is None:
+            return [at]
+        nested = 0
+        for i in range(choice + 1, min(len(clean), choice + 2000)):
+            ch = clean[i]
+            inside += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(ch, 0)
+            if inside < 0 or not inside and ch == ";":
+                break
+            if not inside and ch in "?:":
+                nested += 1 if ch == "?" and clean[i + 1:i + 2] not in (".", "?") and clean[i - 1] != "?" else -1 if ch == ":" else 0
+                if nested < 0:
+                    return [*self._branches(choice + 1, depth + 1), *self._branches(i + 1, depth + 1)]
+        return [at]
 
     def _returns_from(self, position: int, start: int) -> bool:
         """Whether the closest function around ``position`` is the one whose body starts at ``start``."""
@@ -564,7 +632,7 @@ class Module:
         the function that declares it, which may hand it fixtures."""
         runner = self.lookup(test, *span)
         found = self.reached(span, parameters, handed={**(runner if isinstance(runner, _Fixtures) else {}), **self.used})
-        out = {pattern: f.lazy for pattern, f in found if f.checks}
+        out = {pattern: f.lazy for pattern, f in found if f.asserts()}
         for name in set(_NAMED.findall(self.clean, *span)):
             if self.lookup(name, *span) is None and not any(pattern.endswith(name) for pattern, _ in found):
                 out[f"{ANY_OBJECT}{name}"] = False
@@ -582,78 +650,11 @@ def _after_generics(clean: str, position: int) -> int:
     return len(clean)
 
 
-def _file(folder: Path, spec: str) -> Path | None:
-    base = Path(os.path.normpath(folder / spec))
-    stem = base.with_suffix("") if base.suffix in _SUFFIXES else base  # TypeScript writes `./x.js` for `x.ts`
-    candidates = (base, *(stem.with_name(stem.name + suffix) for suffix in _SUFFIXES), *(base / f"index{suffix}" for suffix in _SUFFIXES))
-    return next((c for c in candidates if c.suffix in _SUFFIXES and c.is_file()), None)
-
-
-_CONFIGS = ("tsconfig.json", "jsconfig.json")
-
-
-def _config(path: Path, root: Path, seen: tuple[Path, ...] = ()) -> dict:
-    """`baseUrl` and `paths` of a TypeScript configuration, its own or those of the ones it extends or refers to; the
-    folders they start from are made absolute. A file that cannot be read says nothing."""
-    path = Path(os.path.normpath(path))
-    if path in seen or len(seen) > 8 or root not in path.parents:
-        return {}
-    try:
-        text = _strip_strings_and_comments(path.read_text(encoding="utf-8-sig", errors="replace"), strings=False)
-        config = json.loads(re.sub(r",(?=\s*[}\]])", "", text))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(config, dict):
-        return {}
-
-    def others(names) -> list[dict]:
-        named = [n for n in names if isinstance(n, str) and n.startswith(".")]
-        found = [path.parent / n for n in named]
-        return [_config(f / "tsconfig.json" if f.is_dir() else f if f.suffix == ".json" else f.with_name(f.name + ".json"), root, (*seen, path)) for f in found]
-
-    extended, out = config.get("extends"), {}
-    for other in others(extended if isinstance(extended, list) else [extended]):
-        out.update(other)
-    options = config.get("compilerOptions")
-    options = options if isinstance(options, dict) else {}
-    if isinstance(options.get("baseUrl"), str):
-        out["base"] = path.parent / options["baseUrl"]
-    if isinstance(options.get("paths"), dict):
-        out["paths"] = {alias: [t.replace("${configDir}", ".") for t in targets if isinstance(t, str)]
-                        for alias, targets in options["paths"].items() if isinstance(targets, list)}
-        out["from"] = out.get("base", path.parent)
-    if not out:  # a file that only lists the projects of the folder
-        references = config.get("references")
-        for other in others(r.get("path") for r in references if isinstance(r, dict)) if isinstance(references, list) else ():
-            out = {**other, **out}
-    return out
-
-
-def _named_file(folder: Path, spec: str, root: Path, cache: dict) -> Path | None:
-    """The file an import names: by a relative path, or as the closest `tsconfig.json` (or `jsconfig.json`) reads it."""
-    if spec.startswith("."):
-        return _file(folder, spec)
-    if ("config", folder) not in cache:
-        inside = [p for p in (folder, *folder.parents) if p == root or root in p.parents]
-        found = next((p / name for p in inside for name in _CONFIGS if (p / name).is_file()), None)
-        cache["config", folder] = _config(found, root) if found else {}
-    config = cache["config", folder]
-    matching = []
-    for alias in config.get("paths", ()):
-        before, star, after = alias.partition("*")
-        if spec == alias if not star else len(spec) >= len(before + after) and spec.startswith(before) and spec.endswith(after):
-            matching.append((not star, len(before), alias, spec[len(before):len(spec) - len(after)] if star else ""))
-    if matching:  # an exact name first, then the longest beginning
-        *_, alias, rest = max(matching)
-        return next((f for t in config["paths"][alias] if (f := _file(config["from"], t.replace("*", rest)))), None)
-    return _file(config["base"], spec) if "base" in config and spec else None
-
-
 def support_file(folder: Path, spec: str, root: Path, cache: dict) -> Path | None:
     """The project's test-support file an import names, or None: a file in a test folder, one named after tests, or one
     that takes something from a test library. Product modules are not followed: a product function that asserts an
     invariant is not an oracle of the test that calls it (as in the Python reader)."""
-    found = _named_file(folder, spec, root, cache)
+    found = named_file(folder, spec, root, cache)
     try:
         parts = found.relative_to(root).parts if found else ()
     except ValueError:
@@ -674,4 +675,4 @@ def _uses_a_test_library(path: Path, root: Path, cache: dict, depth: int = 0) ->
     if depth > 2 or not (_FROM.search(text) or re.search(r"\bclass\s[^{]*\bextends\b", text)):
         return False
     specs = re.findall(r"(?:\bfrom|\brequire\()\s*[\"']([^\"']+)[\"']", text)
-    return any(_uses_a_test_library(found, root, cache, depth + 1) for found in (_named_file(path.parent, spec, root, cache) for spec in specs) if found)
+    return any(_uses_a_test_library(found, root, cache, depth + 1) for found in (named_file(path.parent, spec, root, cache) for spec in specs) if found)

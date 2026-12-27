@@ -285,6 +285,33 @@ def _through_object(call: ast.Call) -> str | None:
     return f"{name}{'()' if isinstance(value, ast.Call) else ''}.{call.func.attr}" if name else None
 
 
+_WAITS = {"wait_for_url", "wait_for_selector", "wait_for_event", "wait_for_function", "wait_for"}
+_EXPECTED_EVENTS = {"expect_popup", "expect_request", "expect_request_finished", "expect_response", "expect_download", "expect_event",
+                    "expect_navigation", "expect_page", "expect_websocket", "expect_worker", "expect_file_chooser", "expect_console_message"}
+
+
+def waits_for_something(node: ast.AST) -> list[ast.Call]:
+    """The calls that fail when something does not happen in time: Playwright's and Selenium's waits, `asyncio.wait_for` on an
+    event. In a test with no other check they say that it happened, and only that."""
+    out = []
+    for item in nodes(node):
+        if isinstance(item, (ast.With, ast.AsyncWith)):
+            out += [w.context_expr for w in item.items if isinstance(w.context_expr, ast.Call) and isinstance(w.context_expr.func, ast.Attribute)
+                    and w.context_expr.func.attr in _EXPECTED_EVENTS]
+        if not isinstance(item, ast.Call) or not isinstance(item.func, ast.Attribute):
+            continue
+        leaf, on = item.func.attr, item.func.value
+        if leaf == "wait_for" and isinstance(on, ast.Name) and on.id == "asyncio":
+            first = item.args[0] if item.args else None
+            if isinstance(first, ast.Call) and (_expr_name(first.func) or "").split(".")[-1] == "wait":
+                out.append(item)
+        elif leaf in _WAITS and not (leaf == "wait_for" and item.args):  # `locator.wait_for()`; another `wait_for(x)` is not known
+            out.append(item)
+        elif leaf == "until" and "wait" in ast.unparse(on).lower():
+            out.append(item)
+    return out
+
+
 def _typed_error_boundary(item: ast.AST) -> bool:
     """`try: decode(data)` / `except (DecodeError, TypeError): pass` with no assertion in the try: the test fails when any
     other exception escapes the call (AXF-06). A limited oracle: it says nothing about return values or effects."""
@@ -346,15 +373,34 @@ class _ModuleChecks:
 
 
 class _Classes(dict):
-    """Class -> its methods that check; ``leads``: class -> method -> the class of what the method returns."""
+    """Class -> its methods that check; ``leads``: class -> method -> the class of what the method returns; ``each``: the
+    classes an object of an entry may be of."""
 
     def __init__(self):
         super().__init__()
         self.leads: dict[str, dict[str, str]] = {}
+        self.each: dict[str, tuple[str, ...]] = {}
+
+    def settle(self) -> None:
+        for key, names in self.each.items():
+            self[key] = frozenset.intersection(*(frozenset(self.get(n, ())) for n in names))
 
 
 _NOTHING = _ModuleChecks()
 _DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _either(names, known: _Classes) -> str | None:
+    """The class several expressions share. For objects of different classes, one kept under a name no code can write, with
+    the checks they all make: which one runs is not known."""
+    names = sorted({part for n in names if n for part in known.each.get(n, (n,))})
+    if len(names) < 2 or len(names) > 8:  # an object that may be of more classes says nothing useful
+        return names[0] if len(names) == 1 else None
+    key = " | ".join(names)
+    if key not in known.each:
+        known.each[key] = tuple(names)
+        known[key] = frozenset()
+    return key
 
 
 def _class_of(value: ast.AST | None, known: _Classes, held=MappingProxyType({})) -> str | None:
@@ -362,6 +408,8 @@ def _class_of(value: ast.AST | None, known: _Classes, held=MappingProxyType({}))
     `pages.CartPage()`, `make_cart()`, `cart.checkout()`, or a name in ``held``."""
     if isinstance(value, ast.Await):
         return _class_of(value.value, known, held)
+    if isinstance(value, ast.IfExp):
+        return _either([_class_of(v, known, held) for v in (value.body, value.orelse)], known)
     if isinstance(value, (ast.Name, ast.Attribute)):
         return held.get(_expr_name(value)) if isinstance(value, ast.Name) or _dotted(value) else None
     if not isinstance(value, ast.Call):
@@ -426,7 +474,7 @@ def _handed_back(fn) -> tuple[ast.AST, ...]:
         item = pending.pop()
         if isinstance(item, (*_DEFINITIONS, ast.Lambda, ast.ClassDef)):
             continue
-        if isinstance(item, gives) and isinstance(item.value, (ast.Name, ast.Attribute, ast.Call, ast.Await)):
+        if isinstance(item, gives) and isinstance(item.value, (ast.Name, ast.Attribute, ast.Call, ast.Await, ast.IfExp)):
             out.append(item.value)
         pending += ast.iter_child_nodes(item)
     return tuple(out)
@@ -445,7 +493,7 @@ def _gives(fn, known: _Classes, held, owner: str | None = None) -> tuple[str | N
     found = {_class_of(value, known, here) for value in returned} - {None}
     inner = {n.name: n for n in fn.body if isinstance(n, _DEFINITIONS)}
     makers = {_gives(inner[v.id], known, here)[0] for v in returned if isinstance(v, ast.Name) and v.id in inner} - {None}
-    return found.pop() if len(found) == 1 else _annotated(fn.returns, known), makers.pop() if len(makers) == 1 else None
+    return _either(found, known) or _annotated(fn.returns, known), makers.pop() if len(makers) == 1 else None
 
 
 def _fixtures(functions, known, held=MappingProxyType({})) -> dict[str, str]:
@@ -465,9 +513,36 @@ _CHECKS_BY_NAME = re.compile(r"(?i)check|assert|expect|verif|should|must|ensure|
 _STANDS_IN = re.compile(r"(?:^|_|(?<=[a-z0-9]))(?:Fake|Stub|Mock|Dummy|Spy|InMemory)(?![a-z])|^_*(?:fake|stub|mock|dummy|spy)(?![a-z])")
 
 
-def _states_what_it_needs(fn, owner: str | None) -> bool:
+def _settings(node: ast.ClassDef | None) -> tuple[frozenset[str], frozenset[str]]:
+    """What a class says of how it stands: the attributes it sets to true, false or none, and those it sets to a number."""
+    flags, numbers = set(), set()
+    for item in ast.walk(node) if node else ():
+        targets = item.targets if isinstance(item, ast.Assign) else [item.target] if isinstance(item, ast.AnnAssign) else []
+        value = item.value if targets else None
+        if isinstance(value, ast.Constant):
+            names = {(_expr_name(t) or "").removeprefix("self.") for t in targets}
+            if value.value is None or isinstance(value.value, bool):
+                flags |= names
+            elif isinstance(value.value, (int, float)):
+                numbers |= names
+    return frozenset(flags), frozenset(numbers)
+
+
+def _own_state(test: ast.AST, settings: tuple[frozenset[str], frozenset[str]]) -> set[int]:
+    """The parts of a condition that only say how a stand-in stands: `self.open`, `self.token is None`, `n <= self.limit`."""
+    flags, numbers = settings
+    bounded = {id(n) for c in ast.walk(test) if isinstance(c, ast.Compare) and all(isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in c.ops)
+               for n in (c.left, *c.comparators)}
+    out = set()
+    for n in ast.walk(test):
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "self" and (n.attr in flags or n.attr in numbers and id(n) in bounded):
+            out |= {id(n), id(n.value)}
+    return out
+
+
+def _states_what_it_needs(fn, owner: str | None, node: ast.ClassDef | None = None) -> bool:
     """Whether a method that asserts only states what it needs of its caller: one of a stand-in (`FakeClock`) that looks at
-    nothing but its arguments, or one that checks the range or the type of an argument and then changes its own object
+    nothing but its arguments, or at how it stands itself before it goes on (`assert self.open`), or one that checks the range or the type of an argument and then changes its own object
     (`assert t >= 0; self.now += t`)."""
     checks = [s for s in fn.body if isinstance(s, ast.Assert)]
     if owner is None or not checks or _CHECKS_BY_NAME.search(fn.name):
@@ -476,19 +551,23 @@ def _states_what_it_needs(fn, owner: str | None) -> bool:
     if _function_assertions(ast.Module(body=others, type_ignores=[])) != ("NO_ASSERTION",):
         return False
     arguments = {a.arg for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]} - {"self", "cls"}
-    stands_in = bool(_STANDS_IN.search(owner))
+    stands_in, own = bool(_STANDS_IN.search(owner)), False
+    settings = _settings(node) if stands_in else (frozenset(), frozenset())
     for check in checks:
         typed = [c for c in ast.walk(check.test) if isinstance(c, ast.Call) and _expr_name(c.func) in ("isinstance", "issubclass")]
         types = {id(n) for call in typed for a in call.args[1:] for n in ast.walk(a)}
-        read = [n for n in ast.walk(check.test) if id(n) not in types]
-        if not (names := {n.id for n in read if isinstance(n, ast.Name)} - {"isinstance", "issubclass", "callable", "len", "type"}) or not names <= arguments:
+        state = _own_state(check.test, settings)
+        own = own or bool(state)
+        read = [n for n in ast.walk(check.test) if id(n) not in types | state]
+        names = {n.id for n in read if isinstance(n, ast.Name)} - {"isinstance", "issubclass", "callable", "len", "type"}
+        if not names and not state or not names <= arguments:
             return False
         ordered = all(isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Is, ast.IsNot)) for n in read if isinstance(n, ast.Compare) for op in n.ops)
         if not stands_in and (not ordered or any(isinstance(n, (ast.Attribute, ast.Subscript)) or isinstance(n, ast.Call) and n not in typed for n in read)):
             return False
     changes = [i for i, s in enumerate(fn.body)
                if any(isinstance(n, ast.Attribute) and (_expr_name(n) or "").startswith("self.") and isinstance(n.ctx, ast.Store) for n in ast.walk(s))]
-    return stands_in or bool(changes) and fn.body.index(checks[-1]) < changes[0]
+    return stands_in and not own or bool(changes) and fn.body.index(checks[-1]) < changes[0]
 
 
 class AssertionHelpers:
@@ -529,6 +608,8 @@ class AssertionHelpers:
                 if (folder / "conftest.py") != path:
                     source = _module_checks(folder / "conftest.py", root)
                     self.fixtures.update({name: _hidden(self.classes, source, c) for name, c in source.fixtures.items()})
+            for source in _plugins(tree, path, root):  # `pytest_plugins = [...]`, and a fixture that is imported
+                self.fixtures.update({name: _hidden(self.classes, source, c) for name, c in source.items()})
         self.objects = objects
         self._read_returned(module)
         self.objects = {**self.objects, **_made_in(tree, self.classes, held=self.objects)}
@@ -538,6 +619,7 @@ class AssertionHelpers:
             self.functions |= self._asserting(module, None, self.functions)
             for name in self._nodes:
                 self.classes[name] = self._asserting(self._methods(name), name, self.functions) | self._inherited(name) | self._parts(name)
+            self.classes.settle()
 
     def _read_returned(self, module: dict) -> None:
         """What the functions of the module and the methods of its classes return, until nothing more is learned."""
@@ -596,7 +678,7 @@ class AssertionHelpers:
                     through = _through_object(call)
                     names |= {name, through, name.split(".")[-1] if name.startswith("self.") else None}
                     chained += [call] if through else []
-            asserts = _function_assertions(node) != ("NO_ASSERTION",) and not _states_what_it_needs(node, owner)
+            asserts = _function_assertions(node) != ("NO_ASSERTION",) and not _states_what_it_needs(node, owner, self._nodes.get(owner))
             self._read[id(node)] = (asserts, frozenset(names - {None, ""}), tuple(chained))
         return self._read[id(node)]
 
@@ -663,6 +745,32 @@ def _hidden(classes: _Classes, source: _ModuleChecks, name: str, local: str | No
         classes.leads[key] = {}
         classes.leads[key] = {method: key if c == name else _hidden(classes, source, c) for method, c in leads.items()}
     return key
+
+
+class _Offered(dict):
+    """Fixtures one module takes from another, with the classes they lead to."""
+
+    def __init__(self, source: _ModuleChecks, names: dict[str, str]):
+        super().__init__(names)
+        self.classes = source.classes
+
+
+def _plugins(tree: ast.Module, path: Path, root: Path):
+    """The fixtures a file has from modules of the project: those of the plugins it names, and those it imports."""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytest_plugins" for t in node.targets):
+            for name in ast.walk(node.value):
+                file = _module_file(name.value, 0, path, root) if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
+                if file:
+                    source = _module_checks(file, root)
+                    yield _Offered(source, source.fixtures)
+        elif isinstance(node, ast.ImportFrom):
+            file = _module_file(node.module or "", node.level, path, root)
+            source = _module_checks(file, root) if file else _NOTHING
+            taken = {(a.asname or a.name): source.fixtures[a.name] for a in node.names if a.name in source.fixtures}
+            taken |= source.fixtures if any(a.name == "*" for a in node.names) else {}
+            if taken:
+                yield _Offered(source, taken)
 
 
 _SUPPORT_DIRS = frozenset({"tests", "test", "testing", "spec", "specs"})
@@ -898,6 +1006,8 @@ def _definition(node_id: str, rel: str, node: ast.FunctionDef | ast.AsyncFunctio
     kinds = _function_assertions(node, helpers)
     if kinds == ("NO_ASSERTION",) and no_raise:
         kinds = ("NO_RAISE_CONTRACT",)
+    elif kinds == ("NO_ASSERTION",) and waits_for_something(node):
+        kinds = ("EXISTENCE_ONLY",)
     dims, error_types, unobserved = negative_path_evidence(node)
     return TestDefinition(node_id, rel, node.name, kinds, all(kind in _WEAK for kind in kinds), dims, error_types, unobserved,
                           error_fields(node), rejects_construction(node))

@@ -29,7 +29,7 @@ FALSE_GREEN_SMELLS = {
     "SNAPSHOT_ONLY": "the only oracle is a snapshot, which an update accepts without review",
     "NO_OP_ASSERTION": "an expected exception is created and never entered, or a mock check is referenced but never called, or "
                        "misspelled so that the mock answers it with a new attribute: it checks nothing",
-    "VACUOUS_ASSERTION": "the assertion holds for any code: an empty collection is a subset of everything",
+    "VACUOUS_ASSERTION": "the assertion holds for any code: an empty collection is a subset of everything, and a matcher that accepts anything cannot fail",
     "MOCKED_SUBJECT": "the test replaces the function it then calls and checks: the double answers, not the code under test",
     "SELF_REFERENTIAL_ORACLE": "the expected value is computed by the same call as the actual one: the test passes whatever "
                                "the code returns",

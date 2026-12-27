@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Checks made with REST-assured and Spring's `WebTestClient` were not read.** `.then().statusCode(200).body("total", equalTo(3))`, the Kotlin `Then { }` block, `expectStatus()`, `expectHeader()` and `expectBody()` are read, and a status alone is told apart from a value. In REST-assured's own tests (2,374), 1,048 looked unchecked; now 64 do.
+- **Screenshot tests in Kotlin and Java looked like tests without a check.** Roborazzi, Paparazzi, Dropshots, Shot, Selfie and AndroidX comparisons count as `SNAPSHOT`; a test with nothing else is reported as `SNAPSHOT_ONLY`, as in JavaScript. Recording a GIF or a video compares nothing and does not count.
+- **An object a function returns was not followed.** `const cart = await createCart()`, `val cart = createCart()`, `cart.checkout().checkDone()` and a pytest fixture that hands over a function now lead to the class, from the `return` or the declared type, in Python, JavaScript, Kotlin and Java. A function that only hands back functions that assert no longer counts as a check itself.
+- **Page objects imported through an alias of `tsconfig.json` or `jsconfig.json` were not found.** `paths`, `baseUrl`, `extends` and `references` are read. Product modules behind an alias still do not count.
+- **Helpers in the main sources of a Gradle or Maven module made for tests** (`core/screenshot-testing`, `e2e-tests`) are followed when the file uses a test library. Those of a product module are not.
+- **A fake that only checks its own argument counted as a check.** `def advance(self, t): assert t >= 0; self.now += t` states what it needs of the test, in Python, JavaScript, Kotlin and Java. A helper that asserts a result and hands it back still counts.
+
 ## [1.6.0] — 2026-12-26 — Checks wherever they are written
 
 [Release notes](docs/releases/v1.6.0.md). Merged through PR #76.

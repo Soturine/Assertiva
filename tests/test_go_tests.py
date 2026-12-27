@@ -103,6 +103,33 @@ def test_a_go_boolean_is_a_value_unless_it_only_says_that_something_is_there(tmp
     assert one(tmp_path, statements).oracles[-1:] == (oracle,)
 
 
+# A set holds nothing but its members, so belonging to it is the whole check, as in `Contains`; so is being one of the names
+# a test expects. In any other map the value was there to be looked at.
+@pytest.mark.parametrize("before, lookup, oracle", [
+    ("seen := map[string]struct{}{}", "seen[name]", "VALUE"), ("seen := make(map[string]struct{}, 2)", "seen[\"pen\"]", "VALUE"),
+    ("var seen map[[2]int]struct{}", "seen[[2]int{1, 2}]", "VALUE"), ("seen := names{}", "seen[name]", "VALUE"),
+    ("", "tt.members[name]", "VALUE"), ("", "wantNames[name]", "VALUE"), ("", "tt.expected[name]", "VALUE"), ("", "expected[tt.name][name]", "VALUE"),
+    ("items := map[string]Item{}", "items[name]", "EXISTENCE"), ("nameSet := map[string]Item{}", "nameSet[name]", "EXISTENCE"),
+    ("groups := map[string]map[string]struct{}{}", "groups[name]", "EXISTENCE"), ("rows := []map[string]struct{}{}", "rows[0][name]", "EXISTENCE"),
+    ("roots := map[string]struct {\n\tName string\n}{}", "roots[name]", "EXISTENCE"), ("", "unexpected[name]", "EXISTENCE"),
+])
+def test_belonging_to_a_set_is_a_check_and_being_in_a_map_is_not(tmp_path, before, lookup, oracle):
+    body = f"type names map[string]struct{{}}\n\ntype row struct {{\n\tmembers map[string]struct{{}}\n}}\n\nfunc TestIt(t *testing.T) {{\n{before}\n" \
+           f"\tif _, ok := {lookup}; !ok {{\n\t\tt.Fatal(name)\n\t}}\n}}\n"
+    assert facts(tmp_path, body)["TestIt"].oracles == (oracle,)
+
+
+def test_the_same_name_can_be_a_set_in_one_test_and_a_map_in_another(tmp_path):
+    test = "func Test%s(t *testing.T) {\n\tseen := map[string]%s{}\n\t_, ok := seen[\"pen\"]\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n\n"
+    found = facts(tmp_path, test % ("A", "struct{}") + test % ("B", "Item"))
+    assert (found["TestA"].oracles, found["TestB"].oracles) == (("VALUE",), ("EXISTENCE",))
+    unknown = "func Test%s(t *testing.T) {\n%s\t_, ok := seen[\"pen\"]\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n\n"
+    found = facts(tmp_path, test % ("A", "struct{}") + unknown % ("B", "\tseen := load()\n") + unknown % ("C", "") + unknown % ("D", "\tseen := map[int]struct{}{}\n\tseen = load()\n"))
+    assert [found[f"Test{x}"].oracles for x in "ABCD"] == [("VALUE",), ("EXISTENCE",), ("EXISTENCE",), ("EXISTENCE",)]
+    found = facts(tmp_path, "var seen = map[string]struct{}{}\n\n" + unknown % ("A", ""))
+    assert found["TestA"].oracles == ("VALUE",)
+
+
 def test_a_name_is_read_where_it_was_last_given_a_value(tmp_path):
     found = facts(tmp_path, "func TestA(t *testing.T) {\n\t_, ok := items[1]\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n\n"
                             "func TestB(t *testing.T) {\n\tif ok, why := Same(1, 2); !ok {\n\t\tt.Fatal(why)\n\t}\n}\n\n"

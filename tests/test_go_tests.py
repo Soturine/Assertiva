@@ -352,3 +352,14 @@ def test_a_failure_after_the_call_that_must_panic(tmp_path):
 def test_cases_made_by_a_function_of_the_tests_are_not_a_result(tmp_path):
     fact = one(tmp_path, "for _, c := range longCases() {\n\tif Add(c, 0) != c {\n\t\tt.Error(c)\n\t}\n}", more_test="package shop\n\nfunc longCases() []int {\n\treturn []int{1}\n}\n")
     assert fact.smells == ()
+
+
+def test_a_comparison_of_gotest_tools_is_read_through_the_assertion_that_uses_it(tmp_path):
+    imports = '"gotest.tools/v3/assert";is "gotest.tools/v3/assert/cmp"'
+    assert one(tmp_path, "assert.Check(t, is.Equal(got, nil))", imports).oracles == ("VALUE",)
+    assert one(tmp_path, "assert.Check(t, is.Equal(got, 3))\n\tassert.Assert(t, is.Len(items, 2))", imports).assertions == 2
+    assert one(tmp_path, "ok := is.Equal(got, nil)\n\t_ = ok", imports).assertions == 0  # compared, and nothing asserted
+
+
+def test_an_assertion_without_all_its_arguments_does_not_end_the_audit(tmp_path):
+    one(tmp_path, "assert.NotEqual(t, nil)\n\tassert.Equal(t)\n\tassert.Equal(t, nil)", '"github.com/stretchr/testify/assert"')

@@ -219,7 +219,7 @@ class _Reader:
         self.file, self.source, self.suites = file, file.source, suites
         self.assertions: dict[str, tuple[str, bool]] = {}  # name -> (library, whether the first argument is t)
         for name, path in file.imports.items():
-            kind = next((k for part, k in _LIBRARIES if part in path), "gotest" if re.search(r"gotest\.tools/(?:v\d+/)?assert", path) else None)
+            kind = next((k for part, k in _LIBRARIES if part in path), "gotest" if re.search(r"gotest\.tools/(?:v\d+/)?assert$", path) else None)
             if kind:
                 self.assertions[name] = (kind, True)
         self.dotted = next((self.assertions.pop(name)[0] for name in [*self.assertions] if "/" in name), None)  # `. "…/assert"`
@@ -489,7 +489,7 @@ class _Reader:
         if rule == "BROAD_ERROR" and kind == "gotest" and len(args) > 1:
             rule = "SPECIFIC_ERROR"  # gotest.tools compares the message
         smell = None
-        if rule == "VALUE" and "nil" in texts[:2]:
+        if rule == "VALUE" and len(texts) > 1 and "nil" in texts[:2]:
             other = texts[1] if texts[0] == "nil" else texts[0]
             if word.startswith("not"):
                 rule = "BROAD_ERROR" if _ERROR_NAME.match(other) or "Err" in other else "EXISTENCE"

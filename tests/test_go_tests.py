@@ -70,13 +70,59 @@ def test_the_reader_agrees_with_the_ground_truth():
     ("if response.StatusCode != http.StatusOK {\n\tt.Fatal(response.Status)\n}", "STATUS_ONLY"),
     ("if w.Code != 404 {\n\tt.Fatal(w.Code)\n}", "STATUS_ONLY"),
     ("if item == nil {\n\tt.Fatal(\"no item\")\n}", "EXISTENCE"),
-    ("if !store.Has(\"pen\") {\n\tt.Fatal(\"no pen\")\n}", "TRUTHY"),
+    ("if !store.Has(\"pen\") {\n\tt.Fatal(\"no pen\")\n}", "VALUE"),
     ("switch got := Kind(); got {\ncase \"pen\":\ndefault:\n\tt.Fatal(got)\n}", "VALUE"),
     ("select {\ncase <-done:\ncase <-time.After(time.Second):\n\tt.Fatal(\"timeout\")\n}", "EXISTENCE"),
     ("defer func() {\n\tif recover() == nil {\n\t\tt.Error(\"no panic\")\n\t}\n}()\nSave()", "BROAD_ERROR"),
 ])
 def test_the_condition_before_a_failure_says_what_is_checked(tmp_path, statements, oracle):
     assert one(tmp_path, statements).oracles == (oracle,)
+
+
+# A Go condition is a `bool` and nothing else: `if !closed` compares with one of its two values, it does not ask whether
+# something is there. What stays weak is the second result that only says so, with the first one never looked at.
+@pytest.mark.parametrize("statements, oracle", [
+    ("if !door.Closed() {\n\tt.Fatal(\"open\")\n}", "VALUE"),
+    ("called := false\nRun(func() { called = true })\nif !called {\n\tt.Fatal(\"not called\")\n}", "VALUE"),
+    ("if w.Code != 200 || !routed {\n\tt.Fatal(w.Code)\n}", "VALUE"),
+    ("_, ok := cache.Get(\"pen\")\nif !ok {\n\tt.Fatal(\"no pen\")\n}", "EXISTENCE"),
+    ("if _, found := cache.Get(\"pen\"); !found {\n\tt.Fatal(\"no pen\")\n}", "EXISTENCE"),
+    ("item, ok := items[\"pen\"]\nif !ok {\n\tt.Fatal(item)\n}", "EXISTENCE"),
+    ("_, isPen := item.(*Pen)\nif !isPen {\n\tt.Fatal(item)\n}", "EXISTENCE"),
+    ("_, ok := cache.Get(\"pen\")\nif ok {\n\tt.Fatal(\"still there\")\n}", "VALUE"),  # absent: nothing else to look at
+    ("item, ok := items[\"pen\"]\nif !ok || item.Price != 3 {\n\tt.Fatal(item)\n}", "VALUE"),
+    ("n, closed := door.State()\nif !closed {\n\tt.Fatal(n)\n}", "VALUE"),
+    ("ok := door.Lock()\nif !ok {\n\tt.Fatal(\"open\")\n}", "VALUE"),
+    # a flag that only says when the check applies is not the check
+    ("err := Save()\nif !tt.wantErr && err != nil {\n\tt.Fatal(err)\n}", "NO_ERROR"),
+    ("err := Save()\nif tt.strict && w.Code != 200 {\n\tt.Fatal(w.Code)\n}", "STATUS_ONLY"),
+    ("err := Save()\nif err != nil {\n\tif !tt.shouldErr {\n\t\tt.Fatal(err)\n\t}\n} else if tt.shouldErr {\n\tt.Fatal(\"no error\")\n}", "BROAD_ERROR"),
+    ("if true {\n\tt.Fatal(\"never\")\n}", "TRUTHY"),
+])
+def test_a_go_boolean_is_a_value_unless_it_only_says_that_something_is_there(tmp_path, statements, oracle):
+    assert one(tmp_path, statements).oracles[-1:] == (oracle,)
+
+
+def test_a_name_is_read_where_it_was_last_given_a_value(tmp_path):
+    found = facts(tmp_path, "func TestA(t *testing.T) {\n\t_, ok := items[1]\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n\n"
+                            "func TestB(t *testing.T) {\n\tif ok, why := Same(1, 2); !ok {\n\t\tt.Fatal(why)\n\t}\n}\n\n"
+                            "func TestC(t *testing.T) {\n\tif !ok {\n\t\tt.Fatal(1)\n\t}\n}\n")
+    assert [found[f"Test{x}"].oracles for x in "ABC"] == [("EXISTENCE",), ("VALUE",), ("VALUE",)]
+
+
+@pytest.mark.parametrize("statements, imports, oracle", [
+    ("_, ok := cache.Get(1)\nassert.True(t, ok)", TESTIFY, "EXISTENCE"), ("_, ok := cache.Get(1)\nassert.False(t, ok)", TESTIFY, "VALUE"),
+    ("assert.Truef(t, door.Closed(), \"open\")", TESTIFY, "VALUE"), ("assert.True(t, true)", TESTIFY, "TRUTHY"),
+    ("assert.Eventually(t, func() bool { return door.Closed() }, time.Second, time.Millisecond)", TESTIFY, "VALUE"),
+    ("c := qt.New(t)\n_, ok := cache.Get(1)\nc.Assert(ok, qt.IsTrue)", 'qt "github.com/frankban/quicktest"', "EXISTENCE"),
+    ("c := qt.New(t)\nc.Assert(door.Closed(), qt.IsFalse)", 'qt "github.com/frankban/quicktest"', "VALUE"),
+    ("Expect(door.Closed()).To(BeTrue())", '. "github.com/onsi/gomega"', "VALUE"),
+    ("_, ok := cache.Get(1)\nExpect(ok).To(BeTrue())", '. "github.com/onsi/gomega"', "EXISTENCE"),
+    ("_, ok := cache.Get(1)\nExpect(ok).To(BeFalse())", '. "github.com/onsi/gomega"', "VALUE"),
+    ("Eventually(done).Should(BeClosed())", '. "github.com/onsi/gomega"', "VALUE"),
+])
+def test_the_libraries_read_a_boolean_the_same_way(tmp_path, statements, imports, oracle):
+    assert one(tmp_path, statements, imports).oracles == (oracle,)
 
 
 def test_a_check_of_the_error_does_not_hide_the_check_of_the_value(tmp_path):
@@ -108,7 +154,7 @@ def test_what_is_and_is_not_a_test(tmp_path):
     ("assert.JSONEq(t, want, got)", "VALUE"), ("assert.NoError(t, err)", "NO_ERROR"), ("require.Nil(t, err)", "NO_ERROR"),
     ("assert.Error(t, err)", "BROAD_ERROR"), ("assert.ErrorIs(t, err, ErrFull)", "SPECIFIC_ERROR"),
     ("assert.EqualError(t, err, \"full\")", "SPECIFIC_ERROR"), ("assert.ErrorContains(t, err, \"full\")", "SPECIFIC_ERROR"),
-    ("assert.NotNil(t, item)", "EXISTENCE"), ("assert.Nil(t, item)", "VALUE"), ("assert.True(t, ok)", "TRUTHY"),
+    ("assert.NotNil(t, item)", "EXISTENCE"), ("assert.Nil(t, item)", "VALUE"), ("assert.True(t, cart.Empty())", "VALUE"),
     ("assert.True(t, a > b)", "VALUE"), ("assert.Equal(t, http.StatusOK, w.Code)", "STATUS_ONLY"), ("assert.Equal(t, 200, w.Code)", "STATUS_ONLY"),
     ("assert.Panics(t, func() { Save() })", "BROAD_ERROR"), ("assert.PanicsWithValue(t, \"full\", func() { Save() })", "SPECIFIC_ERROR"),
     ("store.AssertExpectations(t)", "INTERACTION"), ("store.AssertCalled(t, \"Save\", 1)", "INTERACTION"),

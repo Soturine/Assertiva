@@ -159,6 +159,22 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 | Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
 | What C++, PHP and Ruby tests check | not read | a project where a weak test of these languages mattered |
 | Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
-| Go booleans read as truthiness | known false alarm | corrected with labels that are not the ones above |
+| Go booleans read as truthiness | corrected after 1.9.0, see below | a set (`_, ok := expected[name]`) is still read as presence only |
 | Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
 | `go test -race` and `-fuzz` run by the engine | left to the agent | feedback that the agent's run was not enough |
+
+## Go booleans, after 1.9.0
+
+The rule was written from the language and from the 14 projects of G-01, not from the six of the evaluation above. It was then
+checked on five projects not used before (viper `15bdf58`, golang-lru `2bb2909`, logrus `1c35db3`, btree `aeba20f`, websocket
+`e064f32`): 40 of the 185 checks that 1.9.0 called truthiness, drawn with a fixed seed and labelled from the source before the
+new answer was seen.
+
+| | Result |
+| --- | --- |
+| labels that agree | 39 of 39; one was ambiguous and is not counted |
+| tests with only weak checks in the 14 projects (7,257 tests) | 1,056 before, 774 after |
+| the same in the five new ones (393 tests) | 35 before, 26 after |
+| tests or checks that appeared or were lost | none |
+
+The labels are by the author of the rule: blind, not independent. The table of the evaluation above keeps the numbers of 1.9.0.

@@ -202,6 +202,7 @@ def releases() -> list[dict]:
 _LEVEL = {  # README's word for how far the support goes -> (class, pt, en)
     "SUPPORTED": ("runs", "Executa", "Runs it"), "IMPORT_ONLY": ("reads", "Lê o resultado", "Reads the results"),
     "DECLARED": ("reads", "Lê a configuração", "Reads the configuration"), "AGENT_EXTERNAL": ("agent", "Pelo agente", "Through the agent"),
+    "NAMED": ("none", "Aponta os testes, não roda", "Names the tests, does not run them"),
     "UNKNOWN": ("none", "Só resultados importados", "Imported results only"), "NOT_IMPLEMENTED": ("none", "Ainda não", "Not yet"),
 }
 _ROW_PT = {  # rows whose README wording is not just names; a new row shows in English until it is added here
@@ -209,8 +210,13 @@ _ROW_PT = {  # rows whose README wording is not just names; a new row shows in E
     "Python mutation (Cosmic Ray, including --mutate-tests)": "Mutação em Python (Cosmic Ray, com escolha de testes)",
     "JVM: Maven (Surefire/Failsafe), PIT via Maven; Gradle (Kotlin/Java/Android local tests)": "JVM: Maven (Surefire/Failsafe), PIT pelo Maven e Gradle (Kotlin, Java e testes locais de Android)",
     "PIT through Gradle": "PIT pelo Gradle",
-    "JUnit XML, CTRF, Allure, mutation reports, coverage reports, Pact, axe-core": "JUnit XML, CTRF, Allure, relatórios de mutação e de cobertura, Pact e axe-core",
+    "JUnit XML, TRX, CTRF, Allure, mutation reports, coverage reports, Pact, axe-core": "JUnit XML, TRX, CTRF, Allure, relatórios de mutação e de cobertura, Pact e axe-core",
     "CI providers (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit, package scripts": "CI (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit e scripts do package.json",
+    "Go: go test in every module, tests read, change-based selection, Gremlins, preparation with consent": "Go: go test em cada módulo, leitura dos testes, seleção por mudança, Gremlins e preparação com consentimento",
+    ".NET: dotnet test (xUnit, NUnit, MSTest), C# tests read, TRX imported": ".NET: dotnet test (xUnit, NUnit e MSTest), leitura dos testes C# e importação de TRX",
+    "Rust: cargo test, tests read": "Rust: cargo test e leitura dos testes",
+    "C and C++ (CTest), PHP (PHPUnit), Ruby (RSpec)": "C e C++ (CTest), PHP (PHPUnit) e Ruby (RSpec)",
+    "Elixir, Dart/Flutter, Swift, Scala (sbt), shell, Minitest, Pest and others": "Elixir, Dart/Flutter, Swift, Scala (sbt), shell, Minitest, Pest e outros",
 }
 
 

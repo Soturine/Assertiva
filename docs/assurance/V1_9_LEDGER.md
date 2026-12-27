@@ -78,8 +78,9 @@ which finds the project from its own real address, and the packages of an npm, p
 | L-02 | npm workspace, `node --test`, a fault in the copy's `packages/core` | PASS (since the first Node runner) | FAIL |
 | L-03 | the same package imported as built (`dist`, ignored by Git) | control `SURVIVED` | control `INVALID`, and the package is named |
 | L-04 | a package that the compared state does not have | borrowed from the project | absent, as in that state |
+| L-05 | StrykerJS 10.0.0 with Jest, five mutants in `packages/core` | error, "No tests were executed" | 5 detected |
 
-Who was affected: negative controls, `improve` and StrykerJS in such projects. A plain audit was not: its copy equals the
+Who was affected: negative controls and `improve` in such projects. A plain audit was not: its copy equals the
 project. Left: an installed third-party package that imports one of the project's own still gets the original; Python
 imports have their own check (`source_identity`).
 

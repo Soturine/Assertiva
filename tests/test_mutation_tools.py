@@ -19,7 +19,7 @@ from assertiva.adapters import stryker
 from assertiva.adapters.mutation import mutation_tools, run_mutation_tool
 from assertiva.workspace import link_installed, tree_fingerprint
 
-from conftest import write
+from conftest import git, write
 
 JS = Path(__file__).parent / "fixtures" / "js-stryker"
 
@@ -123,6 +123,32 @@ def test_stryker_proves_the_protection_a_strengthened_jest_test_adds(tmp_path, c
 
     cli.main(["improve", str(root), "--discard"])
     assert tree_fingerprint(root) == before
+
+
+@pytest.mark.integration
+def test_stryker_mutates_the_package_of_a_workspace_that_the_tests_import(tmp_path):
+    """The tests reach it through node_modules: Stryker's own sandbox would run them on the code without the mutant."""
+    from assertiva.models import MutantStatus
+    from assertiva.workspace import _make_link
+
+    _stryker_ready()
+    root = tmp_path / "project"
+    manifest = json.loads((JS / "package.json").read_text(encoding="utf-8"))
+    write(root / "package.json", json.dumps({**manifest, "workspaces": ["packages/*"]}))
+    write(root / "packages/core/package.json", '{"name": "@own/core", "version": "1.0.0", "main": "index.js"}')
+    code = "exports.fee = (t) => (t >= 100 ? 0 : 9);\n"
+    write(root / "packages/core/index.js", code)
+    write(root / "__tests__/fee.test.js", "const { fee } = require('@own/core');\n"
+          "test('fee', () => { expect([99, 100, 101].map(fee)).toEqual([9, 0, 0]); });\n")
+    write(root / ".gitignore", "node_modules/\n")
+    link_installed(root, JS, ["node_modules"], local_only=(".cache",))
+    (root / "node_modules/@own").mkdir()
+    assert _make_link(root / "node_modules/@own/core", root / "packages/core", True)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    run = stryker.run(root, ["packages/core/index.js"])
+    assert run.error is None and run.mutants and {m.status for m in run.mutants} == {MutantStatus.KILLED}
+    assert run.config["in_place"] is True and (root / "packages/core/index.js").read_text(encoding="utf-8") == code
 
 
 @pytest.mark.integration

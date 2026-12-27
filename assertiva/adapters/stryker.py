@@ -15,7 +15,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from assertiva.adapters.node_caches import NODE_TOOL_CACHE_ENTRIES
+from assertiva.adapters.node_caches import NODE_TOOL_CACHE_ENTRIES, NodeProject
 from assertiva.models import MutationRun
 from assertiva.process import execution_refusal, run_command
 
@@ -110,7 +110,12 @@ def run(state_root: str | Path, targets: list[str], origin: str | Path | None = 
         tmp = Path(tmp)
         copy = snapshot(state_root, tmp / "state")
         try:
-            link_installed(copy, origin, ["node_modules"], NODE_TOOL_CACHE_ENTRIES)  # linked, never copied; caches stay in the copy
+            packages = NodeProject().dependency_folders(copy)
+            # linked, never copied; caches stay in the copy
+            link_installed(copy, origin, ["node_modules", *(f"{p}/node_modules" for p in packages)], NODE_TOOL_CACHE_ENTRIES)
+            # tests reach a package of the workspace through node_modules, so through a link out of the sandbox
+            # StrykerJS would make inside this copy: there the mutants are put in the copy itself
+            in_place = any(t.startswith(f"{p}/") for t in targets for p in packages)
             in_copy = {t: reason for t in targets if (reason := unsafe_target(copy, t))}
             if in_copy:
                 result.error = "mutation targets are not plain files in the copy: " + "; ".join(f"{t}: {why}" for t, why in in_copy.items())
@@ -122,12 +127,12 @@ def run(state_root: str | Path, targets: list[str], origin: str | Path | None = 
                       "testRunner": runner, "plugins": [_RUNNERS[runner]], "mutate": list(targets),
                       "reporters": ["json"], "jsonReporter": {"fileName": str(report)}, "disableBail": True,
                       "incremental": False, "concurrency": 2, "tempDirName": ".stryker-tmp", "timeoutMS": 30000,
-                      "cleanTempDir": "always"}
+                      "cleanTempDir": "always", "inPlace": in_place}
             config_file = tmp / "stryker.assertiva.json"
             config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
             command = [node_executable(), str(copy / "node_modules" / "@stryker-mutator" / "core" / "bin" / "stryker.js"), "run", str(config_file)]
             result.config = {"test_runner": runner, "disableBail": True, "incremental": False, "concurrency": 2,
-                             "timeout_ms": 30000, "project_config": own.get("name")}
+                             "timeout_ms": 30000, "project_config": own.get("name"), "in_place": in_place}
             if own.get("ignored"):
                 result.limitations.append(own["ignored"])
             executed = run_command(command, copy, timeout_s=timeout_s, output_limit=1 << 20)

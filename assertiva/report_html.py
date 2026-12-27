@@ -481,6 +481,7 @@ _SHORT_FIXED = {
     "preview/deployment behavior: no authorized non-production preview adapter": "short.preview",
 }
 _SHORT_MATRIX = re.compile(r"(\S+) (\S+): (.+), not executed")
+_SHORT_OUTCOMES = re.compile(r"test outcomes of (\S+): no result to rely on \(\w+\), so they are UNKNOWN")
 _SHORT_SUITE = re.compile(r"full-suite outcome: (\d+) mapped test files were not run")
 
 
@@ -495,6 +496,9 @@ def _short_unknown(item: str, report: dict) -> Pair:
     m = _SHORT_MATRIX.fullmatch(item)
     if m:
         return pair_of("short.matrix", adapter=m.group(1), dimension=m.group(2))
+    m = _SHORT_OUTCOMES.fullmatch(item)
+    if m:
+        return pair_of("short.outcomes", adapter=m.group(1))
     m = _SHORT_SUITE.fullmatch(item)
     if m:
         return pair_of("short.full_suite", n=int(m.group(1)))

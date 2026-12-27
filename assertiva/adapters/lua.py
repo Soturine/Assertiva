@@ -10,11 +10,12 @@ file and in the test-support modules it requires; nothing runs here.
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from assertiva.effectiveness import TestFacts
+
+from .lexical import Check, Source, between, blank, inside, outermost, pair
 
 LIMITS = [
     "Lua tests (Busted, plenary, LuaUnit) are read lexically: helper functions are followed in the same file and in the "
@@ -63,84 +64,25 @@ _TYPES = frozenset("table string number boolean function userdata thread corouti
 _ERROR_DETAIL = frozenset("match matches msg message like".split())
 
 
-@dataclass
-class _Source:
-    raw: str
-    code: str  # the same length, with comments and the text of strings blanked
-    pairs: dict[int, int] = field(default_factory=dict)  # where each block or bracket opens: where it ends
-
-    def end(self, start: int) -> int | None:
-        return self.pairs.get(start)
-
-
-@dataclass(frozen=True)
-class _Check:
-    start: int
-    end: int
-    oracle: str
-    surface: str
-    text: str
-    smell: str | None = None
-    setup: bool = False  # `local f = assert(io.open(p))`: a precondition of the test when it checks something else
-
-
-def _source(raw: str) -> _Source:
-    def blank(match: re.Match) -> str:
+def _source(raw: str) -> Source:
+    def hide(match: re.Match) -> str:
         text = match.group()
         if text.startswith("--"):
-            return re.sub(r"[^\n]", " ", text)
+            return blank(text)
         edge = len(match.group("s")) + 2 if text.startswith("[") else 1
-        return text[:edge] + re.sub(r"[^\n]", " ", text[edge:-edge]) + text[-edge:] if len(text) >= 2 * edge else text
+        return text[:edge] + blank(text[edge:-edge]) + text[-edge:] if len(text) >= 2 * edge else text
 
-    source = _Source(raw, _BLANK.sub(blank, raw))
-    stack: list[tuple[str, int]] = []
-    for match in _PAIRED.finditer(source.code):
-        token = match.group()
-        if token not in _CLOSES:
-            stack.append((token, match.start()))
-        elif stack and stack[-1][0] in _CLOSES[token]:
-            source.pairs[stack.pop()[1]] = match.end()
-    return source
+    return pair(raw, _BLANK.sub(hide, raw), _PAIRED, _CLOSES)
 
 
-def _outside(source: _Source, pattern: re.Pattern, start: int, end: int):
-    """Matches of ``pattern`` between ``start`` and ``end`` that are not inside a nested bracket or block."""
-    at = start
-    while at < end:
-        found = pattern.search(source.code, at, end)
-        opened = _PAIRED.search(source.code, at, found.start() if found else end)
-        if opened:
-            at = max(source.end(opened.start()) or opened.end(), opened.end())
-        elif found:
-            yield found
-            at = found.end()
-        else:
-            return
-
-
-_COMMA = re.compile(",")
-
-
-def _split(source: _Source, start: int, end: int) -> list[tuple[int, int]]:
-    """The arguments between two positions, as positions without the surrounding spaces."""
-    if not source.code[start:end].strip():
-        return []
-    cuts = [start, *(m.end() for m in _outside(source, _COMMA, start, end)), end + 1]
-    out = []
-    for a, b in zip(cuts, cuts[1:]):
-        text = source.raw[a:b - 1]
-        out.append((a + len(text) - len(text.lstrip()), a + len(text.rstrip())))
-    return out
-
-
-def _arguments(source: _Source, at: int) -> tuple[list[tuple[int, int]], int] | None:
+def _arguments(source: Source, at: int) -> tuple[list[tuple[int, int]], int] | None:
     """The arguments of the call whose arguments start at ``at`` (`(a, b)`, `"text"`, `[[text]]`, `{…}`), and its end."""
     char = source.code[at:at + 1]
     if char in ("(", "{"):
         end = source.end(at)
         if end is None:
             return None
-        return (_split(source, at + 1, end - 1) if char == "(" else [(at, end)]), end
+        return (source.split(at + 1, end - 1) if char == "(" else [(at, end)]), end
     if char and char in "\"'" or re.compile(r"\[=*\[").match(source.code, at):
         text = _BLANK.match(source.raw, at)
         return ([(at, text.end())], text.end()) if text else None
@@ -151,7 +93,7 @@ def _words(name: str) -> list[str]:
     return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)]
 
 
-def _oracle(source: _Source, words: list[str], args: list[tuple[int, int]], unit: bool) -> tuple[str, str]:
+def _oracle(source: Source, words: list[str], args: list[tuple[int, int]], unit: bool) -> tuple[str, str]:
     """(oracle, surface) of a check from the words that name it."""
     texts = [source.raw[a:b] for a, b in args]
     negated = bool({"not", "no"} & set(words))
@@ -165,7 +107,7 @@ def _oracle(source: _Source, words: list[str], args: list[tuple[int, int]], unit
         return "STATUS_ONLY", "RESPONSE_STATUS"
     surface = "RESPONSE_BODY" if any(re.search(r"\bbody\b", source.code[a:b]) for a, b in args) else "RETURN"
     if said & {"truthy", "falsy", "eval"}:
-        compared = args and next(_outside(source, _COMPARES, *args[0]), None)
+        compared = args and next(source.outside(_COMPARES, *args[0]), None)
         return "VALUE" if compared else "TRUTHY", surface
     if said == {"nil"}:
         return "EXISTENCE" if negated else "VALUE", surface
@@ -176,7 +118,7 @@ def _oracle(source: _Source, words: list[str], args: list[tuple[int, int]], unit
     return "HELPER", surface
 
 
-def _fixed(source: _Source, words: list[str], args: list[tuple[int, int]]) -> str | None:
+def _fixed(source: Source, words: list[str], args: list[tuple[int, int]]) -> str | None:
     """A check whose result does not depend on the code: a value compared with itself, or a constant checked."""
     from .test_facts import DETERMINISM_CHECK
 
@@ -191,7 +133,7 @@ def _fixed(source: _Source, words: list[str], args: list[tuple[int, int]]) -> st
     return "TAUTOLOGY" if said & {"true", "truthy"} and texts[0] == "true" else None
 
 
-def _luassert(source: _Source, match: re.Match, chain: str | None = None) -> _Check | None:
+def _luassert(source: Source, match: re.Match, chain: str | None = None) -> Check | None:
     """The check that starts at `assert`: `assert.is_true(x)`, `assert.spy(s).was.called_with(1)`, `assert(x == 1)`.
     ``chain`` gives the words of a name that stands for one (`local eq = assert.are.same`)."""
     code, start = source.code, match.start()
@@ -223,21 +165,21 @@ def _luassert(source: _Source, match: re.Match, chain: str | None = None) -> _Ch
     if words == ["fail"]:
         return None
     if first in ("spy", "stub", "mock"):
-        return _Check(start, at, "INTERACTION", "INTERACTION", text)
+        return Check(start, at, "INTERACTION", "INTERACTION", text)
     if words:
         oracle, surface = _oracle(source, words, args, unit=False)
-        return _Check(start, at, oracle, surface, text, _fixed(source, words, args))
+        return Check(start, at, oracle, surface, text, _fixed(source, words, args))
     value = source.raw[slice(*args[0])] if args else ""
     if not value or value in ("false", "nil"):
         return None  # `assert(false, "unreachable")` marks a branch, it does not check a value
     before = code[max(0, start - 40):start].rstrip()
     used = before.endswith(("=", "(", ",", "{")) or re.search(r"\breturn$", before) or bool(re.match(r"\s*[:.\[]", code[at:at + 40]))
-    compared = next(_outside(source, _COMPARES, *args[0]), None)
-    return _Check(start, at, "VALUE" if compared else "TRUTHY", "RETURN", text, "TAUTOLOGY" if value == "true" else None,
+    compared = next(source.outside(_COMPARES, *args[0]), None)
+    return Check(start, at, "VALUE" if compared else "TRUTHY", "RETURN", text, "TAUTOLOGY" if value == "true" else None,
                   setup=bool(used) and not compared)
 
 
-def _checks(source: _Source, unit: bool) -> list[_Check]:
+def _checks(source: Source, unit: bool) -> list[Check]:
     found = [_luassert(source, m) for m in _ASSERT.finditer(source.code)]
     for alias in _ALIAS.finditer(source.code):
         for call in re.finditer(rf"(?<![\w.:]){re.escape(alias['name'])}(?=\s*[({{\"'])", source.code):
@@ -248,25 +190,12 @@ def _checks(source: _Source, unit: bool) -> list[_Check]:
             if read:
                 words = _words(match["words"])
                 oracle, surface = _oracle(source, words, read[0], unit=True)
-                found.append(_Check(match.start(), read[1], oracle, surface, re.sub(r"\s+", " ", source.raw[match.start():read[1]]),
+                found.append(Check(match.start(), read[1], oracle, surface, re.sub(r"\s+", " ", source.raw[match.start():read[1]]),
                                     _fixed(source, words, read[0])))
-    return _outermost([c for c in found if c])
+    return outermost([c for c in found if c])
 
 
-def _outermost(checks: list[_Check]) -> list[_Check]:
-    """The checks in order, without those inside another: what an expected error's function asserts is part of it."""
-    out: list[_Check] = []
-    for check in sorted(checks, key=lambda c: (c.start, -c.end)):
-        if not (out and check.start < out[-1].end):
-            out.append(check)
-    return out
-
-
-def _between(items: list, starts: list[int], start: int, end: int) -> list:
-    return items[bisect_left(starts, start):bisect_left(starts, end)]
-
-
-def _functions(source: _Source) -> list[tuple[int, int, str, bool]]:
+def _functions(source: Source) -> list[tuple[int, int, str, bool]]:
     """(start, end, name, whether it is local) of the file's named functions, in order."""
     out = []
     for match in _FUNCTION.finditer(source.code):
@@ -282,7 +211,7 @@ def _functions(source: _Source) -> list[tuple[int, int, str, bool]]:
     return out
 
 
-def _helpers(source: _Source, checks: list[_Check], known: set[str], support: bool) -> set[str]:
+def _helpers(source: Source, checks: list[Check], known: set[str], support: bool) -> set[str]:
     """The names of the file's functions that check something, directly or through one another. In a support module a
     plain `assert(f())` usually guards the set-up, so there only a comparison counts."""
     functions = _functions(source)
@@ -334,7 +263,7 @@ class _Project:
                     return rel
         return None
 
-    def required(self, source: _Source) -> set[str]:
+    def required(self, source: Source) -> set[str]:
         """`name.function` for every checking function of the support modules a file requires."""
         out = set()
         for match in _REQUIRE.finditer(source.raw):
@@ -351,7 +280,7 @@ class _Project:
         return self.modules[rel]
 
 
-def _name(source: _Source, start: int, end: int) -> str:
+def _name(source: Source, start: int, end: int) -> str:
     """A test's name as the runner prints it; what is computed appears between braces."""
     parts, at = [], start
     for cut in [*re.finditer(r"\.\.", source.code[start:end]), None]:
@@ -371,12 +300,12 @@ class _Test:
     hooks: tuple[tuple[int, int], ...] = ()
 
 
-def _test_makers(source: _Source, functions: list[tuple[int, int, str, bool]]) -> set[str]:
+def _test_makers(source: Source, functions: list[tuple[int, int, str, bool]]) -> set[str]:
     """The file's functions that make a test named by their argument: `it(title .. " as JSON", fn(…))`."""
     taking: dict[str, list[tuple[int, int, str]]] = {}
     for start, end, name, _ in functions:
         opened = source.code.find("(", start, end)
-        for a, b in _split(source, opened + 1, (source.end(opened) or opened + 1) - 1):
+        for a, b in source.split(opened + 1, (source.end(opened) or opened + 1) - 1):
             taking.setdefault(source.code[a:b], []).append((start, end, name))
     makers = set()
     for match in _BLOCK.finditer(source.code):
@@ -386,7 +315,7 @@ def _test_makers(source: _Source, functions: list[tuple[int, int, str, bool]]) -
     return makers
 
 
-def _busted(source: _Source) -> list[_Test]:
+def _busted(source: Source) -> list[_Test]:
     functions = _functions(source)
     named = {name: (start, end) for start, end, name, _ in functions}
     makers = _test_makers(source, functions)
@@ -419,7 +348,7 @@ def _busted(source: _Source) -> list[_Test]:
     return [_Test(name, start, end, tuple(h for hooks in within for h in hooks)) for name, start, end, within in found]
 
 
-def _luaunit(source: _Source) -> list[_Test]:
+def _luaunit(source: Source) -> list[_Test]:
     return [_Test(name.replace(":", "."), start, end) for start, end, name, local in _functions(source)
             if not local and _UNIT_TEST.fullmatch(name)]
 
@@ -431,7 +360,7 @@ _DO = re.compile(r"\bdo\b")
 _PCALL = re.compile(r"(?<![\w.:])x?pcall\s*(?=\()")
 
 
-def _may_not_run(source: _Source, test: _Test, checks: list[_Check]) -> str | None:
+def _may_not_run(source: Source, test: _Test, checks: list[Check]) -> str | None:
     """The smell of a test whose every check sits in an `if` that has a branch without one: over a loop's cases it is a
     filter. What a wait's function decides is not one: the wait goes on until the check ran."""
     starts = [c.start for c in checks]
@@ -439,58 +368,54 @@ def _may_not_run(source: _Source, test: _Test, checks: list[_Check]) -> str | No
     partial = []
     for match in _IF.finditer(source.code, test.start, test.end):
         end = source.end(match.start())
-        if end and _between(checks, starts, match.end(), end) and not _inside(match.start(), waits):
-            branches = list(_outside(source, _BRANCH, match.end(), end - 3))
+        if end and between(checks, starts, match.end(), end) and not inside(match.start(), waits):
+            branches = list(source.outside(_BRANCH, match.end(), end - 3))
             cuts = [match.end(), *(b.end() for b in branches), end]
             complete = any(b.group() == "else" for b in branches)
-            if not complete or not all(_between(checks, starts, a, b) for a, b in zip(cuts, cuts[1:])):
+            if not complete or not all(between(checks, starts, a, b) for a, b in zip(cuts, cuts[1:])):
                 partial.append((match.start(), end))
-    if not partial or not all(_inside(c.start, partial) for c in checks):
+    if not partial or not all(inside(c.start, partial) for c in checks):
         return None
     loops = []
     for match in _FOR.finditer(source.code, test.start, test.end):
-        opened = next(_outside(source, _DO, match.end(), test.end), None)
+        opened = next(source.outside(_DO, match.end(), test.end), None)
         if opened and (end := source.end(opened.start())):
             loops.append((opened.start(), end))
-    return "FILTERED_LOOP_ASSERTION" if all(_inside(start, loops) for start, _ in partial) else "CONDITIONAL_ASSERTION"
+    return "FILTERED_LOOP_ASSERTION" if all(inside(start, loops) for start, _ in partial) else "CONDITIONAL_ASSERTION"
 
 
-def _spans(source: _Source, call: re.Pattern, test: _Test) -> list[tuple[int, int]]:
+def _spans(source: Source, call: re.Pattern, test: _Test) -> list[tuple[int, int]]:
     return [(m.end(), end) for m in call.finditer(source.code, test.start, test.end) if (end := source.end(m.end()))]
 
 
-def _inside(position: int, spans: list[tuple[int, int]]) -> bool:
-    return any(start <= position < end for start, end in spans)
-
-
-def _ignored(source: _Source, test: _Test, checks: list[_Check]) -> bool:
+def _ignored(source: Source, test: _Test, checks: list[Check]) -> bool:
     """A check inside a `pcall` whose result nothing reads: its failure stops there."""
     starts = [c.start for c in checks]
     for match in _PCALL.finditer(source.code, test.start, test.end):
         end = source.end(match.end())
         before = source.code[max(test.start, match.start() - 60):match.start()].rstrip()
         read = before.endswith(("=", "(", ",", "{")) or re.search(r"\b(?:return|if|not|and|or|while|until)$", before)
-        if end and not read and _between(checks, starts, match.end(), end):
+        if end and not read and between(checks, starts, match.end(), end):
             return True
     return False
 
 
-def _facts(source: _Source, rel: str, test: _Test, checks: list[_Check], calls: list[re.Match]) -> TestFacts:
+def _facts(source: Source, rel: str, test: _Test, checks: list[Check], calls: list[re.Match]) -> TestFacts:
     from .test_facts import _basis_signals, _determinism_oracles, _level, _norm, _rungs, _time_is_subject
 
     body = source.raw[test.start:test.end]
     code = source.code[test.start:test.end]
     if any(not c.setup for c in checks) or calls:
         checks = [c for c in checks if not c.setup]
-    helpers = [_Check(m.start(), m.end(), "HELPER", "RETURN", m["name"] + "(…)") for m in calls]
-    checks = _outermost([*checks, *helpers])
+    helpers = [Check(m.start(), m.end(), "HELPER", "RETURN", m["name"] + "(…)") for m in calls]
+    checks = outermost([*checks, *helpers])
     smell = _may_not_run(source, test, checks) if checks else None
     if not checks:  # `if not found then assert.fail("…") end` checks its condition
         decided = [span for m in _IF.finditer(source.code, test.start, test.end) if (span := (m.start(), source.end(m.start())))[1]]
-        checks = [_Check(a, b, "GUARD", "RETURN", _norm(source.raw[a:b])) for a, b in decided if any(True for _ in _FAILS.finditer(source.code, a, b))]
-        checks = _outermost(checks)
+        checks = [Check(a, b, "GUARD", "RETURN", _norm(source.raw[a:b])) for a, b in decided if any(True for _ in _FAILS.finditer(source.code, a, b))]
+        checks = outermost(checks)
     if not checks:
-        checks = [_Check(start, end, "EXISTENCE", "STATE", _norm(source.raw[start:end])) for start, end in _spans(source, _WAIT, test)]
+        checks = [Check(start, end, "EXISTENCE", "STATE", _norm(source.raw[start:end])) for start, end in _spans(source, _WAIT, test)]
     oracles, smells = [c.oracle for c in checks], [c.smell for c in checks if c.smell]
     oracles, smells = _determinism_oracles(oracles, smells, len(checks))
     if smell:
@@ -545,5 +470,5 @@ def lua_facts(root: str | Path) -> list[TestFacts]:
         calls = [m for m in _CALL.finditer(source.code) if m["name"] in known and not re.search(r"\bfunction\s+$", source.code[max(0, m.start() - 12):m.start()])]
         called = [m.start() for m in calls]
         rel = path.relative_to(root).as_posix()
-        out += [_facts(source, rel, t, _between(checks, starts, t.start, t.end), _between(calls, called, t.start, t.end)) for t in tests]
+        out += [_facts(source, rel, t, between(checks, starts, t.start, t.end), between(calls, called, t.start, t.end)) for t in tests]
     return out

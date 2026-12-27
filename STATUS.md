@@ -77,6 +77,9 @@ The auditing agent leads (SKILL.md and three references): it starts from the use
 
 ### Adapters
 - **pytest (native + static):** invocation and parameter ids, markers, `-k`/`-m`/path filters (deselection recorded), skip / xfail / xpass / fail / error, collection errors, custom items, inherited and cross-module materialization, coverage, failure-contract dimensions (error type, message, machine code, field/path, structured context, protocol status, state after rejection, awaited async failure), unobserved async tasks. No bytecode or cache written into measured trees; stale in-tree bytecode never loaded.
+- **Go (1.9.0):** `go test -json` in every module, tests read without Go, statement coverage, Gremlins, change-based selection, Go and its modules prepared with consent. Not done by the engine: `-race` and `-fuzz` (recognized in CI, left to the agent).
+- **.NET, Rust, CTest, PHPUnit and RSpec (1.9.0):** each runner from its own report; C# and Rust tests are read, C++, PHP and Ruby ones are not. No mutation, no change-based selection (the full suite is chosen, and said).
+- **Any other language (1.9.0):** test files of 25 languages and tools are named when nothing runs them (`TESTS_WITHOUT_A_RUNNER`); results come by JUnit, TRX, CTRF, Allure or an execution receipt.
 - **Python packaging:** wheel build (local backend without isolation when importable, otherwise isolated), install, import origin, tests against the artifact, files in packaged directories missing from the wheel.
 - **Mutation reports:** mutation-testing-elements JSON (Stryker family), PIT `mutations.xml`, mutmut CI stats (aggregate only), `cosmic-ray dump` (0.8.0). Native statuses preserved.
 - **Executed mutation tools (0.9.0):** `--mutate FILE` runs one native tool, chosen by capability (language, declared runner, build): the only one that applies, or the one named with `--mutation-tool` when several do; never all of them, never one that is not installed (BLOCKED with the reason; a missing tool is never a pass). Each runs on a disposable copy of the measured state, and the sources and tests it saw tie the run to the state. Adding a tool is adding an adapter module (`assertiva/adapters/mutation.py`, `MUTATION_ADAPTERS`).
@@ -220,7 +223,7 @@ Tests are marked by what they run (unmarked = fast/core, `integration`, `artifac
 - Order dependence beyond one full-run probe (the polluting test is not searched for); failure clustering beyond identical fingerprints and same-site grouping; reproduction seeds; runtime coverage mapping (E0) into the impact graph (a coverage report cannot prove its revision); impact graphs for languages other than Python (their changes widen to the full suite); subset execution for runners other than pytest.
 
 ## PLANNED
-See [ROADMAP.md](ROADMAP.md): version 1.0.0 is the next step (ecosystem coverage, the competitive qualification lab, release qualification, a stable CLI and report contract); not implemented yet: .NET, Go, Rust, PHP; Android instrumented tests and non-JVM KMP targets (listed, not run); interpreter downloads.
+See [ROADMAP.md](ROADMAP.md): no next version is planned: work reopens when a real project shows a defect or a gap ([what would reopen each decision](docs/assurance/V1_9_LEDGER.md#what-is-left)). Not implemented: runners for Dart/Flutter, Swift, Elixir and Scala; mutation for .NET, Rust, PHP and C++ (Stryker reports are imported); Android instrumented tests and non-JVM KMP targets (listed, not run); interpreter downloads.
 
 ## Claim boundary
 - Static inventory and negative-path dimensions are E3 signals, not runtime proof; a post-rejection assertion is not rollback proof.

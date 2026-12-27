@@ -97,3 +97,45 @@ The audit also lists, for each survivor of a run tied to the state, the original
 (`survivor_sites`), and the effectiveness view's mutation contribution names, per test, the mutants it detects; with
 these complete matrices it also shows which tests detect only mutants another test detects (`subsumed`). That is
 evidence on the known mutants, not a reason to remove a test.
+
+## Go, from the files to the gain (1.9.0)
+
+`tests/fixtures/go-stock` keeps the inventory of a made-up shop: a tenant in every item, a discount from ten units, one
+sale per key and a nested module with a failing test. Its suite is weak on purpose; `tests/fixtures/go-stock-stronger`
+holds the stronger tests, and `GROUND_TRUTH.json` says what every test proves, written before the reader existed.
+
+```
+assertiva audit go-stock                                         # static: no Go needed
+assertiva audit go-stock --execute --mutate stock/stock.go       # Go and Gremlins, already installed
+```
+
+- the static audit names the tests that check only that no error came back, only that something exists, or nothing;
+- the run is **FAIL** although `go test ./...` at the root is green: the nested module `legacy` has its own `go.mod` and
+  its own result, which the root command never reaches;
+- Gremlins still runs, because the suite of the module it mutates is green; with that suite red it would be refused.
+
+With the stronger tests copied to the workspace that `assertiva improve go-stock` creates, `assertiva improve go-stock --mutate stock/stock.go` compares the same
+mutants on both states (Go 1.27.5, Gremlins 0.10.2, Windows, 2026-12-27):
+
+| Mutants of `stock/stock.go` | Baseline | Candidate |
+| --- | --- | --- |
+| Detected | 11 | 16 |
+| Survived | 7 | 4 |
+| Not covered by any test | 4 | 2 |
+
+Protection: 5 gained, 0 lost, 6 still undetected, so the check says **needs attention** and not success. The behaviors that
+matter are shown apart, by eight faults put in the code (tenant isolation, the discount limit, the repeated key, the stock
+given back when the ledger fails and others): 7 pass unnoticed under the original suite, all 8 are detected by the
+stronger one. A race and a fuzz target are the agent's to run (`go test -race`, `go test -fuzz`): the engine reads the
+fuzz seeds and recognizes both commands in CI, and never counts them as done.
+
+## A fault in a package of the same repository (1.9.0)
+
+A monorepo's own package reaches the tests through `node_modules`, where it is a link. Until 1.8.2 that link led a
+disposable copy back to the original sources, so a fault put in the copy passed and the control said that the tests missed
+it. The tests are in `tests/test_installed_links.py`; the same project, with a fault in `packages/core/index.js`:
+
+| | 1.8.2 | 1.9.0 |
+| --- | --- | --- |
+| package imported from its sources | survived (false) | detected by the test |
+| package imported as it was built (`dist`) | survived (false) | `INVALID`: the build does not follow the sources |

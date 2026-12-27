@@ -65,3 +65,98 @@ Versions, licences and activity read in the official repositories on 2026-12-27.
 | Stryker.NET 5.2.0, cargo-mutants 27.1.0, Infection 0.35.16, Mull 0.40.0 | DEFER | not run by the engine; reports of the Stryker family are imported. The `mutant` gem has a commercial licence: not proposed |
 | Dart/Flutter, Swift 6.4.4, Elixir 1.20.5, Scala through sbt 2.1.4 | DEFER | no project here needs them and no runner was tried; test files are named, results come by JUnit or a receipt |
 | Shell (bats 1.14.0), PowerShell (Pester 6.3.0), R, Julia, Robot Framework 7.5.1 and the rest | DEFER | same path; Bats, Pester and Robot Framework write JUnit |
+
+## A copy that ran the original sources
+
+Found on 2026-12-27 while checking what the new PHP runner needs installed, not by a test that failed. A disposable copy
+links the installed packages of the project. Two kinds of entry in there belong to the project itself: Composer's loader,
+which finds the project from its own real address, and the packages of an npm, pnpm or Yarn workspace.
+
+| ID | Case | Before | After |
+| --- | --- | --- | --- |
+| L-01 | Composer 2 project, PHPUnit 11, a fault put in the copy's `src/` | PASS | FAIL |
+| L-02 | npm workspace, `node --test`, a fault in the copy's `packages/core` | PASS (since the first Node runner) | FAIL |
+| L-03 | the same package imported as built (`dist`, ignored by Git) | control `SURVIVED` | control `INVALID`, and the package is named |
+| L-04 | a package that the compared state does not have | borrowed from the project | absent, as in that state |
+
+Who was affected: negative controls, `improve` and StrykerJS in such projects. A plain audit was not: its copy equals the
+project. Left: an installed third-party package that imports one of the project's own still gets the original; Python
+imports have their own check (`source_identity`).
+
+## Evaluation on projects the readers never saw
+
+Six public projects chosen after the readers were finished (GuardClauses, Humanizer, semver, walkdir, httprouter, go-cache),
+12 tests of each drawn with a fixed seed. What every test checks was labelled from the source before looking at the
+reader's answer. The labels are by the author of the readers: blind, not independent. The readers were not tuned on them.
+
+| | Weak oracle flagged | Not flagged |
+| --- | --- | --- |
+| Weak by the label | 3 (TP) | 1 (FN) |
+| Not weak by the label | 3 (FP) | 61 (TN) |
+
+68 of 72 are counted: three check a specific error and were read as such, one checks only that code compiles. Of the 68, 64 agree.
+Three false alarms in six flags is too many to act on without reading the test, which is why these signals are leads and
+never a status; with so few positives, no precision or recall is claimed. The false alarms are Go comparisons of a boolean
+(`if !found`) read as truthiness; the miss is a Rust test that checks only `is_err()` behind a helper. Version 1.8.2 read no test in
+these projects.
+
+**Agent with and without the Skill: `NOT_RUN`.** It needs independent agent sessions and graders; none was run, and no gain is claimed.
+
+## Benchmarks
+
+v1.8.2 against this branch, the same Linux container, interleaved runs, processor time, on a machine shared with other work.
+The spread between runs was 15–20%, so no difference below is a measured change.
+
+| Case | Runs | v1.8.2 | 1.9.0 | Median | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| import the CLI | 15 | 0.44 s | 0.47 s | +7.6% | 32 → 32 MB |
+| static audit, small project | 15 | 1.18 s | 1.24 s | +5.0% | 40 → 41 MB |
+| audit with execution, small project | 7 | 3.27 s | 3.42 s | +4.8% | 41 → 41 MB |
+| static audit of this repository | 4 | 25.47 s | 24.53 s | −3.7% | 96 → 100 MB |
+| wheel | — | 684 kB | 770 kB | +12.6% | — |
+
+The first measurement of the small static audit was +11.8%: every sentence pattern of the Portuguese page was compiled at
+the start, and the file list was asked from Git more than once. Both were corrected before this table.
+
+## Maintenance decisions
+
+`vulture` at 60% confidence gives 18 names in the engine; every one was read. A comparison of function bodies with their names
+removed (45 syntax nodes or more) finds no duplicate in `assertiva/`.
+
+| Target | Decision | Why |
+| --- | --- | --- |
+| pytest hooks and `__getattr__` in the evidence plugins (6 names) | KEEP | called by pytest and unittest, not by the engine |
+| fields of records (11 names) | KEEP | part of the JSON or of the public record; removing one changes the contract |
+| `ISOLATION_SANDBOX` | KEEP | says on purpose that no sandbox is provided |
+| the same two hooks written in the four Node runners | CONSOLIDATE | now `NodeProject` in `node_caches.py` |
+| status rules of the five new runners | CONSOLIDATE | one base, `native_run.py`; each adapter has only what its tool does differently |
+| sentence patterns, file list | OPTIMIZE | see the benchmarks |
+| `run_audit` and other long functions | DEFER | long, tested and stable: splitting them now changes no behavior and risks some. Reopen when a change in one of them causes a defect |
+| code to remove | none | nothing unused was found |
+
+## The feedback of a project, from the report to the correction
+
+A local rehearsal on a synthetic repository made for it, not a report from a real user.
+
+| Step | Evidence |
+| --- | --- |
+| audit with v1.8.2 | the repository's Elixir tests are not mentioned anywhere |
+| feedback written by the audit and imported | `AFB-8f3c46fe83`; a second import is skipped as already imported |
+| reproduced, then corrected here | `eec56f1`, a commit found in this repository |
+| tests run again and recorded | 40 passed |
+| the same audit with this branch | the Elixir files are named by `TESTS_WITHOUT_A_RUNNER` |
+
+A real one arrived during the campaign from another project's session: a project called `engine` got a feedback file that
+Assertiva refused to read. It was corrected with its own test in PR #93.
+
+## What is left
+
+| Item | State | What reopens it |
+| --- | --- | --- |
+| Runners for Dart/Flutter, Swift, Elixir and Scala | DEFERRED | a project that uses one of them and feedback about it |
+| Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
+| What C++, PHP and Ruby tests check | not read | a project where a weak test of these languages mattered |
+| Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
+| Go booleans read as truthiness | known false alarm | corrected with labels that are not the ones above |
+| Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
+| `go test -race` and `-fuzz` run by the engine | left to the agent | feedback that the agent's run was not enough |

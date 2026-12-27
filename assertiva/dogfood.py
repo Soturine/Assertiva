@@ -307,6 +307,23 @@ def _scrub(value: Any, names: list[str]) -> Any:
     return value
 
 
+#: Fields with a closed vocabulary or an engine-made id. They never carry the project's text, and a word replaced in them
+#: (a project called ``engine``, ``test`` or ``aud``) makes a document that its own reader refuses.
+_CLOSED_FIELDS = ("schema", "report_id", "run_id", "workflow", "generated_at", "review_mode", "review_status",
+                  "semantic_review", "provenance")
+_CLOSED_ENTRY_FIELDS = ("kind", "component", "observation_kind", "status", "priority", "provenance")
+
+
+def _scrub_document(doc: dict, names: list[str]) -> dict:
+    """The whole document without the project's name, except in its closed fields."""
+    out = _scrub(doc, names)
+    out |= {key: doc[key] for key in _CLOSED_FIELDS}
+    for section in ("feedback", "mechanical_observations", "confirmed_capabilities"):
+        for clean, entry in zip(out[section], doc[section]):
+            clean |= {key: entry[key] for key in _CLOSED_ENTRY_FIELDS if key in entry}
+    return out
+
+
 def build(report: dict) -> dict:
     """The dogfood document for one report (audit or improve), sanitized."""
     assessment = report.get("assessment") or {}
@@ -348,7 +365,7 @@ def build(report: dict) -> dict:
     if mode == "ENGINE_ONLY":
         doc["unknowns"] = doc["unknowns"] + ["no semantic review of Assertiva was attached to this run (engine-only)"]
     names = [project.get("name") or "", Path(str(project.get("root") or "")).name]
-    doc = _scrub(doc, names)
+    doc = _scrub_document(doc, names)
     for entry in doc["feedback"]:
         from .portfolio import feedback_id
 

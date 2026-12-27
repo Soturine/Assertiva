@@ -11,11 +11,22 @@
 - **Mutation testing with Gremlins** (`--mutate FILE`, or its JSON with `--mutation-report`), only over a green suite.
 - **Go in `--changed-since`** (packages, `go:embed`, `go.mod`; a test that starts another program is always added), in the module graph and in `--provision` (the official Go by its published checksum, then `go mod download`).
 - `staticcheck`, `golangci-lint`, `gofmt`, `govulncheck`, `gosec`, `gotestsum` and `gremlins` are recognized as checks of their own kind, and the Go version of a CI job is compared with the one `go.mod` declares.
-- `tests.runners` in `.assertiva.toml` also accepts `node-test`, `busted` and `go-test`.
+- **.NET tests are run and read.** `dotnet test` in every test project, read from its TRX report: theory rows, several target frameworks and coverlet coverage. A project whose tests were not found ends with code 0, and is not a pass here. C# tests of xUnit, NUnit and MSTest are read without .NET, with helpers followed in the project.
+- **Rust tests are run and read.** `cargo test` for each target of each package, offline and with the default features, unit, integration and doc tests. A test that ends the process early leaves Cargo with code 0 and no result: that is a failure here.
+- **CTest (C and C++), PHPUnit and RSpec are run**, each from its own report. A disabled test, a program that was not built, an error outside the examples and a PHPUnit test that passes without an assertion are told apart. What these tests check is not read.
+- **TRX reports are imported** with `--test-results`, tied to the C# files; the account and machine names they hold are never kept.
+- **NuGet packages and crates can be prepared** with `--provision`, on a copy of the project. The SDK and the toolchain are not installed.
+- **A stack that nothing runs is named.** `TESTS_WITHOUT_A_RUNNER` lists the test files of 25 languages and tools that no runner of the audit takes and no imported result names.
+- `tests.runners` in `.assertiva.toml` also accepts `node-test`, `busted`, `go-test`, `dotnet-test`, `cargo-test`, `ctest`, `phpunit` and `rspec`; their linters, mutation and analysis tools are recognized as checks.
 
 ### Fixed
 
 - **A JUnit report that counts a failure no test case shows was read as a pass** (`<testsuite tests="2" failures="1">` with one passing case). The run is now FAIL and names the suite. Optional counters, nested suites, retries that passed and several failures in one case are not contradictions; a suite that counts more tests than it lists is said as a limitation.
+- **A test that JUnit XML marks as disabled or not run was read as a pass** when the mark was only in `status` (CTest, GoogleTest). It is SKIPPED now, and an error when CTest could not find the program.
+- **In a repository with several stacks, the tests of a language without a runner left no trace** beside the ones that ran.
+- **The count of Python tests read in the source was compared with the tests of every language** (`STATIC_INVENTORY_DIVERGES_FROM_NATIVE`). Only Python runs are compared now.
+- **pytest at the root of a repository uses no configuration of the folders that have their own**, and nothing said so. The run now names those files.
+- The origin of a failure is read from .NET, Rust, Ruby, PHP and C++ messages too.
 
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
 

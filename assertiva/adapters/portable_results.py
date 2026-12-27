@@ -277,14 +277,19 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
       file; the Postman reader knows which collection declares that request).
     - ``by_adapter`` replaces ``by_name`` for the runs one adapter read: an Inso report names requests as Newman does,
       but only an Insomnia file can declare them (a Postman collection mirroring it must not make the name ambiguous).
+    - Busted names each test by its file and line (`spec/cart_spec.lua:3`): the identity becomes `<file>::<name>`, as the
+      files are read, when a single project file can be meant.
     - ``by_case`` maps a case name to the file that declares it (Schemathesis names each case `METHOD /path`, the
       operation of the API document it was generated from, and reports no file).
     Anything else (a relative id, a path outside the project, a CI runner's checkout) is kept as reported.
     """
     import os
     from dataclasses import replace
+    from functools import lru_cache
 
     from assertiva.sanitize import _under
+
+    from .busted import identify, reported_file
 
     root = Path(root)
     files: list[str] | None = None
@@ -314,8 +319,11 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
         matches = [f for f in project_files() if f == path or f.endswith("/" + path)]
         return matches[0] if len(matches) == 1 else None
 
+    spec_file = lru_cache(maxsize=None)(lambda reported: reported_file(reported, project_files()))
     out = []
     for run in runs:
+        run = replace(run)
+        identify(run, spec_file)
         names = (by_adapter or {}).get(run.adapter_id, by_name)
         invocations = []
         for inv in run.invocations:

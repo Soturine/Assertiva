@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Imported Busted reports were not tied to the spec files.** A test of `--test-results` now has the name the files give it (`spec/cart_spec.lua::cart adds`), also with the names of Busted 2.3.0 or a report written from a folder of the project, so `assertiva explain` finds its result. A name that could mean two files stays as reported.
+- **A failure could be hidden in `outcomes_by_invocation` and `assertiva explain`** by a later test of the same name, with any runner. The run was already FAIL; now the failure stays there too.
+
 ### Changed
 
 - **CI runs the real API tools, Busted and macOS** on `main`, on tags and on demand: Hurl, Bruno, Newman, Schemathesis, oasdiff and Busted on the engine's own examples, and the JDK and Gradle the engine provisions on macOS. Nothing changes in the package.

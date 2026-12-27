@@ -18,7 +18,7 @@ from .identity import runtime_identity
 from .candidate import DeltaState, StageStatus
 from .process import MAX_DEPTH, current_depth
 from .evidence import StateEvidence, compare_states, mutant_label, state_metrics, to_jsonable
-from .models import MutantStatus
+from .models import MutantStatus, Outcome
 from .mutation_accounting import accounting
 from .report_html import render_html  # noqa: F401  (presentation lives in report_html; re-exported for callers)
 
@@ -79,6 +79,15 @@ _RECOMMENDATION = {
 
 # --- model ---------------------------------------------------------------------------
 
+def _outcomes(run) -> dict[str, str]:
+    """Each invocation's outcome by its id. When two share one (tests made in a loop with one name), a failure stays."""
+    out: dict[str, str] = {}
+    for inv in run.invocations:
+        if inv.outcome is not None and out.get(inv.invocation_id) not in (Outcome.FAILED.value, Outcome.ERROR.value):
+            out[inv.invocation_id] = inv.outcome.value
+    return out
+
+
 def state_summary(state: StateEvidence | None) -> dict | None:
     if state is None:
         return None
@@ -107,7 +116,7 @@ def state_summary(state: StateEvidence | None) -> dict | None:
                 "source_identity": run.metadata.get("source_identity"), "temp_root": _named_temp_root(run.metadata.get("temp_root")),
                 "interpreter": run.metadata.get("interpreter"), "limits": run.metadata.get("limits"),
                 # each invocation's outcome, so one test's evidence can be read back (assertiva explain)
-                "outcomes_by_invocation": {inv.invocation_id: inv.outcome.value for inv in run.invocations if inv.outcome is not None},
+                "outcomes_by_invocation": _outcomes(run),
                 # several declared invocations reproduced one by one (AXF-05): each with its status and test count
                 "declared_invocations": run.metadata.get("declared_invocations"),
             }

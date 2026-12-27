@@ -11,6 +11,8 @@ from assertiva.adapters import busted, runner_adapters
 from assertiva.adapters.busted import BustedAdapter, busted_args
 from assertiva.adapters.ci_common import command_check
 from assertiva.adapters.lua import lua_facts
+from assertiva.adapters.portable_results import load_result_paths, relative_identities
+from assertiva.audit import run_audit
 from assertiva.process import CommandResult
 from assertiva.verification import GateMode, SupportLevel
 
@@ -105,6 +107,46 @@ def test_a_file_named_without_its_dots_is_found_or_left_as_reported(tmp_path, mo
     [invocation] = BustedAdapter().run(tmp_path / "p").invocations
     assert invocation.invocation_id == (f"{expected}::cart adds" if expected else f"Run 1 of 1::{name}::cart adds")
     assert invocation.source_paths == ((expected,) if expected else ())
+
+
+def imported(tmp_path, *names, files=("spec/cart_spec.lua",), bodies=()):
+    for rel in files:
+        write(tmp_path / "p" / rel, SPEC)
+    cases = "".join(f'<testcase classname="{n}" name="cart adds">{b}</testcase>' for n, b in zip(names, bodies or [""] * len(names)))
+    write(tmp_path / "r.xml", f'<testsuites><testsuite name="Run 1 of 1">{cases}</testsuite></testsuites>')
+    return relative_identities(load_result_paths(tmp_path / "r.xml"), tmp_path / "p")[0].invocations
+
+
+@pytest.mark.parametrize("report", ["clean.xml", "clean-2.3.0.xml"])
+def test_an_imported_report_names_a_test_as_the_files_do(tmp_path, report):
+    root = project(tmp_path / "p")
+    result = run_audit(root, junit_reports=[REPORTS / report])
+    [run] = result["states"]["current"]["runs"]
+    assert {f.test_id for f in lua_facts(root)} <= set(run["outcomes_by_invocation"]) and run["provenance"] == "EXTERNAL_UNVERIFIED"
+    [invocation, *_] = relative_identities(load_result_paths(REPORTS / report), root)[0].invocations
+    assert invocation.source_paths == ("spec/cart_spec.lua",)
+
+
+@pytest.mark.parametrize("name, files, expected", [
+    ("spec/cart_spec.lua:3", ["services/cart/spec/cart_spec.lua"], "services/cart/spec/cart_spec.lua"),  # written from a folder of the project
+    ("spec.cart_spec_lua:3", ["services/cart/spec/cart_spec.lua"], "services/cart/spec/cart_spec.lua"),
+    ("./spec/cart_spec.lua:3", ["spec/cart_spec.lua", "old/spec/cart_spec.lua"], "spec/cart_spec.lua"),
+    ("spec/cart_spec.lua:3", ["a/spec/cart_spec.lua", "b/spec/cart_spec.lua"], None), ("spec.cart_spec_lua:3", ["a/spec/cart_spec.lua", "b/spec/cart_spec.lua"], None),
+    ("spec.a_b_spec_lua:3", ["spec/a.b_spec.lua", "spec/a_b_spec.lua"], None), ("spec/gone_spec.lua:3", ["spec/cart_spec.lua"], None),
+    ("/ci/build/spec/cart_spec.lua:3", ["spec/cart_spec.lua"], None),  # a path of another machine
+])
+def test_an_imported_name_is_tied_to_the_one_file_it_can_mean(tmp_path, name, files, expected):
+    [invocation] = imported(tmp_path, name, files=files)
+    assert invocation.invocation_id == (f"{expected}::cart adds" if expected else f"Run 1 of 1::{name}::cart adds")
+    assert invocation.source_paths == ((expected,) if expected else ())
+
+
+def test_a_failure_is_not_hidden_by_a_later_test_of_the_same_name(tmp_path):
+    imported(tmp_path, "spec/cart_spec.lua:3", "spec/cart_spec.lua:9", bodies=["<failure>no</failure>", ""])
+    result = run_audit(tmp_path / "p", junit_reports=[tmp_path / "r.xml"])
+    [run] = result["states"]["current"]["runs"]
+    assert run["status"] == "FAIL" and run["outcomes"] == {"FAILED": 1, "PASSED": 1}
+    assert run["outcomes_by_invocation"] == {"spec/cart_spec.lua::cart adds": "FAILED"}
 
 
 def test_a_missing_tool_is_blocked_and_never_a_pass(tmp_path, monkeypatch):

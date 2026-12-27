@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import tempfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -68,13 +69,27 @@ def _spec_file(reported: str, root: Path) -> str | None:
     return (Path(folder) / found[0].name).as_posix() if len(found) == 1 else None
 
 
-def _identify(run: RunEvidence, root: Path) -> None:
+def reported_file(reported: str, files: list[str]) -> str | None:
+    """The project file an imported report means: the one named, or the only one that ends with that name when the report
+    was written from a folder of the project. A path of another machine is not matched."""
+    reported = reported.replace("\\", "/").removeprefix("./")
+
+    def written(file: str) -> str:
+        folder, _, name = file.rpartition("/")
+        return f"{folder}.{name.replace('.', '_')}" if folder else name.replace(".", "_")  # as Busted 2.3 does
+
+    names = {f: f if reported.endswith(".lua") else written(f) for f in files if f.endswith(".lua")}
+    found = [f for f, name in names.items() if name == reported] or [f for f, name in names.items() if name.endswith("/" + reported)]
+    return found[0] if len(found) == 1 else None
+
+
+def identify(run: RunEvidence, find: Callable[[str], str | None]) -> None:
     """Busted's `classname` is `file:line`: the id becomes `<file>::<full name>`, as the files are read, so a test keeps
     its identity when a line is added above it."""
     identified = []
     for invocation in run.invocations:
         found = re.search(r"(?:^|::)(?P<file>[^:]+[._]lua):\d+::(?P<name>.*)\Z", invocation.invocation_id, re.S)
-        file = _spec_file(found["file"], root) if found else None
+        file = find(found["file"]) if found else None
         test_id = f"{file}::{found['name']}" if file else None
         identified.append(replace(invocation, invocation_id=test_id, declaration_id=test_id, materialization_id=test_id, source_paths=(file,))
                           if test_id else invocation)
@@ -124,7 +139,7 @@ class BustedAdapter:
                 return self._blocked("busted produced no results: " + " | ".join((result.stderr or result.stdout).strip().splitlines()[-3:]),
                                      command=command, wall_clock_s=result.duration_s, exit_code=result.returncode)
             run = load_junit(out)
-        _identify(run, root)
+        identify(run, lambda reported: _spec_file(reported, root))
         reported = run.status
         run.adapter_id, run.mode, run.command = self.adapter_id, "execute", command
         run.exit_code, run.wall_clock_s = result.returncode, result.duration_s

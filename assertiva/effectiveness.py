@@ -16,8 +16,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 # DETERMINISM: a call compared with the same call fails only if the code is nondeterministic, never on a wrong value
+# NO_ERROR: only the absence of an error is checked (`if err != nil { t.Fatal(err) }`), never what the code did
 # TYPED_ERROR: `except (A, B): pass` around the call fails only when another exception escapes (AXF-06)
-WEAK_ORACLES = frozenset({"EXISTENCE", "TRUTHY", "STATUS_ONLY", "BROAD_ERROR", "DETERMINISM", "TYPED_ERROR"})
+WEAK_ORACLES = frozenset({"EXISTENCE", "TRUTHY", "STATUS_ONLY", "BROAD_ERROR", "DETERMINISM", "TYPED_ERROR", "NO_ERROR"})
 FALSE_GREEN_SMELLS = {
     "SWALLOWED_EXCEPTION": "an exception is caught and ignored, so the test passes whether or not the code fails",
     "CONDITIONAL_ASSERTION": "every assertion sits behind a condition, or after an early return, so some runs assert nothing",

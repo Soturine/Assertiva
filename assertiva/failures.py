@@ -38,14 +38,17 @@ _ASSERTION = re.compile(
 _TEST_CODE_ERROR = re.compile(r"\b(?:NameError|SyntaxError|IndentationError|ImportError|ModuleNotFoundError|ReferenceError|"
                               r"fixture '[^']+' not found|NoSuchMethodError|ClassNotFoundException)\b")
 _TYPE = re.compile(r"(?<!\[)\b([A-Z][A-Za-z0-9_.]*(?:Error|Exception|Failure|Exit|Timeout))\b")  # not `[WinError 5]`
-_FRAME = re.compile(r"((?:\b[A-Za-z]:)?[\w./\\-]+\.(?:py|js|cjs|mjs|ts|tsx|jsx|java|kt)):(\d+)")
+_FRAME = re.compile(r"((?:\b[A-Za-z]:)?[\w./\\-]+\.(?:py|js|cjs|mjs|ts|tsx|jsx|java|kt|go)):(\d+)")
 # installed libraries, the interpreter's standard library and frozen modules: code the project does not own
 _EXTERNAL = re.compile(r"(?:^|/)(?:site-packages|dist-packages|node_modules)/|(?:^|/)lib/python\d+(?:\.\d+)?/|"
-                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/", re.I)
+                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/|(?:^|/)pkg/mod/", re.I)
 _PERMISSION = re.compile(r"\bPermissionError\b|\bEACCES\b|\bEPERM\b|\[WinError 5\]|Access is denied|Permission denied", re.I)
 _JVM_FRAME = re.compile(r"\bat [\w.$]+\(([\w$]+\.(?:java|kt)):(\d+)\)")
 
 
+# `t.Errorf` writes `cart_test.go:12: total = 3, want 4`: the test's own words, with no type and no stack
+_GO_FAILURE = re.compile(r"^\s*[\w./-]+_test\.go:\d+: ", re.M)
+_GO_PANIC = re.compile(r"^panic: ", re.M)
 _MISSING_MODULE = re.compile(r"No module named '([^']+)'")
 
 
@@ -63,7 +66,7 @@ def _test_file(path: str, test_paths: set[str]) -> bool:
         if norm == test_path or norm.endswith("/" + test_path) or test_path.endswith("/" + norm):
             return True
     name = norm.rsplit("/", 1)[-1]
-    return bool(re.search(r"(^test_|_test\.py$|\.(?:test|spec)\.[cm]?[jt]sx?$|Tests?\.(?:java|kt)$|IT\.(?:java|kt)$)", name)
+    return bool(re.search(r"(^test_|_test\.(?:py|go)$|\.(?:test|spec)\.[cm]?[jt]sx?$|Tests?\.(?:java|kt)$|IT\.(?:java|kt)$)", name)
                 or "/tests/" in f"/{norm}" or "/__tests__/" in f"/{norm}" or "/src/test/" in f"/{norm}")
 
 
@@ -71,7 +74,7 @@ def raise_site(message: str | None) -> tuple[str | None, str | None]:
     """(exception type, file:line of the innermost frame the text shows), each None when not visible."""
     if not message:
         return None, None
-    types = _TYPE.findall(message)
+    types = ["panic"] if _GO_PANIC.match(message) else _TYPE.findall(message)
     frames = [f"{m.group(1).replace(chr(92), '/').rsplit('/', 1)[-1]}:{m.group(2)}" for m in _JVM_FRAME.finditer(message)]
     if frames:  # a JVM stack lists the innermost frame first
         return (types[0] if types else None), frames[0]
@@ -103,6 +106,8 @@ def origin(message: str | None, test_paths=()) -> tuple[str, str]:
                                 "project paths the failure shows: an environment without its dependencies, or a misspelled import")
     kind, site = raise_site(message)
     if _ASSERTION.search(message) and (kind is None or "Assert" in kind or "Comparison" in kind or "opentest4j" in message):
+        return UNKNOWN, "an assertion did not hold: the product's behavior or the test's expectation changed; read both"
+    if _GO_FAILURE.search(message) and kind != "panic":
         return UNKNOWN, "an assertion did not hold: the product's behavior or the test's expectation changed; read both"
     if site is None:
         return UNKNOWN, "no source location in the failure text"

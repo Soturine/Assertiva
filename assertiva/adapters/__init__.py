@@ -92,23 +92,30 @@ def _busted(python=None):
     return BustedAdapter(python=python)
 
 
+def _go_test(python=None):
+    from .go_test import GoTestAdapter
+
+    return GoTestAdapter(python=python)
+
+
 # Plain lists of factories (called with the target interpreter); no plugin machinery.
-RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted]
+RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted, _go_test]
 ARTIFACT_FACTORIES = [_python_package]
 
 
 def impact_adapters(root: str | Path) -> list:
     """Adapters that relate a project's files to its tests (impact edges)."""
+    from .go_impact import GoImpactAdapter
     from .python_impact import PythonImpactAdapter
 
-    return [PythonImpactAdapter()]
+    return [PythonImpactAdapter(), GoImpactAdapter()]
 
 
 def component_adapters(root: str | Path) -> list:
     """Adapters that read explicit workspace layouts (components and declared dependencies)."""
-    from .workspaces import NpmWorkspacesAdapter, PythonProjectsAdapter
+    from .workspaces import GoModulesAdapter, NpmWorkspacesAdapter, PythonProjectsAdapter
 
-    return [NpmWorkspacesAdapter(), PythonProjectsAdapter()]
+    return [NpmWorkspacesAdapter(), PythonProjectsAdapter(), GoModulesAdapter()]
 
 
 # A run-wide limit chosen by the caller (`--timeout-s`), never written into the audited project. Precedence: this,

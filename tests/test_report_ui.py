@@ -445,6 +445,10 @@ def test_every_fixed_note_of_the_engine_is_translated():
 def _every_effectiveness_note():
     from assertiva.adapters.api_collections import LIMITS as COLLECTIONS
     from assertiva.adapters.busted import FORMAT_LIMITS as BUSTED
+    from assertiva.adapters.coverage_reports import GO_LIMIT
+    from assertiva.adapters.go_test import FORMAT_LIMITS as GO_RUN, FUZZ_SEEDS_ONLY
+    from assertiva.adapters.go_tests import LIMITS as GO
+    from assertiva.adapters.gremlins import _LIMITS as GREMLINS, BAIL
     from assertiva.adapters.hurl import LIMITS as HURL
     from assertiva.adapters.lua import LIMITS as LUA
     from assertiva.adapters.test_facts import LIMITS
@@ -461,6 +465,10 @@ def _every_effectiveness_note():
     found = candidates(facts)
     assert {c.kind for c in found} == {"FALSE_GREEN", "WEAK_ORACLE", "FIDELITY_MISMATCH", "REDUNDANCY", "DUPLICATE_CASES", "SMELL"}
     return found, [*(t for texts in LIMITS.values() for t in texts), *COLLECTIONS, *HURL, *LUA, *BUSTED,
+                   *GO, *GO_RUN, FUZZ_SEEDS_ONLY, GO_LIMIT, *GREMLINS, BAIL, "Go was not found (PATH or ASSERTIVA_GO)",
+                   "example.com/x: the package did not build: undefined: y", "example.com/x: the project needs Go 1.99 and this machine has 1.27.5",
+                   "example.com/x: the module's dependencies are not on this machine: missing go.sum entry",
+                   "example.com/x: the package passed without running 2 of its tests: x_test.go::TestA",
                    "Busted was not found (PATH or ASSERTIVA_BUSTED)", "busted produced no results: x", "busted could not run: x"]
 
 

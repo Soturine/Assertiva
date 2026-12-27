@@ -1,0 +1,671 @@
+{
+ "schema_version": 1,
+ "go_module": "example.com/stock",
+ "files": [
+  {
+   "file_name": "stock/stock.go",
+   "mutations": [
+    {
+     "id": "stock/stock.go:Store.Restock:CONDITIONALS_BOUNDARY#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Restock",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "LIVED",
+     "original": "\tif quantity <= 0 {",
+     "mutated": "\tif quantity < 0 {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestListShowsTheItems",
+      "example.com/stock/stock.TestRestockTwice",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTenantsDoNotSeeEachOther"
+     ],
+     "elapsed": 21.7383921,
+     "timeout_used": 60,
+     "line": 50,
+     "column": 14,
+     "end_line": 50,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Store.Restock:CONDITIONALS_NEGATION#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Restock",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif quantity <= 0 {",
+     "mutated": "\tif quantity > 0 {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestListShowsTheItems",
+      "example.com/stock/stock.TestRestockTwice",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTenantsDoNotSeeEachOther"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 22.6213869,
+     "timeout_used": 60,
+     "line": 50,
+     "column": 14,
+     "end_line": 50,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Store.Restock:INVERT_ASSIGNMENTS#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Restock",
+     "type": "INVERT_ASSIGNMENTS",
+     "status": "LIVED",
+     "original": "\t\titem.Quantity += quantity",
+     "mutated": "\t\titem.Quantity -= quantity",
+     "tests_run": [
+      "example.com/stock/stock.TestRestockTwice"
+     ],
+     "elapsed": 13.4599988,
+     "timeout_used": 60,
+     "line": 57,
+     "column": 17,
+     "end_line": 57,
+     "end_column": 19
+    },
+    {
+     "id": "stock/stock.go:Store.List:CONDITIONALS_BOUNDARY#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.List",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "NOT COVERED",
+     "line": 76,
+     "column": 58,
+     "end_line": 76,
+     "end_column": 59
+    },
+    {
+     "id": "stock/stock.go:Store.List:CONDITIONALS_NEGATION#2",
+     "package": "example.com/stock/stock",
+     "function": "Store.List",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "NOT COVERED",
+     "line": 76,
+     "column": 58,
+     "end_line": 76,
+     "end_column": 59
+    },
+    {
+     "id": "stock/stock.go:Store.Restock:REMOVE_SELF_ASSIGNMENTS#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Restock",
+     "type": "REMOVE_SELF_ASSIGNMENTS",
+     "status": "LIVED",
+     "original": "\t\titem.Quantity += quantity",
+     "mutated": "\t\titem.Quantity = quantity",
+     "tests_run": [
+      "example.com/stock/stock.TestRestockTwice"
+     ],
+     "elapsed": 13.6543499,
+     "timeout_used": 60,
+     "line": 57,
+     "column": 17,
+     "end_line": 57,
+     "end_column": 19
+    },
+    {
+     "id": "stock/stock.go:Store.List:CONDITIONALS_NEGATION#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.List",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\t\tif item.Tenant != tenant {",
+     "mutated": "\t\tif item.Tenant == tenant {",
+     "tests_run": [
+      "example.com/stock/stock.TestListShowsTheItems",
+      "example.com/stock/stock.TestRestockTwice",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTenantsDoNotSeeEachOther"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 13.5258934,
+     "timeout_used": 60,
+     "line": 71,
+     "column": 18,
+     "end_line": 71,
+     "end_column": 20
+    },
+    {
+     "id": "stock/stock.go:Total:ARITHMETIC_BASE#1",
+     "package": "example.com/stock/stock",
+     "function": "Total",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\ttotal := int64(quantity) * priceCents",
+     "mutated": "\ttotal := int64(quantity) / priceCents",
+     "tests_run": [
+      "example.com/stock/stock.ExampleTotal",
+      "example.com/stock/stock.FuzzTotalIsNeverNegative",
+      "example.com/stock/stock.TestDiscountStartsAtTen",
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTotal"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.ExampleTotal"
+     ],
+     "elapsed": 15.3907451,
+     "timeout_used": 60,
+     "line": 82,
+     "column": 27,
+     "end_line": 82,
+     "end_column": 28
+    },
+    {
+     "id": "stock/stock.go:Total:CONDITIONALS_NEGATION#1",
+     "package": "example.com/stock/stock",
+     "function": "Total",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif quantity >= 10 {",
+     "mutated": "\tif quantity < 10 {",
+     "tests_run": [
+      "example.com/stock/stock.ExampleTotal",
+      "example.com/stock/stock.FuzzTotalIsNeverNegative",
+      "example.com/stock/stock.TestDiscountStartsAtTen",
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTotal"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.ExampleTotal"
+     ],
+     "elapsed": 10.8680391,
+     "timeout_used": 60,
+     "line": 83,
+     "column": 14,
+     "end_line": 83,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Total:CONDITIONALS_BOUNDARY#1",
+     "package": "example.com/stock/stock",
+     "function": "Total",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "KILLED",
+     "original": "\tif quantity >= 10 {",
+     "mutated": "\tif quantity > 10 {",
+     "tests_run": [
+      "example.com/stock/stock.ExampleTotal",
+      "example.com/stock/stock.FuzzTotalIsNeverNegative",
+      "example.com/stock/stock.TestDiscountStartsAtTen",
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails",
+      "example.com/stock/stock.TestTotal"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestDiscountStartsAtTen"
+     ],
+     "elapsed": 12.0108838,
+     "timeout_used": 60,
+     "line": 83,
+     "column": 14,
+     "end_line": 83,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Total:ARITHMETIC_BASE#3",
+     "package": "example.com/stock/stock",
+     "function": "Total",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\t\ttotal = total * 90 / 100",
+     "mutated": "\t\ttotal = total / 90 / 100",
+     "tests_run": [
+      "example.com/stock/stock.ExampleTotal",
+      "example.com/stock/stock.FuzzTotalIsNeverNegative",
+      "example.com/stock/stock.TestDiscountStartsAtTen",
+      "example.com/stock/stock.TestTotal"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestTotal",
+      "example.com/stock/stock.ExampleTotal"
+     ],
+     "elapsed": 9.4249828,
+     "timeout_used": 60,
+     "line": 84,
+     "column": 17,
+     "end_line": 84,
+     "end_column": 18
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_BOUNDARY#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "LIVED",
+     "original": "\tif quantity <= 0 {",
+     "mutated": "\tif quantity < 0 {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "elapsed": 9.1429312,
+     "timeout_used": 60,
+     "line": 91,
+     "column": 14,
+     "end_line": 91,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Total:ARITHMETIC_BASE#2",
+     "package": "example.com/stock/stock",
+     "function": "Total",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\t\ttotal = total * 90 / 100",
+     "mutated": "\t\ttotal = total * 90 * 100",
+     "tests_run": [
+      "example.com/stock/stock.ExampleTotal",
+      "example.com/stock/stock.FuzzTotalIsNeverNegative",
+      "example.com/stock/stock.TestDiscountStartsAtTen",
+      "example.com/stock/stock.TestTotal"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestTotal",
+      "example.com/stock/stock.ExampleTotal"
+     ],
+     "elapsed": 10.1805634,
+     "timeout_used": 60,
+     "line": 84,
+     "column": 22,
+     "end_line": 84,
+     "end_column": 23
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_NEGATION#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif quantity <= 0 {",
+     "mutated": "\tif quantity > 0 {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 12.9348565,
+     "timeout_used": 60,
+     "line": 91,
+     "column": 14,
+     "end_line": 91,
+     "end_column": 16
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:INVERT_LOGICAL#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "INVERT_LOGICAL",
+     "status": "KILLED",
+     "original": "\tif sale, ok := s.done[tenant+\"/\"+key]; ok && key != \"\" {",
+     "mutated": "\tif sale, ok := s.done[tenant+\"/\"+key]; (ok || key != \"\") {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 13.7203274,
+     "timeout_used": 60,
+     "line": 96,
+     "column": 44,
+     "end_line": 96,
+     "end_column": 46
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_NEGATION#2",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif sale, ok := s.done[tenant+\"/\"+key]; ok && key != \"\" {",
+     "mutated": "\tif sale, ok := s.done[tenant+\"/\"+key]; ok && key == \"\" {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestRetrySellsOnce"
+     ],
+     "elapsed": 14.2427552,
+     "timeout_used": 60,
+     "line": 96,
+     "column": 51,
+     "end_line": 96,
+     "end_column": 53
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_BOUNDARY#2",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "KILLED",
+     "original": "\tif item.Quantity < quantity {",
+     "mutated": "\tif item.Quantity <= quantity {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce"
+     ],
+     "elapsed": 35.1966327,
+     "timeout_used": 60,
+     "line": 103,
+     "column": 19,
+     "end_line": 103,
+     "end_column": 20
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_NEGATION#3",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif item.Quantity < quantity {",
+     "mutated": "\tif item.Quantity >= quantity {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestSellRefusesMoreThanTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 36.6874167,
+     "timeout_used": 60,
+     "line": 103,
+     "column": 19,
+     "end_line": 103,
+     "end_column": 20
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:ARITHMETIC_BASE#5",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\tleft := item.Quantity - quantity",
+     "mutated": "\tleft := item.Quantity + quantity",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 36.6930962,
+     "timeout_used": 60,
+     "line": 106,
+     "column": 24,
+     "end_line": 106,
+     "end_column": 25
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:CONDITIONALS_NEGATION#4",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif err := s.ledger.Record(ctx, sale); err != nil {",
+     "mutated": "\tif err := s.ledger.Record(ctx, sale); err == nil {",
+     "tests_run": [
+      "example.com/stock/stock.TestLastItemIsSoldOnce",
+      "example.com/stock/stock.TestRetryIsAccepted",
+      "example.com/stock/stock.TestRetrySellsOnce",
+      "example.com/stock/stock.TestSaleIsRecorded",
+      "example.com/stock/stock.TestSellReducesTheStock",
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestSellReducesTheStock"
+     ],
+     "elapsed": 35.6490144,
+     "timeout_used": 60,
+     "line": 110,
+     "column": 44,
+     "end_line": 110,
+     "end_column": 46
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:INVERT_ASSIGNMENTS#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "INVERT_ASSIGNMENTS",
+     "status": "KILLED",
+     "original": "\t\titem.Quantity += quantity // the sale did not happen",
+     "mutated": "\t\titem.Quantity -= quantity // the sale did not happen",
+     "tests_run": [
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "elapsed": 33.7022803,
+     "timeout_used": 60,
+     "line": 111,
+     "column": 17,
+     "end_line": 111,
+     "end_column": 19
+    },
+    {
+     "id": "stock/stock.go:Store.Sell:REMOVE_SELF_ASSIGNMENTS#1",
+     "package": "example.com/stock/stock",
+     "function": "Store.Sell",
+     "type": "REMOVE_SELF_ASSIGNMENTS",
+     "status": "KILLED",
+     "original": "\t\titem.Quantity += quantity // the sale did not happen",
+     "mutated": "\t\titem.Quantity = quantity // the sale did not happen",
+     "tests_run": [
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "killed_by": [
+      "example.com/stock/stock.TestStockComesBackWhenTheLedgerFails"
+     ],
+     "elapsed": 33.7468156,
+     "timeout_used": 60,
+     "line": 111,
+     "column": 17,
+     "end_line": 111,
+     "end_column": 19
+    }
+   ]
+  },
+  {
+   "file_name": "web/web.go",
+   "mutations": [
+    {
+     "id": "web/web.go:Handler:CONDITIONALS_NEGATION#2",
+     "package": "example.com/stock/web",
+     "function": "Handler",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "NOT COVERED",
+     "line": 38,
+     "column": 12,
+     "end_line": 38,
+     "end_column": 14,
+     "coverage_reason": "case conditions have no coverage blocks: one counts as covered once a test selects its clause, a later clause or the default; add that test, or rewrite the switch as if/else"
+    },
+    {
+     "id": "web/web.go:Handler:CONDITIONALS_NEGATION#1",
+     "package": "example.com/stock/web",
+     "function": "Handler",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\t\tif err := json.NewDecoder(r.Body).Decode(&o); err != nil {",
+     "mutated": "\t\tif err := json.NewDecoder(r.Body).Decode(&o); err == nil {",
+     "tests_run": [
+      "example.com/stock/web.TestSaleAnswersOK",
+      "example.com/stock/web.TestSaleTellsTotalAndRemaining",
+      "example.com/stock/web.TestUnknownItemIsNotFound"
+     ],
+     "killed_by": [
+      "example.com/stock/web.TestSaleTellsTotalAndRemaining"
+     ],
+     "elapsed": 16.9582217,
+     "timeout_used": 60,
+     "line": 26,
+     "column": 53,
+     "end_line": 26,
+     "end_column": 55
+    }
+   ]
+  }
+ ],
+ "test_efficacy": 80.95238095238095,
+ "mutations_coverage": 87.5,
+ "mutants_total": 24,
+ "mutants_killed": 17,
+ "mutants_lived": 4,
+ "mutants_not_viable": 0,
+ "mutants_not_covered": 3,
+ "mutants_timed_out": 0,
+ "mutants_run_timed_out": 0,
+ "mutants_errored": 0,
+ "mutants_flaky": 0,
+ "mutants_skipped": 0,
+ "mutants_runnable": 0,
+ "elapsed_time": 157.210778,
+ "mutator_statistics": {
+  "arithmetic_base": 4,
+  "conditionals_negation": 10,
+  "conditionals_boundary": 5,
+  "invert_assignments": 2,
+  "invert_logical": 1,
+  "remove_self_assignments": 2
+ },
+ "baseline_verified": true,
+ "verdict": {
+  "pass": true,
+  "tested": 21,
+  "matched_files": 2
+ },
+ "test_map": {
+  "tests": 19,
+  "mapped": 19,
+  "reused": 0
+ },
+ "config": {
+  "mutants.arithmetic-base.enabled": true,
+  "mutants.conditionals-boundary.enabled": true,
+  "mutants.conditionals-negation.enabled": true,
+  "mutants.increment-decrement.enabled": true,
+  "mutants.invert-assignments.enabled": true,
+  "mutants.invert-bitwise.enabled": false,
+  "mutants.invert-bwassign.enabled": true,
+  "mutants.invert-logical.enabled": true,
+  "mutants.invert-loopctrl.enabled": false,
+  "mutants.invert-negatives.enabled": true,
+  "mutants.remove-self-assignments.enabled": true,
+  "silent": false,
+  "unleash.cache-dir": "",
+  "unleash.cache-env-ignore": "",
+  "unleash.cache-salt": "",
+  "unleash.ci-output": "",
+  "unleash.compile-allowance": "2m0s",
+  "unleash.confirm-kills": 0,
+  "unleash.coverage-elapsed": "",
+  "unleash.coverage-profile": "",
+  "unleash.coverage-profile-out": "",
+  "unleash.coverpkg": "",
+  "unleash.cross-package": false,
+  "unleash.diff": "",
+  "unleash.dry-run": false,
+  "unleash.exclude-files": [],
+  "unleash.fail-on": "",
+  "unleash.integration": false,
+  "unleash.mutant": "",
+  "unleash.output-diff-statuses": "",
+  "unleash.output-statuses": "",
+  "unleash.retry-timed-out": false,
+  "unleash.schemata": false,
+  "unleash.schemata-build-timeout": "0s",
+  "unleash.tags": "",
+  "unleash.test-cpu": 0,
+  "unleash.test-map-dir": "../map-strong",
+  "unleash.test-map-workers": 0,
+  "unleash.test-memory-limit": "",
+  "unleash.test-selection": true,
+  "unleash.threshold.efficacy": "0",
+  "unleash.threshold.min-mutants": 0,
+  "unleash.threshold.mutant-coverage": "0",
+  "unleash.threshold.packages": null,
+  "unleash.timeout-coefficient": 0,
+  "unleash.timeout-max": "0s",
+  "unleash.timeout-min": "0s",
+  "unleash.workers": 3
+ },
+ "timeout": 100.8269615
+}

@@ -155,3 +155,27 @@ def test_django_runs_on_a_disposable_postgresql_never_on_the_callers_database(tm
     assert "DATABASE_URL" in " ".join(report["claim_boundary"]["limitations"])  # the caller's value was withheld
     assert not any(f["code"] == "NO_TESTS_DISCOVERED" for f in report["findings"])
     assert not Path(service["data_directory"]).exists()  # the cluster went with the run workspace
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.environ.get("ASSERTIVA_RUN_SERVICES"), reason="needs network or cached tools; set ASSERTIVA_RUN_SERVICES=1")
+def test_go_and_its_modules_are_prepared_and_the_project_stays_as_it_was(tmp_path, capsys, monkeypatch):
+    from assertiva import cli
+
+    which = shutil.which
+    monkeypatch.delenv("ASSERTIVA_GO", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "go" else which(name, *a, **k))  # a machine without Go
+    root = tmp_path / "proj"
+    write(root / "go.mod", "module example.com/ids\n\ngo 1.24\n\nrequire github.com/google/uuid v1.6.0\n")
+    write(root / "go.sum", "github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=\n"
+                           "github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=\n")
+    write(root / "ids_test.go", 'package ids\n\nimport (\n\t"testing"\n\n\t"github.com/google/uuid"\n)\n\n'
+                                'func TestLength(t *testing.T) {\n\tif n := len(uuid.NewString()); n != 36 {\n\t\tt.Fatalf("got %d", n)\n\t}\n}\n')
+    before = tree_fingerprint(root)
+    code = cli.main(["audit", str(root), "--execute", "--provision", "--output", "json"])
+    report = json.loads(capsys.readouterr().out)
+    steps = {s["step_id"]: s["status"] for s in report["environment"]["steps"]}
+    [run] = report["states"]["current"]["runs"]
+    assert code == 0 and tree_fingerprint(root) == before
+    assert steps["go"] in ("DONE", "REUSED") and steps["go-modules"] in ("DONE", "REUSED"), report["environment"]["steps"]
+    assert run["status"] == "PASS" and run["outcomes"] == {"PASSED": 1}, run

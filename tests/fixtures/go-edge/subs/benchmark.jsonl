@@ -1,0 +1,12 @@
+{"Time":"2026-12-27T04:45:22.9940696-03:00","Action":"start","Package":"example.com/subs"}
+{"Time":"2026-12-27T04:45:24.1266584-03:00","Action":"output","Package":"example.com/subs","Output":"goos: windows\n"}
+{"Time":"2026-12-27T04:45:24.1266584-03:00","Action":"output","Package":"example.com/subs","Output":"goarch: amd64\n"}
+{"Time":"2026-12-27T04:45:24.1271825-03:00","Action":"output","Package":"example.com/subs","Output":"pkg: example.com/subs\n"}
+{"Time":"2026-12-27T04:45:24.1271825-03:00","Action":"run","Package":"example.com/subs","Test":"BenchmarkAdd"}
+{"Time":"2026-12-27T04:45:24.1378655-03:00","Action":"output","Package":"example.com/subs","Test":"BenchmarkAdd","Output":"=== RUN   BenchmarkAdd\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:24.1388487-03:00","Action":"output","Package":"example.com/subs","Test":"BenchmarkAdd","Output":"BenchmarkAdd\n"}
+{"Time":"2026-12-27T04:45:24.2609567-03:00","Action":"output","Package":"example.com/subs","Test":"BenchmarkAdd","Output":"BenchmarkAdd-12    \t"}
+{"Time":"2026-12-27T04:45:24.2609567-03:00","Action":"output","Package":"example.com/subs","Test":"BenchmarkAdd","Output":"     100\t        13.00 ns/op\t       0 B/op\t       0 allocs/op\n"}
+{"Time":"2026-12-27T04:45:24.2698205-03:00","Action":"output","Package":"example.com/subs","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:24.3366371-03:00","Action":"output","Package":"example.com/subs","Output":"ok  \texample.com/subs\t1.342s\n"}
+{"Time":"2026-12-27T04:45:24.3366371-03:00","Action":"pass","Package":"example.com/subs","Elapsed":1.343}

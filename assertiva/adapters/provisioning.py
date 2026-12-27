@@ -16,6 +16,9 @@ run without it still runs. Each ecosystem picks the path that matches the projec
   distribution (the wrapper's declared version) from services.gradle.org, both verified against the publisher's
   sha256, into the tools cache; Gradle's caches go to the tools cache, never the user's ~/.gradle. The project's
   `gradle-wrapper.jar` is never executed.
+- Go: the official Go from go.dev, by its published sha256, into the tools cache when none is installed or the installed
+  one is older than `go.mod` asks for; then `go mod download` into a module cache of the tools folder, checked against the
+  project's `go.sum`. The runs that follow download nothing.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import platform
 import re
 import shutil
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.error
@@ -545,11 +549,100 @@ def _prepare_gradle(step: Step, prepared: Prepared) -> None:
     step.detail = str(home)
 
 
+# --- Go ---
+
+def _go_version(text: str | None) -> tuple[int, ...]:
+    """go1.27.5 -> (1, 27, 5); a release candidate counts as its release."""
+    return tuple(int(n) for n in re.findall(r"\d+", re.split(r"rc|beta", text or "")[0])[:3])
+
+
+def _go_plan(root: Path, prepared: Prepared) -> list[Step]:
+    from .go_project import modules
+    from .go_test import GoTestAdapter, go_executable
+
+    found = [m for m in modules(root) if GoTestAdapter._tested(root, m)]
+    if not found:
+        return []
+    wanted = max((v for m in found for v in (m.go, m.toolchain) if _go_version(v)), key=_go_version, default=None)
+    go = go_executable()
+    has = run_command([go, "env", "GOVERSION"], root, env={**os.environ, "GOTOOLCHAIN": "local"}, timeout_s=60).stdout.strip() if go else None
+    prepared.requirements.append({"ecosystem": "go", "modules": [m.path for m in found], "go_declared": wanted, "go_available": has})
+    if go and _go_version(has) >= _go_version(wanted):
+        steps = [Step("go", "go", f"use {has}", "Go is installed", status="NOT_NEEDED")]
+    else:
+        exact = next((m.toolchain.removeprefix("go") for m in found if m.toolchain and m.toolchain.startswith("go")), None)
+        steps = [Step("go", "go", f"Go {exact or 'current'} into the tools cache", "no Go on this machine" if not go else f"{has} is older than the project asks for ({wanted})",
+                      downloads=["go.dev/dl"], detail=json.dumps({"version": exact}))]
+    needing = [m for m in found if m.requires and not (root / m.folder / "vendor/modules.txt").is_file()]
+    if needing:
+        steps.append(Step("go-modules", "go", "go mod download into the tools cache", "the modules declare dependencies", downloads=["proxy.golang.org", "sum.golang.org"],
+                          detail=json.dumps([m.folder for m in needing])))
+    return steps
+
+
+def _go_package(version: str | None, system: str, arch: str) -> dict:
+    """File name and checksum of a Go release, from the index go.dev publishes."""
+    from assertiva.environment import _read_url
+
+    goos, goarch = {"mac": "darwin"}.get(system, system), {"x64": "amd64", "aarch64": "arm64"}.get(arch, arch)
+    index = json.loads(_read_url("https://go.dev/dl/?mode=json" + ("&include=all" if version else ""), 32 << 20))
+    for release in index:
+        if release["version"] == f"go{version}" if version else release["stable"]:
+            for file in release["files"]:
+                if (file["os"], file["arch"], file["kind"]) == (goos, goarch, "archive"):
+                    return {"version": release["version"], "name": file["filename"], "sha256": file["sha256"], "link": f"https://go.dev/dl/{file['filename']}"}
+    raise ProvisioningError(f"go.dev lists no Go {version or 'release'} for {goos} {goarch}")
+
+
+def _prepare_go(step: Step, prepared: Prepared) -> None:
+    from assertiva.environment import _extended
+
+    package = _go_package(json.loads(step.detail)["version"], *_os_arch())
+    home = tools_dir() / "go" / package["version"]
+    binary = home / "bin" / ("go.exe" if os.name == "nt" else "go")
+    if binary.is_file():
+        step.status = "REUSED"
+    else:
+        archive = download(package["link"], package["sha256"], package["name"])
+        staging = home.with_name(home.name + ".staging")
+        shutil.rmtree(_extended(staging), ignore_errors=True)
+        extract(archive, staging)
+        (staging / "go" / "assertiva-source.json").write_text(json.dumps(package, indent=2), encoding="utf-8")
+        shutil.rmtree(_extended(home), ignore_errors=True)
+        os.replace(staging / "go", home)
+        shutil.rmtree(_extended(staging), ignore_errors=True)
+        step.status = "DONE"
+    prepared.tools["go"] = str(binary)
+    prepared.path_prefix.insert(0, str(binary.parent))
+    step.detail = str(home)
+
+
+def _prepare_go_modules(step: Step, prepared: Prepared, root: Path) -> None:
+    """The dependencies of each module, in a cache of the tools folder. No project code runs, Go checks `go.sum`, and it
+    works on a copy of `go.mod` and `go.sum`, so the project's own files are never written."""
+    from .go_test import go_executable
+
+    go = prepared.tools.get("go") or go_executable()
+    if not go:
+        raise ProvisioningError("there is no Go to download the modules with")
+    prepared.env["GOMODCACHE"] = str(tools_dir() / "go-modules")
+    env = {**os.environ, **prepared.env, "GOTOOLCHAIN": "local", "GOWORK": "off", "GOFLAGS": "-modcacherw"}  # a cache a person can delete
+    for folder in json.loads(step.detail):
+        with tempfile.TemporaryDirectory(prefix="assertiva-gomod-") as tmp:
+            for name in ("go.mod", "go.sum"):
+                if (root / folder / name).is_file():
+                    shutil.copy2(root / folder / name, tmp)
+            result = run_command([go, "mod", "download", f"-modfile={Path(tmp) / 'go.mod'}"], root / folder, env=env, timeout_s=900)
+        if not result.ok:
+            raise ProvisioningError(f"go mod download in {folder or '.'}: {result.summary()}")
+    step.detail = prepared.env["GOMODCACHE"]
+
+
 # --- plan and prepare --------------------------------------------------------------------------
 
 def plan(root: str | Path, python: str | None, prepared: Prepared) -> list[Step]:
     root = Path(root)
-    steps = [*_python_plan(root, python, [], prepared), *_node_plan(root, prepared), *_jvm_plan(root, prepared)]
+    steps = [*_python_plan(root, python, [], prepared), *_node_plan(root, prepared), *_jvm_plan(root, prepared), *_go_plan(root, prepared)]
     from .services import service_plan
 
     steps += service_plan(root, prepared)
@@ -562,7 +655,8 @@ def prepare(root: str | Path, steps: list[Step], prepared: Prepared, consented: 
 
     root = Path(root)
     handlers = {"python-env": lambda s: _prepare_python(s, prepared), "node-modules": lambda s: _prepare_node(s, prepared, root),
-                "jdk": lambda s: _prepare_jdk(s, prepared), "gradle": lambda s: _prepare_gradle(s, prepared)}
+                "jdk": lambda s: _prepare_jdk(s, prepared), "gradle": lambda s: _prepare_gradle(s, prepared),
+                "go": lambda s: _prepare_go(s, prepared), "go-modules": lambda s: _prepare_go_modules(s, prepared, root)}
     for step in steps:
         if step.status != "PLANNED":
             continue

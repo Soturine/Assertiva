@@ -361,7 +361,7 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--mutate-tests", action="append", metavar="PATH",
                        help="with --mutate: run only these tests (files or folders) for the baseline and each mutant; the "
                             "run records the selection and never claims the whole suite (repeatable; Cosmic Ray)")
-    audit.add_argument("--mutation-tool", choices=["cosmic-ray", "stryker", "pit"],
+    audit.add_argument("--mutation-tool", choices=["cosmic-ray", "stryker", "pit", "gremlins"],
                        help="with --mutate: the mutation tool to use when several apply to the project")
     policy = audit.add_argument_group("mutation execution policy (with --mutate; no fixed mutant ceiling: the planned work "
                                       "is estimated, then run when authorized, or shaped by a declared scope, sample or budget)")
@@ -417,7 +417,7 @@ def _parser() -> argparse.ArgumentParser:
     improve.add_argument("--mutate", action="append", metavar="FILE",
                          help="run the project's native mutation tool on FILE for the baseline and the candidate, each in a "
                               "disposable copy, and report the protection the candidate gains or loses (repeatable)")
-    improve.add_argument("--mutation-tool", choices=["cosmic-ray", "stryker", "pit"],
+    improve.add_argument("--mutation-tool", choices=["cosmic-ray", "stryker", "pit", "gremlins"],
                          help="with --mutate: the mutation tool to use when several apply to the project")
     improve.add_argument("--coverage-report", action="append", metavar="STATE=PATH", help="coverage report for baseline or candidate")
     improve.add_argument("--run-check", action="append", metavar="CHECK_ID", help="authorize running a discovered delivery check in the candidate copy")

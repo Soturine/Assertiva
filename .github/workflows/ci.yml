@@ -195,9 +195,9 @@ jobs:
         run: pytest -q tests/test_gradle.py
 
   tools:
-    # The real API tools and Busted against the engine's own examples. Pinned versions, binaries verified by sha256,
+    # The real API tools, Busted, Go and Gremlins against the engine's own examples. Pinned versions, binaries verified by sha256,
     # nothing installed globally but Ubuntu's Busted package. A tool that is missing fails the job instead of skipping.
-    name: API tools and Busted
+    name: API tools, Busted and Go
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04  # Hurl 8.1.0 needs libxml2.so.2, which Ubuntu 26.04 no longer has
     steps:
@@ -207,6 +207,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache: false
       - run: python -m pip install -e . pytest -c constraints.txt
       - name: Install the tools
         run: |
@@ -217,14 +221,16 @@ jobs:
           curl -fsSLo oasdiff.tar.gz https://github.com/oasdiff/oasdiff/releases/download/v1.46.0/oasdiff_1.46.0_linux_amd64.tar.gz
           echo "b497e7ab328100c507f1f3323ebe7cc5990d831ae4f9473b74d40b02971da4ca  hurl.tar.gz" | sha256sum -c -
           echo "f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9  oasdiff.tar.gz" | sha256sum -c -
-          tar xzf hurl.tar.gz --strip-components=1; tar xzf oasdiff.tar.gz oasdiff
+          curl -fsSLo gremlins.tar.gz https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz
+          echo "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69  gremlins.tar.gz" | sha256sum -c -
+          tar xzf hurl.tar.gz --strip-components=1; tar xzf oasdiff.tar.gz oasdiff; tar xzf gremlins.tar.gz gremlins
           npm install --no-audit --no-fund --ignore-scripts --prefix "$bin/npm" @usebruno/cli@4.4.0 newman@6.2.3
           python -m venv "$bin/st"; "$bin/st/bin/pip" install -q schemathesis==4.36.5; ln -s "$bin/st/bin/st" "$bin/bin/st"
           printf '%s\n' "$bin" "$bin/bin" "$bin/npm/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Real tools (Insomnia's CLI is not installed here)
         run: |
           set -o pipefail
-          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py | tee "$RUNNER_TEMP/tools.txt"
+          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py tests/test_go_test.py tests/test_gremlins.py | tee "$RUNNER_TEMP/tools.txt"
           ! grep -q "SKIPPED" "$RUNNER_TEMP/tools.txt"
 
   macos:

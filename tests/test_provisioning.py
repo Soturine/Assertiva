@@ -288,3 +288,45 @@ def test_an_installed_jdk_serves_only_when_it_is_the_builds_toolchain(tmp_path, 
     [jdk] = [s for s in provisioning._jvm_plan(root, environment.Prepared()) if s.step_id == "jdk"]
     assert (jdk.status == "PLANNED") is provisioned, jdk
     assert provisioning.jdk_major(tmp_path / "jdk") == int(installed.split(".")[1] if installed.startswith("1.") else installed.split(".")[0])
+
+
+# --- Go ---------------------------------------------------------------------------------------------------------------
+
+def _go_project(root, go="1.24", requires=""):
+    write(root / "go.mod", f"module example.com/x\n\ngo {go}\n{requires}")
+    write(root / "x_test.go", 'package x\n\nimport "testing"\n\nfunc TestX(t *testing.T) {}\n')
+    return root
+
+
+@pytest.mark.parametrize("installed, declared, planned", [
+    (None, "1.24", True), ("go1.27.5", "1.24", False), ("go1.27.5", "1.27.5", False), ("go1.24.1", "1.25", True), ("go1.27.5", "1.27.10", True)])
+def test_go_is_prepared_only_when_the_installed_one_does_not_serve(tmp_path, monkeypatch, installed, declared, planned):
+    from assertiva.adapters import go_test
+    from assertiva.process import CommandResult
+
+    monkeypatch.setattr(go_test, "go_executable", lambda: "go" if installed else None)
+    monkeypatch.setattr(provisioning, "run_command", lambda command, cwd, **_: CommandResult(command, "", "", 0.0, 1, 0, stdout=f"{installed}\n"))
+    prepared = environment.Prepared()
+    [go] = provisioning._go_plan(_go_project(tmp_path, declared), prepared)
+    assert (go.status == "PLANNED") is planned and go.downloads == (["go.dev/dl"] if planned else [])
+    assert prepared.requirements[0]["go_declared"] == declared
+
+
+def test_go_modules_are_a_step_of_their_own_unless_vendored(tmp_path):
+    root = _go_project(tmp_path, requires="\nrequire github.com/stretchr/testify v1.11.1\n")
+    steps = {s.step_id: s for s in provisioning._go_plan(root, environment.Prepared())}
+    assert steps["go-modules"].downloads == ["proxy.golang.org", "sum.golang.org"]
+    write(root / "vendor/modules.txt", "")
+    assert [s.step_id for s in provisioning._go_plan(root, environment.Prepared())] == ["go"]
+    assert provisioning._go_plan(tmp_path / "vendor", environment.Prepared()) == []
+
+
+def test_the_go_archive_is_the_one_of_this_machine_with_its_published_checksum(monkeypatch):
+    files = [{"os": o, "arch": a, "kind": k, "filename": f"go1.27.5.{o}-{a}.{k}", "sha256": f"{o}{a}{k}"} for o in ("linux", "darwin") for a in ("amd64", "arm64")
+             for k in ("archive", "installer")]
+    index = [{"version": "go1.28rc1", "stable": False, "files": files}, {"version": "go1.27.5", "stable": True, "files": files}]
+    monkeypatch.setattr(environment, "_read_url", lambda url, limit: json.dumps(index).encode())
+    assert provisioning._go_package(None, "mac", "aarch64") == {"version": "go1.27.5", "name": "go1.27.5.darwin-arm64.archive", "sha256": "darwinarm64archive",
+                                                                "link": "https://go.dev/dl/go1.27.5.darwin-arm64.archive"}
+    with pytest.raises(environment.ProvisioningError, match=r"go\.dev lists no Go 1\.20 for linux amd64"):
+        provisioning._go_package("1.20", "linux", "x64")

@@ -4,12 +4,13 @@ Supported (see research/2026-10-05-mutation-report-formats.md):
 - mutation-testing-elements JSON (Stryker family and other producers of that schema): per mutant;
 - PIT ``mutations.xml``: per mutant;
 - mutmut ``mutmut-cicd-stats.json``: aggregate counts only;
+- Gremlins JSON (``gremlins unleash -o``): per mutant, with the first tests that detect it;
 - Cosmic Ray ``cosmic-ray dump`` (JSON lines): per mutant, no killing tests. Its ``cr-xml`` stays unsupported: it
   cannot distinguish pending from killed (research/2026-10-19-competitive/mutation.md).
 
 ``run_mutation_tool`` runs one native tool on a copy of a state, chosen by capability (``mutation_tools``): Cosmic Ray
 for Python tests under the declared runner, StrykerJS for Jest/Vitest projects, PIT for Maven builds that declare
-it. The run is tied to that state by the sources and tests it saw.
+it, Gremlins for Go modules with tests. The run is tied to that state by the sources and tests it saw.
 """
 
 from __future__ import annotations
@@ -258,6 +259,8 @@ def _manual(data: dict, run: MutationRun) -> MutationRun:
 
 
 def load_mutation_report(path: str | Path) -> MutationRun:
+    from . import gremlins
+
     path = Path(path)
     run = MutationRun(source=str(path))
     try:
@@ -275,6 +278,8 @@ def load_mutation_report(path: str | Path) -> MutationRun:
             return _manual(data, run)
         if isinstance(data, dict) and "schemaVersion" in data and isinstance(data.get("files"), dict):
             return _mutation_testing_elements(data, run)
+        if gremlins.is_report(data):
+            return gremlins.read_report(data, run)
         if isinstance(data, dict) and {"killed", "survived", "total"} <= set(data):
             return _mutmut_stats(data, run)
         raise ValueError("unsupported mutation report format")
@@ -285,7 +290,7 @@ def load_mutation_report(path: str | Path) -> MutationRun:
 # Integrated tools, in the order they are listed. Each module gives ``KEY`` and ``TOOL``, ``describe(root, python,
 # origin)`` (does it apply, can it run here, with which runner, why) and ``execute(state_root, python, targets, origin,
 # option)``; adding a tool is adding its module here, nothing in the engine changes.
-MUTATION_ADAPTERS = ("cosmic_ray", "stryker", "pit")
+MUTATION_ADAPTERS = ("cosmic_ray", "stryker", "pit", "gremlins")
 
 
 def _adapters():

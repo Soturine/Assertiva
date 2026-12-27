@@ -1,4 +1,4 @@
-"""Explicit workspace layouts: npm ``package.json`` workspaces and ``pyproject.toml`` projects in subdirectories.
+"""Explicit workspace layouts: npm ``package.json`` workspaces, ``pyproject.toml`` projects in subdirectories and Go modules.
 
 Components and their dependencies come only from manifests (E1). A dependency that looks local
 but cannot be resolved to a component (``workspace:`` protocol, ``file:``/``link:`` paths, direct
@@ -131,4 +131,38 @@ class PythonProjectsAdapter:
                 depends_on=tuple(sorted(set(depends))), provenance="pyproject.toml [project] name and dependencies",
                 unknown_dependencies=tuple(unknown),
             ))
+        return out
+
+
+class GoModulesAdapter:
+    """The Go modules of a project that has more than its root one. A module depends on another of the project when
+    ``go.work`` uses both or a ``replace`` points at its folder; without that the build takes a published version."""
+
+    adapter_id = "go-modules"
+
+    def components(self, root: Path, files: list[str]) -> ComponentContribution:
+        from .go_project import modules, workspace
+
+        out, found = ComponentContribution(), modules(root, files)
+        nested = [m for m in found if m.folder]
+        if not nested:
+            return out
+        out.workspace_files = {f for f in ("go.work", "go.work.sum") if (root / f).is_file()}
+        used = {_normalize(u) for u in workspace(root) or []}
+        by_path, by_folder = {m.path: m for m in found}, {m.folder: m for m in found}
+        for module in nested:
+            depends, unknown = set(), []
+            local = dict(module.replaces)
+            for required in module.requires:
+                if required in local:
+                    target = by_folder.get(_normalize(f"{module.folder}/{local[required]}"))
+                    if target is None:
+                        unknown.append(f"{required} ({local[required]})")
+                    else:
+                        depends.add(target.path)
+                elif required in by_path and module.folder in used and by_path[required].folder in used:
+                    depends.add(required)
+            out.components.append(Component(name=module.path, path=module.folder, manifest=f"{module.folder}/go.mod",
+                                            depends_on=tuple(sorted(d for d in depends if by_path[d].folder)),
+                                            provenance="go.mod requirements, with go.work and replace", unknown_dependencies=tuple(unknown)))
         return out

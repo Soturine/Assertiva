@@ -1,0 +1,9 @@
+{"Time":"2026-12-27T04:45:11.4895182-03:00","Action":"start","Package":"example.com/skips"}
+{"Time":"2026-12-27T04:45:12.794442-03:00","Action":"run","Package":"example.com/skips","Test":"TestAdd"}
+{"Time":"2026-12-27T04:45:12.794442-03:00","Action":"output","Package":"example.com/skips","Test":"TestAdd","Output":"=== RUN   TestAdd\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:12.794442-03:00","Action":"output","Package":"example.com/skips","Test":"TestAdd","Output":"    x_test.go:5: needs a database\n"}
+{"Time":"2026-12-27T04:45:12.794442-03:00","Action":"output","Package":"example.com/skips","Test":"TestAdd","Output":"--- SKIP: TestAdd (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:12.8023309-03:00","Action":"skip","Package":"example.com/skips","Test":"TestAdd","Elapsed":0}
+{"Time":"2026-12-27T04:45:12.8023309-03:00","Action":"output","Package":"example.com/skips","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:12.8051205-03:00","Action":"output","Package":"example.com/skips","Output":"ok  \texample.com/skips\t1.316s\n"}
+{"Time":"2026-12-27T04:45:12.8051205-03:00","Action":"pass","Package":"example.com/skips","Elapsed":1.316}

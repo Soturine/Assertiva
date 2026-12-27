@@ -22,7 +22,7 @@ from assertiva.models import Outcome, RunEvidence, TestInvocation
 from assertiva.process import execution_refusal, run_command
 from assertiva.verification import SupportLevel
 
-from .node_caches import NODE_TOOL_CACHE_ENTRIES
+from .node_caches import NodeProject
 from .base import AdapterCapability
 from .jest import _relative, node_executable
 
@@ -239,7 +239,7 @@ def parse_playwright_results(data: dict | str, root: str | Path) -> RunEvidence:
     return run
 
 
-class PlaywrightAdapter:
+class PlaywrightAdapter(NodeProject):
     adapter_id = "playwright"
     test_languages = ("JavaScript or TypeScript",)
 
@@ -262,12 +262,6 @@ class PlaywrightAdapter:
             AdapterCapability("coverage", SupportLevel.UNSUPPORTED),
             AdapterCapability("visual_comparison", SupportLevel.UNSUPPORTED),
         )
-
-    def installed_dependencies(self) -> tuple[str, ...]:
-        return ("node_modules",)  # browsers live in Playwright's own cache, outside the project
-
-    def tool_cache_entries(self) -> tuple[str, ...]:
-        return NODE_TOOL_CACHE_ENTRIES  # written inside node_modules; kept in the copy, not linked
 
     def _remote_targets(self, root: Path) -> list[str]:
         hosts = []

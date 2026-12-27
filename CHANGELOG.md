@@ -21,6 +21,8 @@
 
 ### Fixed
 
+- **Tests of a disposable copy could run the project's original sources** in npm, pnpm and Yarn workspaces (a package of the repository is a link in `node_modules`) and in PHP with Composer (its loader finds the project from its own address). A fault put in the copy then passed, so a negative control said that the tests missed it, and `improve` could compare a state with itself. Installed packages stay linked; the project's own packages now lead to the copy, in every state, also for StrykerJS. A package imported as it was built (`dist`) keeps that build and is named: a control in its sources is `INVALID`, not a missed fault.
+- **Folders with their own `node_modules` or `vendor`** had none in the copy.
 - **A JUnit report that counts a failure no test case shows was read as a pass** (`<testsuite tests="2" failures="1">` with one passing case). The run is now FAIL and names the suite. Optional counters, nested suites, retries that passed and several failures in one case are not contradictions; a suite that counts more tests than it lists is said as a limitation.
 - **A test that JUnit XML marks as disabled or not run was read as a pass** when the mark was only in `status` (CTest, GoogleTest). It is SKIPPED now, and an error when CTest could not find the program.
 - **In a repository with several stacks, the tests of a language without a runner left no trace** beside the ones that ran.

@@ -17,7 +17,7 @@ from assertiva.models import RunEvidence
 from assertiva.process import execution_refusal, run_command
 from assertiva.verification import SupportLevel
 
-from .node_caches import NODE_TOOL_CACHE_ENTRIES
+from .node_caches import NodeProject
 from .base import AdapterCapability
 from .coverage_reports import load_coverage_report
 from .jest import _package, node_executable, parse_jest_format
@@ -40,7 +40,7 @@ def _version(root: Path) -> str | None:
         return None
 
 
-class VitestAdapter:
+class VitestAdapter(NodeProject):
     adapter_id = "vitest"
     test_languages = ("JavaScript or TypeScript",)
 
@@ -106,12 +106,6 @@ class VitestAdapter:
             elif coverage:
                 run.limitations.append("no Vitest coverage provider is installed (@vitest/coverage-v8 or -istanbul); coverage was not measured")
         return run
-
-    def installed_dependencies(self) -> tuple[str, ...]:
-        return ("node_modules",)
-
-    def tool_cache_entries(self) -> tuple[str, ...]:
-        return NODE_TOOL_CACHE_ENTRIES  # written inside node_modules; kept in the copy, not linked
 
     def declared_matrix(self, root) -> dict[str, dict]:
         from .jest import JestAdapter

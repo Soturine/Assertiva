@@ -404,13 +404,68 @@ def snapshot(source: str | Path, target: str | Path | None = None) -> Path:
     return target.resolve()
 
 
-def link_installed(copy: str | Path, origin: str | Path, names, local_only=()) -> list[str]:
+def link_installed(copy: str | Path, origin: str | Path, names, local_only=(), copied=()) -> list[str]:
     """Link installed dependency directories from the origin into a copy.
 
     Installed dependencies are usually ignored, so copies never contain them; runners that need
     them get a link (never a copy, never followed on removal). Names must stay inside both roots.
+
+    Two things installed there are the project's own and must be the copy's, or its tests would run the
+    original sources and a fault planted in the copy would pass: a link back into the project (a workspace
+    package) points to the same path of the copy, and is left out when this state does not have it; and
+    ``copied`` names the entries that find the project from their own address, which are copied.
+    ``local_only`` entries are left for the runner to create in the copy: caches written through a link
+    would land in the project, whether or not one exists there yet.
     """
-    copy, origin = Path(copy), Path(origin)
+    copy, origin = Path(copy).resolve(), Path(origin)
+    home = origin.resolve()
+    installed = {PurePosixPath(str(n).replace("\\", "/")).name for n in names}
+    keep_local, copied = set(local_only), set(copied)
+
+    def own(entry: os.DirEntry) -> Path | None:
+        attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+        if not entry.is_symlink() and not (attributes & _REPARSE_POINT and is_link(Path(entry.path))):
+            return None
+        try:
+            inside = Path(entry.path).resolve().relative_to(home)
+        except (OSError, ValueError, RuntimeError):
+            return None
+        return None if installed & set(inside.parts) else inside
+
+    def place(entry: os.DirEntry, target: Path, rel: str) -> bool:
+        directory = entry.is_dir()
+        if (inside := own(entry)) is not None:
+            there = copy / inside
+            if not there.exists() or _make_link(target, there, directory):
+                return True
+            if directory:
+                return False
+            shutil.copy2(there, target)
+            return True
+        if rel in copied:
+            if directory:
+                shutil.copytree(entry.path, target, symlinks=True)
+            else:
+                shutil.copy2(entry.path, target)
+            return True
+        if directory and (any(c.startswith(rel + "/") for c in copied) or rel.count("/") == depth and has_own(entry.path)):
+            return fill(Path(entry.path), target, rel)
+        if _make_link(target, Path(entry.path).resolve(), directory=directory):
+            return True
+        if directory:
+            return False
+        shutil.copy2(entry.path, target)  # file links need privileges on Windows
+        return True
+
+    def has_own(folder) -> bool:
+        with os.scandir(folder) as entries:
+            return any(own(e) is not None for e in entries)
+
+    def fill(source: Path, target: Path, rel: str, skip=()) -> bool:
+        target.mkdir()
+        with os.scandir(source) as entries:
+            return all([place(e, target / e.name, f"{rel}/{e.name}") for e in entries if e.name not in skip])
+
     linked = []
     for name in names:
         rel = PurePosixPath(str(name).replace("\\", "/"))
@@ -420,28 +475,12 @@ def link_installed(copy: str | Path, origin: str | Path, names, local_only=()) -
         if not source.is_dir() or os.path.lexists(target):
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        keep_local = set(local_only)
-        if keep_local:
-            # Linking the whole directory let runners write their caches into the project through
-            # the link, which the read-only guard then rejected after the run. A real directory
-            # whose children are linked keeps the installed packages shared while the entries the
-            # adapters declare (``local_only``) stay in the copy; the runner recreates them there.
-            # This holds whether or not a cache exists yet: a freshly installed node_modules has
-            # none, and the first run would otherwise create it inside the project through the link.
-            target.mkdir()
-            for entry in os.scandir(source):
-                if entry.name in keep_local:
-                    continue
-                is_dir = entry.is_dir()
-                if _make_link(target / entry.name, Path(entry.path).resolve(), directory=is_dir):
-                    continue
-                if is_dir:
-                    break
-                shutil.copy2(entry.path, target / entry.name)  # file links need privileges on Windows
-            else:
-                linked.append(rel.as_posix())
-            continue
-        if _make_link(target, source.resolve(), directory=True):
+        depth = rel.as_posix().count("/") + 1  # packages, and the folders that only group them
+        whole = not keep_local and not any(c.startswith(f"{rel}/") for c in copied) and not has_own(source)
+        if whole:  # nothing in it belongs to the copy
+            with os.scandir(source) as entries:
+                whole = not any(e.is_dir() and has_own(e.path) for e in entries)
+        if _make_link(target, source.resolve(), directory=True) if whole else fill(source, target, rel.as_posix(), keep_local):
             linked.append(rel.as_posix())
     return linked
 

@@ -18,7 +18,7 @@ from assertiva.models import Outcome, RunEvidence
 from assertiva.process import execution_refusal, run_command
 from assertiva.verification import SupportLevel
 
-from .node_caches import NODE_TOOL_CACHE_ENTRIES
+from .node_caches import NodeProject
 from .base import AdapterCapability
 from .jest import _package, node_executable
 from .junit import PRODUCED_OUTSIDE, load_junit
@@ -98,7 +98,7 @@ def _version(text: str) -> tuple[int, int]:
     return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
 
 
-class NodeTestAdapter:
+class NodeTestAdapter(NodeProject):
     adapter_id = "node-test"
     test_languages = ("JavaScript or TypeScript",)
     tool = "node --test"
@@ -163,12 +163,6 @@ class NodeTestAdapter:
         else:
             run.status = StageStatus.PASS
         return run
-
-    def installed_dependencies(self) -> tuple[str, ...]:
-        return ("node_modules",)
-
-    def tool_cache_entries(self) -> tuple[str, ...]:
-        return NODE_TOOL_CACHE_ENTRIES  # written inside node_modules; kept in the copy, not linked
 
     def declared_matrix(self, root) -> dict[str, dict]:
         from .jest import JestAdapter

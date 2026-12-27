@@ -1,3 +1,7 @@
 # binary fixtures must keep their exact bytes (digests are part of the evidence)
 *.pdf binary
 *.png binary
+# the seeded faults of these fixtures are found by their exact text
+tests/fixtures/go-stock/** text eol=lf
+tests/fixtures/go-stock-stronger/** text eol=lf
+tests/fixtures/go-edge/** text eol=lf

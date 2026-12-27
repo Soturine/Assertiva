@@ -1,0 +1,51 @@
+{
+  "written": "2026-12-27, before the first execution of this fixture or of the Go reader",
+  "native": {
+    "module example.com/stock": {"exit": "zero", "note": "green although the project is not: the nested module is never reached from here"},
+    "module example.com/stock/legacy": {"exit": "nonzero", "failing": ["TestLabelIsUpperCase"]},
+    "skipped": ["TestExpiredItemsAreNotSold"],
+    "not_tests": ["BenchmarkTotal"]
+  },
+  "static": {
+    "stock/stock_test.go::TestSellReducesTheStock": {"oracles": ["VALUE"], "smells": []},
+    "stock/stock_test.go::TestSellRefusesMoreThanTheStock": {"oracles": ["SPECIFIC_ERROR"], "smells": []},
+    "stock/stock_test.go::TestTotal": {"oracles": ["VALUE"], "smells": [], "cases": 3},
+    "stock/stock_test.go::TestListShowsTheItems": {"oracles": ["VALUE"], "smells": []},
+    "stock/stock_test.go::TestRetryIsAccepted": {"weak": true, "why": "only the absence of an error is checked"},
+    "stock/stock_test.go::TestSaleIsRecorded": {"oracles": ["INTERACTION"], "smells": []},
+    "stock/stock_test.go::TestEveryPriceIsPositive": {"false_green": true, "why": "the list is empty, so the loop checks nothing"},
+    "stock/stock_test.go::TestExpiredItemsAreNotSold": {"oracles": [], "why": "always skipped"},
+    "stock/stock_test.go::TestRestockTwice": {"oracles": [], "why": "it only logs"},
+    "stock/stock_test.go::ExampleTotal": {"oracles": ["VALUE"], "smells": []},
+    "stock/stock_test.go::FuzzTotalIsNeverNegative": {"oracles": ["VALUE"], "smells": []},
+    "web/web_test.go::TestSaleAnswersOK": {"oracles": ["STATUS_ONLY"], "weak": true},
+    "web/web_test.go::TestUnknownItemIsNotFound": {"oracles": ["VALUE"], "smells": []},
+    "legacy/labels_test.go::TestLabelIsUpperCase": {"oracles": ["VALUE"], "smells": []}
+  },
+  "faults": [
+    {"id": "last-item-twice", "claim": "two orders cannot both take the last unit", "path": "stock/stock.go",
+     "find": "\ts.mu.Lock() // one sale at a time\n\tdefer s.mu.Unlock()\n", "replace": "",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestLastItemIsSoldOnce"]},
+    {"id": "tenant-leak", "claim": "a tenant sees only its own items", "path": "stock/stock.go",
+     "find": "if item.Tenant != tenant {", "replace": "if false {",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestTenantsDoNotSeeEachOther"]},
+    {"id": "retry-sells-again", "claim": "the same key sells once", "path": "stock/stock.go",
+     "find": "ok && key != \"\"", "replace": "ok && key == \"\"",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestRetrySellsOnce"]},
+    {"id": "no-rollback", "claim": "a sale the ledger refuses gives the units back", "path": "stock/stock.go",
+     "find": "item.Quantity += quantity // the sale did not happen", "replace": "",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestStockComesBackWhenTheLedgerFails"]},
+    {"id": "ledger-error-ignored", "claim": "the ledger's error reaches the caller", "path": "stock/stock.go",
+     "find": "s.ledger.Record(ctx, sale); err != nil", "replace": "s.ledger.Record(ctx, sale); err != nil && false",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestStockComesBackWhenTheLedgerFails"]},
+    {"id": "ok-with-wrong-body", "claim": "the answer tells what is left", "path": "web/web.go",
+     "find": "Remaining: sale.Remaining", "replace": "Remaining: 0",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestSaleTellsTotalAndRemaining"]},
+    {"id": "discount-from-eleven", "claim": "the discount starts at ten units", "path": "stock/stock.go",
+     "find": "if quantity >= 10 {", "replace": "if quantity > 10 {",
+     "original_suite": "SURVIVED", "stronger_suite": "KILLED", "by": ["TestDiscountStartsAtTen"]},
+    {"id": "stock-not-reduced", "claim": "a sale takes the units from the stock", "path": "stock/stock.go",
+     "find": "item.Quantity = left", "replace": "_ = left",
+     "original_suite": "KILLED", "stronger_suite": "KILLED", "by": ["TestSellReducesTheStock"]}
+  ]
+}

@@ -17,7 +17,7 @@ from .ci_common import command_check, matrix_values, merge_values, opaque_check,
 
 _SETUP_ACTIONS = ("actions/checkout", "actions/setup-", "actions/cache", "actions/upload-artifact", "actions/download-artifact")
 _SETUP_VERSIONS = {"actions/setup-python": ("python", "python-version"), "actions/setup-node": ("node", "node-version"),
-                   "actions/setup-java": ("java", "java-version")}
+                   "actions/setup-java": ("java", "java-version"), "actions/setup-go": ("go", "go-version")}
 
 
 def _gate(*continue_on_error) -> GateMode:
@@ -93,6 +93,8 @@ class GitHubActionsAdapter:
             dim = _SETUP_VERSIONS.get(str(step.get("uses", "")).split("@")[0])
             if dim and isinstance(step.get("with"), dict) and step["with"].get(dim[1]) is not None:
                 setup = merge_values(setup, {dim[0]: [str(step["with"][dim[1]])]})
+            elif dim and isinstance(step.get("with"), dict) and step["with"].get(f"{dim[1]}-file") and dim[0] == "go":
+                setup = merge_values(setup, {"go": ["*"]})  # `go-version-file: go.mod`: the version the project declares
         environment = job.get("environment")
         services = sorted(str(name) for name in job["services"]) if isinstance(job.get("services"), dict) else []
         if job.get("container"):

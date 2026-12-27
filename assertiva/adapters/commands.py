@@ -27,6 +27,9 @@ _TOOLS: dict[tuple[str, str | None], K] = {
     ("jest", None): K.TEST, ("vitest", None): K.TEST, ("mocha", None): K.TEST,
     ("playwright", "test"): K.TEST, ("cypress", "run"): K.TEST,
     ("node", "--test"): K.TEST, ("go", "test"): K.TEST, ("go", "vet"): K.STATIC_ANALYSIS, ("go", "build"): K.BUILD,
+    ("gotestsum", None): K.TEST, ("gofmt", None): K.FORMAT, ("goimports", None): K.FORMAT, ("golangci-lint", "fmt"): K.FORMAT,
+    ("golangci-lint", None): K.LINT, ("staticcheck", None): K.STATIC_ANALYSIS, ("govulncheck", None): K.DEPENDENCY,
+    ("gosec", None): K.SECURITY, ("gremlins", None): K.MUTATION,
     ("busted", None): K.TEST, ("luarocks", "test"): K.TEST, ("luacheck", None): K.LINT, ("stylua", None): K.FORMAT,
     ("cargo", "test"): K.TEST, ("cargo", "clippy"): K.LINT, ("cargo", "build"): K.BUILD, ("cargo", "fmt"): K.FORMAT,
     ("dotnet", "test"): K.TEST, ("dotnet", "build"): K.BUILD, ("dotnet", "format"): K.FORMAT,
@@ -69,7 +72,8 @@ _MANAGE_PY = {"test": K.TEST, "check": K.STATIC_ANALYSIS, "migrate": K.MIGRATION
 _SETUP = {
     ("pip", "install"), ("pip", "download"), ("venv", None), ("cd", None), ("echo", None), ("mkdir", None), ("export", None),
     ("source", None), ("npm", "ci"), ("npm", "install"), ("apt-get", None), ("sudo", None), ("uv", "sync"), ("uv", "pip"),
-    ("poetry", "install"), ("pipx", "install"), ("luarocks", "install"), ("ls", None), ("cat", None), ("set", None),
+    ("poetry", "install"), ("pipx", "install"), ("luarocks", "install"), ("go", "mod"), ("go", "install"), ("go", "get"),
+    ("go", "env"), ("go", "version"), ("ls", None), ("cat", None), ("set", None),
     # moving files and downloading browsers prepare a step; they verify nothing
     ("cp", None), ("mv", None), ("rm", None), ("playwright", "install"), ("playwright", "install-deps"),
 }

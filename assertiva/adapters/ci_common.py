@@ -18,10 +18,11 @@ _DIMENSIONS = {
     "python": ("python", "python-version", "pythonversion", "py"),
     "node": ("node", "node-version", "nodeversion", "nodejs"),
     "java": ("java", "java-version", "javaversion", "jdk"),
+    "go": ("go", "go-version", "goversion", "golang"),
     "os": ("os", "runs-on", "vmimage", "platform"),
 }
 _EXPRESSION = ("${", "$(", "$[")
-_IMAGE_RUNTIME = re.compile(r"(?:^|/)(python|node|openjdk|eclipse-temurin|maven)[:@-]?(\d+(?:\.\d+)*)?", re.I)
+_IMAGE_RUNTIME = re.compile(r"(?:^|/)(python|node|openjdk|eclipse-temurin|maven|golang)[:@-]?(\d+(?:\.\d+)*)?", re.I)
 
 
 def dimension(key: str) -> str | None:
@@ -62,7 +63,7 @@ def image_runtime(image) -> dict[str, list[str]]:
     name = match.group(1).lower() if match else None
     if not match or not match.group(2) or name == "maven":  # a maven image tag is Maven's version, not Java's
         return {}
-    return {{"openjdk": "java", "eclipse-temurin": "java"}.get(name, name): [match.group(2)]}
+    return {{"openjdk": "java", "eclipse-temurin": "java", "golang": "go"}.get(name, name): [match.group(2)]}
 
 
 def merge_values(*sources: dict[str, list[str]]) -> dict[str, list[str]]:

@@ -1,0 +1,28 @@
+{"Time":"2026-12-27T04:44:58.0317763-03:00","Action":"start","Package":"example.com/panics"}
+{"Time":"2026-12-27T04:44:59.3714921-03:00","Action":"run","Package":"example.com/panics","Test":"TestBefore"}
+{"Time":"2026-12-27T04:44:59.3720151-03:00","Action":"output","Package":"example.com/panics","Test":"TestBefore","Output":"=== RUN   TestBefore\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:59.3720151-03:00","Action":"output","Package":"example.com/panics","Test":"TestBefore","Output":"--- PASS: TestBefore (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:59.3720151-03:00","Action":"pass","Package":"example.com/panics","Test":"TestBefore","Elapsed":0}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"run","Package":"example.com/panics","Test":"TestAt"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"=== RUN   TestAt\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"--- FAIL: TestAt (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"panic: runtime error: index out of range [3] with length 1 [recovered, repanicked]\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"goroutine 7 [running]:\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"testing.tRunner.func1.2({0x7ff7049885c0, 0x1d69e814e1f8})\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t/usr/local/go/src/testing/testing.go:2125 +0x239\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t/usr/local/go/src/testing/testing.go:2128 +0x329\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"panic({0x7ff7049885c0?, 0x1d69e814e1f8?})\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t/usr/local/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"example.com/panics.At(...)\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t{ROOT}/x.go:5\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"example.com/panics.TestAt(0x1d69e8132600?)\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t{ROOT}/x_test.go:8 +0xa\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"testing.tRunner(0x1d69e8132600, 0x7ff704993fd0)\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t/usr/local/go/src/testing/testing.go:2195 +0xc3\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-27T04:44:59.3760062-03:00","Action":"output","Package":"example.com/panics","Test":"TestAt","Output":"\t/usr/local/go/src/testing/testing.go:2260 +0x4b4\n"}
+{"Time":"2026-12-27T04:44:59.4078899-03:00","Action":"fail","Package":"example.com/panics","Test":"TestAt","Elapsed":0}
+{"Time":"2026-12-27T04:44:59.4078899-03:00","Action":"output","Package":"example.com/panics","Output":"FAIL\texample.com/panics\t1.352s\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:59.4078899-03:00","Action":"fail","Package":"example.com/panics","Elapsed":1.376}

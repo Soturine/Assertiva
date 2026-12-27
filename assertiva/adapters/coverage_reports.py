@@ -1,4 +1,4 @@
-"""Portable coverage reports: coverage.py JSON, istanbul json-summary, LCOV, Cobertura XML, JaCoCo XML.
+"""Portable coverage reports: coverage.py JSON, istanbul json-summary, LCOV, Cobertura XML, JaCoCo XML, Go profiles.
 
 Numerators and denominators are kept per kind (line, branch, function/method, instruction...)
 whenever the format has them; a report with rates only says its denominators are unknown.
@@ -120,6 +120,41 @@ def _lcov(path: Path, text: str) -> CoverageSummary:
     return _summary(path, "lcov", counts, per_file=per_file if saw_lf else None)
 
 
+_GO_BLOCK = re.compile(r"^(?P<file>.+\.go):(?P<where>\d+\.\d+,\d+\.\d+) (?P<statements>\d+) (?P<count>\d+)$")
+GO_LIMIT = "Go measures statements: there is no branch coverage, and a package counts only what its own tests ran"
+
+
+def _go_profile(path: Path, text: str) -> CoverageSummary:
+    """`go test -coverprofile`: statements per block. A block written by several packages (`-coverpkg`) counts once."""
+    blocks: dict[tuple[str, str], tuple[int, int]] = {}
+    for line in text.splitlines()[1:]:
+        if not line.strip():
+            continue
+        found = _GO_BLOCK.match(line)
+        if not found:
+            raise ValueError(f"not a line of a Go coverage profile: {line[:80]}")
+        key = found["file"], found["where"]
+        blocks[key] = int(found["statements"]), max(int(found["count"]), blocks.get(key, (0, 0))[1])
+    if not blocks:
+        raise ValueError("the Go coverage profile has no blocks")
+    per_file: dict[str, dict[str, dict[str, int]]] = {}
+    for (name, _), (statements, count) in blocks.items():
+        kind = per_file.setdefault(name, {"statement": {"covered": 0, "total": 0}})["statement"]
+        kind["total"] += statements
+        kind["covered"] += statements if count else 0
+    totals = {k: sum(f["statement"][k] for f in per_file.values()) for k in ("covered", "total")}
+    return _summary(path, "go cover", {"statement": totals}, per_file=per_file, limitations=(GO_LIMIT,))
+
+
+def _go_file(name: str, found: list) -> str:
+    """The project file of `example.com/shop/cart/cart.go`, through the module that holds the package."""
+    from .go_project import folder_of
+
+    package, _, file = name.rpartition("/")
+    folder = folder_of(found, package)
+    return "/".join(filter(None, (folder, file))) if folder is not None else name
+
+
 def _cobertura(path: Path, root: ET.Element) -> CoverageSummary:
     counts, limitations = {}, []
     for kind, covered, total in (("line", "lines-covered", "lines-valid"), ("branch", "branches-covered", "branches-valid")):
@@ -168,6 +203,11 @@ def load_coverage_report(path: str | Path, root: str | Path | None = None) -> Co
         digest = hashlib.sha256(raw).hexdigest()
         summary = _load(path, raw.decode("utf-8"))
         per_file = {_relative(name, Path(root) if root else None): kinds for name, kinds in summary.per_file.items()}
+        if root and summary.tool == "go cover":
+            from .go_project import modules
+
+            found = modules(root)
+            per_file = {_go_file(name, found): kinds for name, kinds in per_file.items()}
         from dataclasses import replace
 
         return replace(summary, source_sha256=digest, per_file=per_file)
@@ -191,6 +231,8 @@ def _load(path: Path, text: str) -> CoverageSummary:
         if isinstance(data.get("total"), dict):
             return _istanbul(path, data)
         raise ValueError("unsupported JSON coverage report")
+    if stripped.startswith("mode: "):
+        return _go_profile(path, stripped)
     if "SF:" in text or "end_of_record" in text:
         return _lcov(path, text)
     raise ValueError("unsupported coverage report format")

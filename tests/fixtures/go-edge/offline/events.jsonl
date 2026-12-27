@@ -1,0 +1,7 @@
+{"ImportPath":"github.com/stretchr/testify/assert","Action":"build-output","Output":"# example.com/offline\n"}
+{"ImportPath":"github.com/stretchr/testify/assert","Action":"build-output","Output":"x_test.go:6:2: missing go.sum entry for module providing package github.com/stretchr/testify/assert (imported by example.com/offline); to add:\n"}
+{"ImportPath":"github.com/stretchr/testify/assert","Action":"build-output","Output":"\tgo get -t example.com/offline\n"}
+{"ImportPath":"github.com/stretchr/testify/assert","Action":"build-fail"}
+{"Time":"2026-12-27T04:44:43.9644187-03:00","Action":"start","Package":"example.com/offline"}
+{"Time":"2026-12-27T04:44:43.9654194-03:00","Action":"output","Package":"example.com/offline","Output":"FAIL\texample.com/offline [setup failed]\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:44:43.9654194-03:00","Action":"fail","Package":"example.com/offline","Elapsed":0.001,"FailedBuild":"github.com/stretchr/testify/assert"}

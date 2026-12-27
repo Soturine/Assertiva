@@ -1,0 +1,9 @@
+{"Time":"2026-12-27T04:45:11.7498456-03:00","Action":"start","Package":"example.com/mainfails"}
+{"Time":"2026-12-27T04:45:13.2097821-03:00","Action":"run","Package":"example.com/mainfails","Test":"TestAdd"}
+{"Time":"2026-12-27T04:45:13.2097821-03:00","Action":"output","Package":"example.com/mainfails","Test":"TestAdd","Output":"=== RUN   TestAdd\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:13.2097821-03:00","Action":"output","Package":"example.com/mainfails","Test":"TestAdd","Output":"--- PASS: TestAdd (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:13.2097821-03:00","Action":"pass","Package":"example.com/mainfails","Test":"TestAdd","Elapsed":0}
+{"Time":"2026-12-27T04:45:13.2147832-03:00","Action":"output","Package":"example.com/mainfails","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:13.2147832-03:00","Action":"output","Package":"example.com/mainfails","Output":"teardown: the database is still open\n"}
+{"Time":"2026-12-27T04:45:13.2157823-03:00","Action":"output","Package":"example.com/mainfails","Output":"FAIL\texample.com/mainfails\t1.466s\n","OutputType":"frame"}
+{"Time":"2026-12-27T04:45:13.2157823-03:00","Action":"fail","Package":"example.com/mainfails","Elapsed":1.466}

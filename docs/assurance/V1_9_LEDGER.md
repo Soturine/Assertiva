@@ -159,7 +159,7 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 | Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
 | What C++, PHP and Ruby tests check | not read | a project where a weak test of these languages mattered |
 | Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
-| Go booleans read as truthiness | corrected after 1.9.0, see below | a set (`_, ok := expected[name]`) is still read as presence only |
+| Go booleans read as truthiness | corrected after 1.9.0, see below | sets corrected after 1.9.1, see the end |
 | Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
 | `go test -race` and `-fuzz` run by the engine | left to the agent | feedback that the agent's run was not enough |
 
@@ -178,3 +178,17 @@ new answer was seen.
 | tests or checks that appeared or were lost | none |
 
 The labels are by the author of the rule: blind, not independent. The table of the evaluation above keeps the numbers of 1.9.0.
+
+### Go sets, after 1.9.1
+
+Belonging to a set, or to a map of what the test expects, is a whole check. A variable counts as a set when its type is written
+in the same file; one that comes from a function or from another file does not, and stays weak.
+
+| | Result |
+| --- | --- |
+| checks that changed in the 14 calibration projects (7,257 tests) | 4, all lookups in a set or in the expected names |
+| blind labels on nine new projects (12,022 tests), every map lookup of the 1.9.1 reader that the script found | 28 of 28 agree; one was ambiguous and is not counted |
+| checks that changed in those nine | 5, the ones labelled as sets or expected names |
+
+The projects: nats.go `bb9a25c`, minio-go `06c4d52`, consul-template `e23dc92`, memberlist `5cd2c4b`, prometheus/common `4480bd0`,
+go-github `21ef171`, bbolt `eeed89e`, fsnotify `20b1e15` and kubernetes/utils `0fdc4ec`. The labels are by the author of the rule.

@@ -81,12 +81,30 @@ def test_a_result_is_read_with_its_exit_code(tmp_path, monkeypatch, report, code
     assert ran[-1][:3] == ["busted", "-o", "junit"] and str(tmp_path / "p") not in ran[-1][4]
 
 
-def test_a_run_and_the_reading_of_the_files_name_a_test_the_same_way(tmp_path, monkeypatch):
-    pretend(monkeypatch, "clean.xml", 0)
+@pytest.mark.parametrize("report", ["clean.xml", "clean-2.3.0.xml"])
+def test_a_run_and_the_reading_of_the_files_name_a_test_the_same_way(tmp_path, monkeypatch, report):
+    pretend(monkeypatch, report, 0)
     root = project(tmp_path / "p")
     ran = {i.invocation_id for i in BustedAdapter().run(root).invocations}
     assert {f.test_id for f in lua_facts(root)} == {"spec/cart_spec.lua::cart adds up price times quantity",
                                                     "spec/cart_spec.lua::cart refuses a quantity of zero"} <= ran
+
+
+@pytest.mark.parametrize("files, name, expected", [
+    (["spec/unit/api/cart_spec.lua"], "spec/unit/api.cart_spec_lua:3", "spec/unit/api/cart_spec.lua"),
+    (["spec/v1.2/a.b_spec.lua"], "spec/v1.2.a_b_spec_lua:3", "spec/v1.2/a.b_spec.lua"), (["cart_spec.lua"], "cart_spec_lua:3", "cart_spec.lua"),
+    (["spec/a.b_spec.lua", "spec/a_b_spec.lua"], "spec.a_b_spec_lua:3", None), ([], "spec.gone_spec_lua:3", None),  # never guessed
+])
+def test_a_file_named_without_its_dots_is_found_or_left_as_reported(tmp_path, monkeypatch, files, name, expected):
+    for rel in files:
+        write(tmp_path / "p" / rel, "return {}\n")
+    (tmp_path / "p").mkdir(exist_ok=True)
+    report = tmp_path / "r.xml"
+    write(report, f'<testsuites><testsuite name="Run 1 of 1"><testcase classname="{name}" name="cart adds"/></testsuite></testsuites>')
+    pretend(monkeypatch, report, 0)
+    [invocation] = BustedAdapter().run(tmp_path / "p").invocations
+    assert invocation.invocation_id == (f"{expected}::cart adds" if expected else f"Run 1 of 1::{name}::cart adds")
+    assert invocation.source_paths == ((expected,) if expected else ())
 
 
 def test_a_missing_tool_is_blocked_and_never_a_pass(tmp_path, monkeypatch):

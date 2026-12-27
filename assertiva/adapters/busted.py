@@ -54,14 +54,28 @@ def busted_args(command: str) -> list[str] | None:
     return out
 
 
-def _identify(run: RunEvidence) -> None:
+def _spec_file(reported: str, root: Path) -> str | None:
+    """The project file a `classname` names. Up to 2.2 Busted writes the path (`spec/cart_spec.lua`); 2.3 joins folder and
+    file with a dot and turns the file's own dots into underscores (`spec.cart_spec_lua`), so the file is looked up in
+    that folder: none, or more than one, is not guessed."""
+    reported = reported.replace("\\", "/").removeprefix("./")
+    if reported.endswith(".lua"):
+        return reported
+    folder, _, name = reported.rpartition(".")
+    if "/" in name or not (root / folder).is_dir():
+        return None
+    found = [f for f in (root / folder).iterdir() if f.name.replace(".", "_") == name and f.is_file()]
+    return (Path(folder) / found[0].name).as_posix() if len(found) == 1 else None
+
+
+def _identify(run: RunEvidence, root: Path) -> None:
     """Busted's `classname` is `file:line`: the id becomes `<file>::<full name>`, as the files are read, so a test keeps
     its identity when a line is added above it."""
     identified = []
     for invocation in run.invocations:
-        found = re.search(r"(?:^|::)(?:\./)?(?P<file>[^:]+\.lua):\d+::(?P<name>.*)\Z", invocation.invocation_id, re.S)
-        file = found["file"].replace("\\", "/") if found else None
-        test_id = f"{file}::{found['name']}" if found else None
+        found = re.search(r"(?:^|::)(?P<file>[^:]+[._]lua):\d+::(?P<name>.*)\Z", invocation.invocation_id, re.S)
+        file = _spec_file(found["file"], root) if found else None
+        test_id = f"{file}::{found['name']}" if file else None
         identified.append(replace(invocation, invocation_id=test_id, declaration_id=test_id, materialization_id=test_id, source_paths=(file,))
                           if test_id else invocation)
     run.invocations = identified
@@ -110,7 +124,7 @@ class BustedAdapter:
                 return self._blocked("busted produced no results: " + " | ".join((result.stderr or result.stdout).strip().splitlines()[-3:]),
                                      command=command, wall_clock_s=result.duration_s, exit_code=result.returncode)
             run = load_junit(out)
-        _identify(run)
+        _identify(run, root)
         reported = run.status
         run.adapter_id, run.mode, run.command = self.adapter_id, "execute", command
         run.exit_code, run.wall_clock_s = result.returncode, result.duration_s

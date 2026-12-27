@@ -1,0 +1,9 @@
+<testsuites tests='3' errors='0' time='0.01' failures='0' skip='1'>
+	<testsuite tests='3' time='0.00' name='Run 1 of 1' errors='0' timestamp='2026-12-27T04:11:09' failures='0' skip='1'>
+		<testcase time='0.00' classname='spec.cart_spec_lua:3' name='cart adds up price times quantity'/>
+		<testcase time='0.00' classname='spec.cart_spec_lua:6' name='cart refuses a quantity of zero'/>
+		<testcase time='0.00' classname='spec.cart_spec_lua:11' name='cart applies a coupon'>
+			<skipped/>
+		</testcase>
+	</testsuite>
+</testsuites>

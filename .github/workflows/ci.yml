@@ -194,6 +194,58 @@ jobs:
           ASSERTIVA_TOOLS: ${{ runner.temp }}/assertiva-tools
         run: pytest -q tests/test_gradle.py
 
+  tools:
+    # The real API tools and Busted against the engine's own examples. Pinned versions, binaries verified by sha256,
+    # nothing installed globally but Ubuntu's Busted package. A tool that is missing fails the job instead of skipping.
+    name: API tools and Busted
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . pytest -c constraints.txt
+      - name: Install the tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua-busted
+          bin="$RUNNER_TEMP/tools"; mkdir -p "$bin"; cd "$bin"
+          curl -fsSLo hurl.tar.gz https://github.com/Orange-OpenSource/hurl/releases/download/8.1.0/hurl-8.1.0-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLo oasdiff.tar.gz https://github.com/oasdiff/oasdiff/releases/download/v1.46.0/oasdiff_1.46.0_linux_amd64.tar.gz
+          echo "b497e7ab328100c507f1f3323ebe7cc5990d831ae4f9473b74d40b02971da4ca  hurl.tar.gz" | sha256sum -c -
+          echo "f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9  oasdiff.tar.gz" | sha256sum -c -
+          tar xzf hurl.tar.gz --strip-components=1; tar xzf oasdiff.tar.gz oasdiff
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$bin/npm" @usebruno/cli@4.4.0 newman@6.2.3
+          python -m venv "$bin/st"; "$bin/st/bin/pip" install -q schemathesis==4.36.5; ln -s "$bin/st/bin/st" "$bin/bin/st"
+          printf '%s\n' "$bin" "$bin/bin" "$bin/npm/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Real tools (Insomnia's CLI is not installed here)
+        run: |
+          set -o pipefail
+          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py | tee "$RUNNER_TEMP/tools.txt"
+          ! grep -q "SKIPPED" "$RUNNER_TEMP/tools.txt"
+
+  macos:
+    # The JDK and the Gradle distribution provisioned on macOS (sha256-verified), then real Gradle runs on them.
+    name: macOS JDK and Gradle
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . pytest -c constraints.txt
+      - name: JDK and Gradle evidence
+        env:
+          ASSERTIVA_RUN_GRADLE: "1"
+          ASSERTIVA_TOOLS: ${{ runner.temp }}/assertiva-tools
+        run: pytest -q tests/test_gradle.py
+
   windows:
     # The core suite on every pull request commit; the same full suites as Linux on main, tags and dispatch: paths (260-character limit, case, junctions), process trees and signals, file
     # leases, PostgreSQL's Windows binaries and a JDK and Gradle provisioned by the engine itself (no setup-java).

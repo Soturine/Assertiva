@@ -100,6 +100,7 @@ def _version(text: str) -> tuple[int, int]:
 
 class NodeTestAdapter:
     adapter_id = "node-test"
+    test_languages = ("JavaScript or TypeScript",)
     tool = "node --test"
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):

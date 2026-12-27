@@ -19,6 +19,7 @@ _DIMENSIONS = {
     "node": ("node", "node-version", "nodeversion", "nodejs"),
     "java": ("java", "java-version", "javaversion", "jdk"),
     "go": ("go", "go-version", "goversion", "golang"),
+    "rust": ("rust", "rust-version", "toolchain", "msrv"),
     "os": ("os", "runs-on", "vmimage", "platform"),
 }
 _EXPRESSION = ("${", "$(", "$[")

@@ -321,6 +321,7 @@ def _declaration(classname: str, name: str) -> tuple[str | None, str | None]:
 
 class GradleAdapter:
     adapter_id = "gradle"
+    test_languages = ("Java, Kotlin, Scala or Groovy",)
     runner = "gradle"
 
     def __init__(self, python: str | None = None, timeout_s: float = 1800.0):

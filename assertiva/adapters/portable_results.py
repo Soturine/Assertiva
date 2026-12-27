@@ -178,7 +178,8 @@ def load_inso(path: str | Path, data: dict | None = None) -> RunEvidence:
 
 
 def load_results(path: str | Path) -> RunEvidence:
-    """Portable results by their shape: an Allure result directory, an Inso run report, a CTRF JSON file, or JUnit XML."""
+    """Portable results by their shape: an Allure result directory, an Inso run report, a CTRF JSON file, a TRX file (.NET), or JUnit XML."""
+    from assertiva.adapters.dotnet_test import load_trx
     from assertiva.adapters.junit import load_junit
 
     path = Path(path)
@@ -197,10 +198,12 @@ def load_results(path: str | Path) -> RunEvidence:
             return load_inso(path, data)
     if head.startswith("{") and '"results"' in head:
         return load_ctrf(path)
+    if "<TestRun" in head:
+        return load_trx(path)
     return load_junit(path)
 
 
-_RESULT_SUFFIXES = (".xml", ".json")
+_RESULT_SUFFIXES = (".xml", ".json", ".trx")
 
 
 def load_result_paths(path: str | Path) -> list[RunEvidence]:
@@ -225,7 +228,7 @@ def load_result_paths(path: str | Path) -> list[RunEvidence]:
                "unrecognized": unrecognized}
     if not runs:
         empty = RunEvidence(adapter_id="test-results", mode="report", status=StageStatus.UNKNOWN, command=[f"read {path}"],
-                            limitations=[*_LIMITS, f"no test result file (JUnit XML, CTRF JSON, Allure results) in this directory; "
+                            limitations=[*_LIMITS, f"no test result file (JUnit XML, TRX, CTRF JSON, Allure results) in this directory; "
                                                    f"{len(files)} other file(s): this is not evidence of a passing suite"])
         empty.metadata["ingested_from"] = {"directory": path.name, "file": None}
         runs = [empty]
@@ -277,6 +280,7 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
       file; the Postman reader knows which collection declares that request).
     - ``by_adapter`` replaces ``by_name`` for the runs one adapter read: an Inso report names requests as Newman does,
       but only an Insomnia file can declare them (a Postman collection mirroring it must not make the name ambiguous).
+    - A TRX report names each test by its class: the identity becomes the one the C# files give it.
     - Busted names each test by its file and line (`spec/cart_spec.lua:3`): the identity becomes `<file>::<name>`, as the
       files are read, when a single project file can be meant.
     - ``by_case`` maps a case name to the file that declares it (Schemathesis names each case `METHOD /path`, the
@@ -290,8 +294,10 @@ def relative_identities(runs: list[RunEvidence], root: str | Path, by_name: dict
     from assertiva.sanitize import _under
 
     from .busted import identify, reported_file
+    from .dotnet_test import tie_to_files
 
     root = Path(root)
+    runs = [tie_to_files(run, root) if run.adapter_id == "trx" else run for run in runs]
     files: list[str] | None = None
 
     def project_files() -> list[str]:

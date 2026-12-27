@@ -42,6 +42,7 @@ def _version(root: Path) -> str | None:
 
 class VitestAdapter:
     adapter_id = "vitest"
+    test_languages = ("JavaScript or TypeScript",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):
         self.timeout_s = timeout_s  # `python` is accepted for the common factory signature only

@@ -163,6 +163,7 @@ def maven_arguments(args: list[str] | None = None) -> list[str]:
 
 class MavenAdapter:
     adapter_id = "maven"
+    test_languages = ("Java, Kotlin, Scala or Groovy",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 1200.0):
         self.timeout_s = timeout_s  # `python` is accepted for the common factory signature only

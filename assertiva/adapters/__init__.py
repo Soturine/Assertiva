@@ -98,8 +98,39 @@ def _go_test(python=None):
     return GoTestAdapter(python=python)
 
 
+def _dotnet_test(python=None):
+    from .dotnet_test import DotnetTestAdapter
+
+    return DotnetTestAdapter(python=python)
+
+
+def _cargo_test(python=None):
+    from .cargo_test import CargoTestAdapter
+
+    return CargoTestAdapter(python=python)
+
+
+def _ctest(python=None):
+    from .ctest import CTestAdapter
+
+    return CTestAdapter(python=python)
+
+
+def _phpunit(python=None):
+    from .phpunit import PhpUnitAdapter
+
+    return PhpUnitAdapter(python=python)
+
+
+def _rspec(python=None):
+    from .rspec import RSpecAdapter
+
+    return RSpecAdapter(python=python)
+
+
 # Plain lists of factories (called with the target interpreter); no plugin machinery.
-RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted, _go_test]
+RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted, _go_test, _dotnet_test, _cargo_test,
+                    _ctest, _phpunit, _rspec]
 ARTIFACT_FACTORIES = [_python_package]
 
 

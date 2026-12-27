@@ -140,6 +140,7 @@ def _coverage(summary_file: Path, root: Path | None = None) -> CoverageSummary |
 
 class JestAdapter:
     adapter_id = "jest"
+    test_languages = ("JavaScript or TypeScript",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):
         self.timeout_s = timeout_s  # `python` is accepted for the common factory signature only

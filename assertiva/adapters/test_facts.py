@@ -2147,12 +2147,15 @@ def collect(root: str | Path) -> tuple[list[TestFacts], dict[str, list[str]]]:
     root = Path(root)
     facts, limits = [], {}
     from .api_collections import LIMITS as COLLECTION_LIMITS, bruno_facts, insomnia_facts, postman_facts
+    from .csharp_tests import LIMITS as CSHARP_LIMITS, csharp_facts
     from .go_tests import LIMITS as GO_LIMITS, go_facts
     from .hurl import LIMITS as HURL_LIMITS, hurl_facts
     from .lua import LIMITS as LUA_LIMITS, lua_facts
+    from .rust_tests import LIMITS as RUST_LIMITS, rust_facts
 
     for language, extractor, language_limits in (("python", _python_facts, LIMITS["python"]), ("javascript", _javascript_facts, LIMITS["javascript"]),
                                                  ("jvm", _jvm_facts, LIMITS["jvm"]), ("lua", lua_facts, LUA_LIMITS), ("go", go_facts, GO_LIMITS),
+                                                 ("csharp", csharp_facts, CSHARP_LIMITS), ("rust", rust_facts, RUST_LIMITS),
                                                  ("hurl", hurl_facts, HURL_LIMITS),
                                                  ("bruno", bruno_facts, COLLECTION_LIMITS), ("postman", postman_facts, COLLECTION_LIMITS),
                                                  ("insomnia", insomnia_facts, COLLECTION_LIMITS)):

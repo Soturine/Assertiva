@@ -155,6 +155,7 @@ class _RecordingRunner(PythonStatic):
     """Shared execution for runners driven through the recording result."""
 
     adapter_id = "unittest"
+    test_languages = ("Python",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0, expect_installed: bool = False,
                  identity_env: dict[str, str] | None = None):
@@ -311,6 +312,7 @@ class _RecordingRunner(PythonStatic):
 
 class UnittestAdapter(_RecordingRunner):
     adapter_id = "unittest"
+    test_languages = ("Python",)
     runner = "unittest"
     tool = "unittest"
 
@@ -370,6 +372,7 @@ class UnittestAdapter(_RecordingRunner):
 
 class DjangoAdapter(_RecordingRunner):
     adapter_id = "django"
+    test_languages = ("Python",)
     runner = "django"
     tool = "manage.py test"
 

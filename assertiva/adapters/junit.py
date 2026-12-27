@@ -57,6 +57,43 @@ def _failure_text(node: ET.Element) -> str | None:
     return combined or None
 
 
+def _count(element: ET.Element, *names: str) -> int:
+    """What an element says it counts; an absent or unreadable counter says nothing."""
+    return sum(int(value) for name in names if (value := (element.get(name) or "").strip()).isdigit())
+
+
+def _contradictions(root: ET.Element, run: RunEvidence) -> None:
+    """A suite that counts a failure no case shows did not pass: the case was lost or never written. The counters are
+    optional and include the nested suites, so what an inner suite already explained is not said again. A suite that
+    counts more tests than it lists is only a limitation: some tools count assertions there."""
+
+    def visit(element: ET.Element, prefix: str) -> tuple[int, int]:
+        """(failures shown, failures only counted) of an element."""
+        name = "/".join(filter(None, (prefix, element.get("name"))))
+        shown = counted = 0
+        for child in element:
+            if child.tag in ("testsuite", "testsuites"):
+                inner = visit(child, name)
+                shown, counted = shown + inner[0], counted + inner[1]
+            elif child.tag == "testcase":
+                shown += len(child.findall("failure")) + len(child.findall("error"))
+            elif child.tag in ("failure", "error"):
+                shown += 1
+        missing = _count(element, "failures", "errors") - shown - counted
+        if missing > 0:
+            run.collection_errors.append(_scrub(f"{name or 'the report'}: counts {missing} failure(s) or error(s) that no test case shows"))
+            counted += missing
+        return shown, counted
+
+    visit(root, "")
+    for suite in root.iter("testsuite"):
+        cases = sum(1 for _ in suite.iter("testcase"))
+        if cases and _count(suite, "tests") > cases:
+            run.limitations.append(_scrub(f"{suite.get('name') or 'a suite'} counts {_count(suite, 'tests')} tests and lists {cases}: "
+                                          "results may be missing, or the tool counts something else there"))
+            break
+
+
 def load_junit(path: str | Path) -> RunEvidence:
     path = Path(path)
     run = RunEvidence(adapter_id="junit-xml", mode="report", status=StageStatus.UNKNOWN, command=[f"read {path}"])
@@ -124,6 +161,7 @@ def load_junit(path: str | Path) -> RunEvidence:
                 system_out += len(child.text or "")
 
     visit(root, "")
+    _contradictions(root, run)
     if retried:
         run.limitations.append("retried tests passed only after earlier failed attempts: " + ", ".join(retried[:5]))
     run.metadata = {"source": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "suites": suites[:50],

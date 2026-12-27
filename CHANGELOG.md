@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A JUnit report that counts a failure no test case shows was read as a pass** (`<testsuite tests="2" failures="1">` with one passing case). The run is now FAIL and names the suite. Optional counters, nested suites, retries that passed and several failures in one case are not contradictions; a suite that counts more tests than it lists is said as a limitation.
+
 ## [1.8.2] — 2026-12-27 — Imported Busted reports, by file
 
 [Release notes](docs/releases/v1.8.2.md). Merged through PRs #84 and #89.

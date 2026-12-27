@@ -77,6 +77,7 @@ class NativeRunner:
     limits: tuple[str, ...] = ()
     environment: dict[str, str] = {}
     installed: tuple[str, ...] = ()
+    copied: tuple[str, ...] = ()  # installed entries that find the project from their own address
     covers = (SupportLevel.UNSUPPORTED, "coverage is not read from this runner")
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):
@@ -208,6 +209,12 @@ class NativeRunner:
 
     def installed_dependencies(self) -> tuple[str, ...]:
         return self.installed
+
+    def copied_dependencies(self) -> tuple[str, ...]:
+        return self.copied
+
+    def dependency_folders(self, root) -> list[str]:
+        return [u.folder for u in self.units(Path(root)) if u.folder] if self.installed else []
 
     def declared_matrix(self, root) -> dict[str, dict]:
         return {}

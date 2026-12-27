@@ -65,6 +65,8 @@ class PhpUnitAdapter(NativeRunner):
     variable = "ASSERTIVA_PHP"
     limits = ("results are PHPUnit's JUnit log: each row of a data provider counts as one invocation",)
     installed = ("vendor",)
+    # Composer's loader, and the programs that look for it, load the classes of the project they are in
+    copied = ("vendor/autoload.php", "vendor/bin", "vendor/composer", "vendor/phpunit/phpunit")
     covers = (SupportLevel.UNSUPPORTED, "a Cobertura report of PHPUnit can be imported")
 
     def executable(self, root: Path) -> str | None:

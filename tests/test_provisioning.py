@@ -354,6 +354,7 @@ def test_packages_of_net_are_restored_on_a_copy_and_the_sdk_is_not_installed(tmp
     from assertiva.process import CommandResult
 
     monkeypatch.setenv("ASSERTIVA_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("ASSERTIVA_TOOLS", raising=False)
     monkeypatch.setattr(dotnet_test, "dotnet_executable", lambda: "dotnet" if installed else None)
     write(tmp_path / "p/T/T.csproj", '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" /></ItemGroup></Project>')
     prepared, seen = environment.Prepared(), []

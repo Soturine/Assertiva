@@ -6,6 +6,7 @@ measured directory. Metrics carry an explicit direction; there is no aggregate s
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import Enum
 from pathlib import Path
@@ -74,29 +75,51 @@ class StateEvidence:
         return {inv.invocation_id for run in self.runs for inv in run.invocations}
 
 
-def installed_dependencies(adapters) -> list[str]:
-    """Ignored directories the runners need installed (declared by adapters, e.g. a package manager's)."""
-    return sorted({name for a in adapters for name in (a.installed_dependencies() if hasattr(a, "installed_dependencies") else ())})
+def _declared(adapters, hook: str, *args) -> list:
+    """What the adapters that declare ``hook`` say, together."""
+    return [value for a in adapters if hasattr(a, hook) for value in getattr(a, hook)(*args)]
+
+
+def installed_dependencies(adapters, root: str | Path) -> list[str]:
+    """Ignored directories the runners need installed (a package manager's), at the root and in the folders of the
+    project that install their own."""
+    root, names = Path(root), sorted(set(_declared(adapters, "installed_dependencies")))
+    folders = ["", *sorted({f"{f}/" for f in _declared(adapters, "dependency_folders", root) if f})]
+    return [f"{folder}{name}" for name in names for folder in folders if not folder or (root / folder / name).is_dir()]
 
 
 def local_cache_entries(adapters) -> list[str]:
     """Entries the runners write inside installed dependencies; kept in the copy, never linked."""
-    return sorted({name for a in adapters for name in (a.tool_cache_entries() if hasattr(a, "tool_cache_entries") else ())})
+    return sorted(set(_declared(adapters, "tool_cache_entries")))
+
+
+def _runnable(source: str | Path, adapters, origin: str | Path | None = None) -> tuple[Path, dict[str, str]]:
+    """The copy, and the packages of the project whose build was copied with it: their tests may run the build."""
+    from . import environment
+
+    copy, origin = snapshot(source), Path(origin or source)
+    prepared = environment.ACTIVE.dirs if environment.ACTIVE else {}
+    local_only = local_cache_entries(adapters)
+    copied = _declared(adapters, "copied_dependencies")
+    for name in sorted(set(_declared(adapters, "installed_dependencies"))):
+        # dependencies prepared for this run come from its workspace, never the project
+        base = prepared[name].parent if name in prepared else origin
+        names = [n for n in installed_dependencies(adapters, base)
+                 if (n == name or n.endswith(f"/{name}")) and (copy / n).parent.is_dir()]
+        link_installed(copy, base, names, local_only, [f"{n.removesuffix(name)}{c}" for n in names for c in copied])
+    built: dict[str, str] = {}
+    for folder, outputs in _declared(adapters, "built_packages", origin):
+        for output in outputs:
+            made, target = origin / folder / output, copy / folder / output
+            if target.parent.is_dir() and not target.exists():  # ignored by the project, so not in the copy
+                (shutil.copytree if made.is_dir() else shutil.copy2)(made, target)
+                built[folder] = f"{built[folder]}, {output}" if folder in built else output
+    return copy, built
 
 
 def runnable_copy(source: str | Path, adapters, origin: str | Path | None = None) -> Path:
-    """A disposable copy of the project plus links to the installed dependencies its runners need."""
-    from . import environment
-
-    copy = snapshot(source)
-    names = installed_dependencies(adapters)
-    prepared = environment.ACTIVE.dirs if environment.ACTIVE else {}
-    local_only = local_cache_entries(adapters)
-    for name in names:  # dependencies prepared for this run come from its workspace, never the project
-        if name in prepared:
-            link_installed(copy, prepared[name].parent, [name], local_only)
-    link_installed(copy, Path(origin or source), [n for n in names if n not in prepared], local_only)
-    return copy
+    """A disposable copy of the project plus what its runners need installed."""
+    return _runnable(source, adapters, origin)[0]
 
 
 def run_negative_control(source: Path, control: NegativeControl, adapters: list, origin: Path | None = None) -> NegativeControlResult:
@@ -105,7 +128,7 @@ def run_negative_control(source: Path, control: NegativeControl, adapters: list,
 
     if not adapters:
         return result(ControlOutcome.INVALID, "no runner adapter can execute this project")
-    copy = runnable_copy(source, adapters, origin)
+    copy, built = _runnable(source, adapters, origin)
     try:
         target = copy / control.path
         text = target.read_text(encoding="utf-8") if target.is_file() else ""
@@ -132,6 +155,8 @@ def run_negative_control(source: Path, control: NegativeControl, adapters: list,
     if not green:
         return result(ControlOutcome.INVALID, "no selected test passed before the control, so none can show it detected the break")
     if all(inv.outcome is Outcome.PASSED for run in runs for inv in run.invocations if inv.invocation_id in green):
+        if stale := next((f"{f} ({o})" for f, o in built.items() if control.path.startswith(f"{f}/")), None):
+            return result(ControlOutcome.INVALID, f"the tests may run the build of {stale}, which a change to its sources does not rebuild")
         return result(ControlOutcome.SURVIVED, "tests that passed before stayed green with the behavior deliberately broken")
     return result(ControlOutcome.INVALID, "runner did not produce a usable result: " + ", ".join(r.status.value for r in runs))
 
@@ -223,13 +248,16 @@ def measure(
         "BLOCKED" if refusal and adapters else ("EXECUTED" if adapters else "NOT_RUN"),
         refusal if refusal and adapters else (reason if adapters else "no runner adapter supports this project"),
     ))
-    linked = [name for name in installed_dependencies(adapters) if (origin / name).is_dir()]
+    linked = [name for name in installed_dependencies(adapters, origin) if (origin / name).is_dir()]
     if linked:
         state.limitations.append(
             "installed dependencies are linked from the project, not isolated (" + ", ".join(linked)
             + "); runs can read and write them, and dependency changes made by a candidate are not installed"
         )
-    copy = runnable_copy(source, adapters, origin)
+    copy, built = _runnable(source, adapters, origin)
+    if built:
+        state.limitations.append("packages of the project that other code imports as they were built, not from their sources: "
+                                 + ", ".join(f"{f} ({o})" for f, o in built.items()) + "; a change to those sources needs a new build to be tested")
     try:
         for adapter in adapters:
             args = None

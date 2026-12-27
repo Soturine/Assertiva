@@ -98,3 +98,21 @@ def between(items: list, starts: list[int], start: int, end: int) -> list:
 
 def inside(position: int, spans: list[tuple[int, int]]) -> bool:
     return any(start <= position < end for start, end in spans)
+
+
+def checking(functions: list[tuple[str, bool, str]], called: re.Pattern) -> set[str]:
+    """The names, of functions given as (name, whether it checks by itself, its code), that check something: also through
+    another one of them. ``called`` finds the names a piece of code calls."""
+    known = {name for name, itself, _ in functions if itself}
+    callers: dict[str, set[str]] = {}
+    for name, itself, code in functions:
+        if not itself:
+            for other in set(called.findall(code)):
+                callers.setdefault(other, set()).add(name)
+    pending = list(known)
+    while pending:
+        for name in callers.get(pending.pop(), ()):
+            if name not in known:
+                known.add(name)
+                pending.append(name)
+    return known

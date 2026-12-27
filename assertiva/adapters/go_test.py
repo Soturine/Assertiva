@@ -273,6 +273,7 @@ def merge_profiles(profiles: list[Path], target: Path) -> bool:
 
 class GoTestAdapter:
     adapter_id = "go-test"
+    test_languages = ("Go",)
     tool = "go test"
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):
@@ -282,11 +283,11 @@ class GoTestAdapter:
         return SupportLevel.SUPPORTED if any(self._tested(Path(root), m) for m in modules(root)) else SupportLevel.UNSUPPORTED
 
     def capabilities(self) -> tuple[AdapterCapability, ...]:
-        s, p = SupportLevel.SUPPORTED, SupportLevel.PARTIAL
+        s = SupportLevel.SUPPORTED
         return (
             AdapterCapability("native_collection", s, "go test ./... in every module of the project"),
             AdapterCapability("per_test_outcomes", s, "tests, subtests, examples and fuzz seeds from go test -json"),
-            AdapterCapability("coverage", p, "statement coverage from -coverprofile; Go measures no branch coverage"),
+            AdapterCapability("coverage", s, "statement coverage from -coverprofile; Go measures no branch coverage"),
             AdapterCapability("static_oracle_analysis", s, "the Go test facts apply to the test files"),
         )
 

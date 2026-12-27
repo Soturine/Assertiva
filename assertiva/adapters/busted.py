@@ -98,6 +98,7 @@ def identify(run: RunEvidence, find: Callable[[str], str | None]) -> None:
 
 class BustedAdapter:
     adapter_id = "busted"
+    test_languages = ("Lua",)
     tool = "busted"
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):

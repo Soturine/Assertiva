@@ -1,0 +1,86 @@
+{
+  "rust": {
+    "status": "FAIL",
+    "outcomes": {
+      "shop/src/lib.rs::doc fee_in_cents (line 3)": "PASSED",
+      "shop/src/lib.rs::tests::small_orders_pay": "PASSED",
+      "shop/src/lib.rs::tests::old_fee": "FAILED",
+      "shop/src/lib.rs::tests::negative_is_refused": "PASSED",
+      "shop/src/lib.rs::tests::express_is_faster": "SKIPPED",
+      "shop/tests/orders.rs::big_orders_are_free": "PASSED",
+      "shop/tests/orders.rs::prints_before_it_ends": "PASSED"
+    },
+    "errors": [
+      "exits: --test early: 2 test(s) were started and have no result: the process ended before them"
+    ],
+    "trap": "a test of `exits` calls process::exit(0): Cargo ends with code 0 and no test has a result"
+  },
+  "cmake": {
+    "status": "FAIL",
+    "outcomes": {
+      "small_orders_pay": "PASSED",
+      "big_orders_are_free": "PASSED",
+      "old_fee": "FAILED",
+      "express_is_faster": "SKIPPED",
+      "never_built": "ERROR"
+    },
+    "errors": [],
+    "trap": "CTest writes the test whose program does not exist as skipped, and the disabled one without saying it was skipped"
+  },
+  "php": {
+    "status": "FAIL",
+    "outcomes": {
+      "tests/ShippingTest.php::ShippingTest::testFeeByTotal[\"small\"]": "PASSED",
+      "tests/ShippingTest.php::ShippingTest::testFeeByTotal[\"free\"]": "PASSED",
+      "tests/ShippingTest.php::ShippingTest::testNegativeIsRefused": "PASSED",
+      "tests/ShippingTest.php::ShippingTest::testOldFee": "FAILED",
+      "tests/ShippingTest.php::ShippingTest::testExpressIsFaster": "SKIPPED",
+      "tests/ShippingTest.php::ShippingTest::testChecksNothing": "PASSED"
+    },
+    "errors": [],
+    "limitation": "1 test(s) passed without making an assertion: tests/ShippingTest.php::ShippingTest::testChecksNothing",
+    "trap": "testChecksNothing makes no assertion: the log says passed"
+  },
+  "ruby": {
+    "status": "FAIL",
+    "outcomes": {
+      "spec/shipping_spec.rb::Shipping charges small orders": "PASSED",
+      "spec/shipping_spec.rb::Shipping is free from 100.00": "PASSED",
+      "spec/shipping_spec.rb::Shipping is free from 100.00#2": "PASSED",
+      "spec/shipping_spec.rb::Shipping refuses a negative total": "PASSED",
+      "spec/shipping_spec.rb::Shipping has the old fee": "FAILED",
+      "spec/shipping_spec.rb::Shipping is faster by express": "SKIPPED"
+    },
+    "errors": [],
+    "trap": "two examples made in a loop have the same name: neither may hide the other"
+  },
+  "dotnet": {
+    "status": "FAIL",
+    "outcomes": {
+      "tests/Orders.Tests/ShippingTests.cs::ShippingTests.SmallOrdersPay": "PASSED",
+      "tests/Orders.Tests/ShippingTests.cs::ShippingTests.FeeByTotal(total: 20000, fee: 0)": "PASSED",
+      "tests/Orders.Tests/ShippingTests.cs::ShippingTests.FeeByTotal(total: 100, fee: 990)": "PASSED",
+      "tests/Orders.Tests/ShippingTests.cs::ShippingTests.NegativeIsRefused": "PASSED",
+      "tests/Orders.Tests/ShippingTests.cs::ShippingTests.ExpressIsFaster": "SKIPPED",
+      "tests/Orders.NUnit/ShippingTests.cs::ShippingTests.SmallOrdersPay(1,990)": "PASSED",
+      "tests/Orders.NUnit/ShippingTests.cs::ShippingTests.SmallOrdersPay(9999,990)": "PASSED",
+      "tests/Orders.NUnit/ShippingTests.cs::ShippingTests.OldFee": "FAILED"
+    },
+    "errors": [],
+    "trap": "one project is green and the other is not: each has its own result"
+  },
+  "dotnet-platform": {
+    "status": "FAIL",
+    "outcomes": {
+      "tests/Orders.MSTest/FeeTests.cs::FeeTests.SmallOrdersPay(100,990)": "PASSED",
+      "tests/Orders.MSTest/FeeTests.cs::FeeTests.SmallOrdersPay(9999,990)": "PASSED",
+      "tests/Orders.MSTest/FeeTests.cs::FeeTests.Express": "SKIPPED",
+      "tests/Orders.XunitV3/FeeTests.cs::FeeTests.ByTotal(total: 100, fee: 990)": "PASSED",
+      "tests/Orders.XunitV3/FeeTests.cs::FeeTests.ByTotal(total: 20000, fee: 0)": "PASSED",
+      "tests/Orders.XunitV3/FeeTests.cs::FeeTests.OldFee": "FAILED",
+      "tests/Orders.XunitV3/FeeTests.cs::FeeTests.Express": "SKIPPED"
+    },
+    "errors": [],
+    "trap": "global.json chooses Microsoft.Testing.Platform, which has other options and exit codes; one package has a floating version"
+  }
+}

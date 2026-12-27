@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.21)
+project(shop CXX)
+enable_testing()
+
+add_executable(shipping_test shipping_test.cpp)
+add_test(NAME small_orders_pay COMMAND shipping_test small)
+add_test(NAME big_orders_are_free COMMAND shipping_test big)
+add_test(NAME old_fee COMMAND shipping_test old)
+add_test(NAME express_is_faster COMMAND shipping_test express)
+set_tests_properties(express_is_faster PROPERTIES DISABLED TRUE)
+add_test(NAME never_built COMMAND not_a_program)

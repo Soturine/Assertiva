@@ -5,3 +5,4 @@
 tests/fixtures/go-stock/** text eol=lf
 tests/fixtures/go-stock-stronger/** text eol=lf
 tests/fixtures/go-edge/** text eol=lf
+tests/fixtures/stacks/** text eol=lf

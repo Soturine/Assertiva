@@ -26,6 +26,8 @@ NARRATIVE: list[tuple[str, str]] = [
     ("{n} declared verification checks (configuration, not run evidence)",
      "{n} verificações declaradas (configuração, não evidência de execução)"),
     ("ingested mutation report(s): {reports}", "relatório(s) de mutação ingerido(s): {reports}"),
+    ("{language} tests ({count} files, such as {file}): no runner of this audit takes them, so their outcomes are UNKNOWN",
+     "testes {language} ({count} arquivos, como {file}): nenhum executor desta auditoria os assume, então o resultado deles é DESCONHECIDO"),
     ("test outcomes of {adapter}: no result to rely on ({status:st}), so they are UNKNOWN",
      "resultados dos testes de {adapter}: nenhum resultado confiável ({status:st}), então são DESCONHECIDOS"),
     ("no tests were executed; test outcomes are UNKNOWN", "nenhum teste foi executado; os resultados dos testes são DESCONHECIDOS"),
@@ -99,6 +101,10 @@ NARRATIVE: list[tuple[str, str]] = [
      "nenhum adaptador executável reconheceu este projeto; a evidência de testes é DESCONHECIDA"),
     ("installed dependencies are linked from the project, not isolated ({deps}); runs can read and write them, and dependency changes made by a candidate are not installed",
      "dependências instaladas são vinculadas a partir do projeto, não isoladas ({deps}); execuções podem lê-las e alterá-las, e mudanças de dependência feitas por um candidato não são instaladas"),
+    ("packages of the project that other code imports as they were built, not from their sources: {packages}; a change to those sources needs a new build to be tested",
+     "pacotes do projeto que outro código importa como foram construídos, e não a partir do código-fonte: {packages}; uma mudança nesse código-fonte precisa de um novo build para ser testada"),
+    ("the tests may run the build of {package}, which a change to its sources does not rebuild",
+     "os testes podem executar o build de {package}, que uma mudança no código-fonte não reconstrói"),
     ("configuration ({source}): {problem}", "configuração ({source}): {problem}"),
     ("scan.exclude ({source}): {paths} are not read by the static inventory; what they contain is not evidenced",
      "scan.exclude ({source}): {paths} não são lidos pelo inventário estático; o que contêm não é evidenciado"),
@@ -775,6 +781,102 @@ NARRATIVE: list[tuple[str, str]] = [
      "{suite}: conta {count} falha(s) ou erro(s) que nenhum caso de teste mostra"),
     ("{suite} counts {count} tests and lists {cases}: results may be missing, or the tool counts something else there",
      "{suite} conta {count} testes e lista {cases}: podem faltar resultados, ou a ferramenta conta outra coisa ali"),
+    ("C# tests are read lexically: helper methods are followed inside the same test project by their name; base classes of packages, tests made when the suite runs and F# or Visual Basic tests are not read",
+     "os testes C# são lidos como texto: métodos auxiliares são seguidos pelo nome dentro do mesmo projeto de testes; classes base de pacotes, testes criados durante a execução e testes em F# ou Visual Basic não são lidos"),
+    ("Rust tests are read lexically: helper functions and macros are followed inside the same crate by their name; tests a macro makes, code of other crates and what a feature flag removes are not seen",
+     "os testes Rust são lidos como texto: funções e macros auxiliares são seguidas pelo nome dentro do mesmo pacote; testes criados por uma macro, código de outros pacotes e o que uma feature retira não são vistos"),
+    ("results are the TRX report of each test project: a row of a theory counts as one invocation",
+     "os resultados são o relatório TRX de cada projeto de testes: cada linha de dados de um teste conta como uma execução"),
+    ("results are what cargo test writes for each target of a package, with its default features: a test behind another feature is not run",
+     "os resultados são o que o cargo test escreve para cada alvo de um pacote, com as features padrão: um teste atrás de outra feature não roda"),
+    ("results are CTest's: a program added with add_test is one test, whatever number of cases it has inside",
+     "os resultados são do CTest: um programa adicionado com add_test é um teste, qualquer que seja o número de casos dentro dele"),
+    ("results are PHPUnit's JUnit log: each row of a data provider counts as one invocation",
+     "os resultados são o registro JUnit do PHPUnit: cada linha de um data provider conta como uma execução"),
+    ("results are RSpec's JSON report: an example is its file and full description, and examples made in a loop with one name are numbered",
+     "os resultados são o relatório JSON do RSpec: um exemplo é o seu arquivo e a sua descrição completa, e exemplos criados em um laço com o mesmo nome são numerados"),
+    (".NET was not found (PATH or ASSERTIVA_DOTNET)",
+     "o .NET não foi encontrado (PATH ou ASSERTIVA_DOTNET)"),
+    ("Cargo was not found (PATH or ASSERTIVA_CARGO)",
+     "o Cargo não foi encontrado (PATH ou ASSERTIVA_CARGO)"),
+    ("CMake was not found (PATH or ASSERTIVA_CMAKE)",
+     "o CMake não foi encontrado (PATH ou ASSERTIVA_CMAKE)"),
+    ("PHP was not found (PATH or ASSERTIVA_PHP)",
+     "o PHP não foi encontrado (PATH ou ASSERTIVA_PHP)"),
+    ("RSpec was not found (PATH or ASSERTIVA_RSPEC)",
+     "o RSpec não foi encontrado (PATH ou ASSERTIVA_RSPEC)"),
+    ("none of the selected tests is in a unit this runner can run",
+     "nenhum dos testes escolhidos está em uma parte do projeto que esta ferramenta pode rodar"),
+    ("{unit}: not run: the time limit of {limit}s was used before it",
+     "{unit}: não rodou: o limite de {limit}s foi gasto antes"),
+    ("{unit}: the tool found no test and still ended without an error",
+     "{unit}: a ferramenta não encontrou nenhum teste e mesmo assim terminou sem erro"),
+    ("{unit}: packages of the project are not on this machine: {detail}",
+     "{unit}: pacotes do projeto não estão nesta máquina: {detail}"),
+    ("{unit}: crates of the project are not on this machine: {detail}",
+     "{unit}: pacotes Rust do projeto não estão nesta máquina: {detail}"),
+    ("{unit}: gems of the project are not on this machine: {detail}",
+     "{unit}: gems do projeto não estão nesta máquina: {detail}"),
+    ("{unit}: a library of the project is not on this machine: {detail}",
+     "{unit}: uma biblioteca do projeto não está nesta máquina: {detail}"),
+    ("{unit}: a compiler or build program is not on this machine: {detail}",
+     "{unit}: um compilador ou programa de build não está nesta máquina: {detail}"),
+    ("{unit}: a linker or native library is not on this machine: {detail}",
+     "{unit}: um linker ou uma biblioteca nativa não está nesta máquina: {detail}"),
+    ("{unit}: the project needs another .NET SDK: {detail}",
+     "{unit}: o projeto precisa de outro SDK do .NET: {detail}"),
+    ("{unit}: the project needs a .NET runtime that is not on this machine: {detail}",
+     "{unit}: o projeto precisa de um runtime do .NET que não está nesta máquina: {detail}"),
+    ("{unit}: the project needs an SDK or a workload that is not on this machine: {detail}",
+     "{unit}: o projeto precisa de um SDK ou de um workload que não está nesta máquina: {detail}"),
+    ("{unit}: the tests run on Microsoft.Testing.Platform without its TRX report (Microsoft.Testing.Extensions.TrxReport): {detail}",
+     "{unit}: os testes rodam no Microsoft.Testing.Platform sem o relatório TRX dele (Microsoft.Testing.Extensions.TrxReport): {detail}"),
+    ("{unit}: the project needs another Rust toolchain: {detail}",
+     "{unit}: o projeto precisa de outra versão do Rust: {detail}"),
+    ("{unit}: the project needs a newer CMake: {detail}",
+     "{unit}: o projeto precisa de um CMake mais novo: {detail}"),
+    ("{unit}: this CTest writes no JUnit report (it needs CMake 3.21 or newer)",
+     "{unit}: este CTest não escreve relatório JUnit (precisa do CMake 3.21 ou mais novo)"),
+    ("{unit}: RSpec was not found (PATH or ASSERTIVA_RSPEC)", "{unit}: o RSpec não foi encontrado (PATH ou ASSERTIVA_RSPEC)"),
+    ("{unit}: PHPUnit is not installed in the project (vendor/bin/phpunit) nor on PATH",
+     "{unit}: o PHPUnit não está instalado no projeto (vendor/bin/phpunit) nem no PATH"),
+    ("{unit}: the project's Composer dependencies are not installed (vendor/autoload.php)",
+     "{unit}: as dependências do Composer do projeto não estão instaladas (vendor/autoload.php)"),
+    ("{unit} {target}: not run: it needs the features {features}",
+     "{unit} {target}: não rodou: precisa das features {features}"),
+    ("{count} test(s) are risky for PHPUnit (they made no assertion or broke a strict rule): {tests}",
+     "{count} teste(s) são arriscados para o PHPUnit (não fizeram nenhuma verificação ou quebraram uma regra estrita): {tests}"),
+    ("{count} test(s) passed without making an assertion: {tests}",
+     "{count} teste(s) passaram sem fazer nenhuma verificação: {tests}"),
+    ("coverage of several test projects is not joined: only the first one is shown",
+     "a cobertura de vários projetos de testes não é somada: só a primeira é mostrada"),
+    ("{unit}: {count} test(s) were started and have no result: the process ended before them",
+     "{unit}: {count} teste(s) começaram e ficaram sem resultado: o processo terminou antes deles"),
+    ("{unit}: {test}: started and has no result",
+     "{unit}: {test}: começou e ficou sem resultado"),
+    ("{unit}: stopped after {limit}s",
+     "{unit}: parado depois de {limit}s"),
+    ("{unit}: the command ended with code {code}: {detail}",
+     "{unit}: o comando terminou com o código {code}: {detail}"),
+    ("{unit}: the project did not build: {detail}",
+     "{unit}: o projeto não compilou: {detail}"),
+    ("{unit}: the project did not configure: {detail}",
+     "{unit}: o projeto não configurou: {detail}"),
+    ("{unit}: {target}: the target did not build: {detail}",
+     "{unit}: {target}: o alvo não compilou: {detail}"),
+    ("{unit}: cargo could not read the package: {detail}",
+     "{unit}: o cargo não conseguiu ler o pacote: {detail}"),
+    ("{unit}: PHPUnit wrote no results: {detail}",
+     "{unit}: o PHPUnit não escreveu resultados: {detail}"),
+    ("{unit}: RSpec wrote no results: {detail}",
+     "{unit}: o RSpec não escreveu resultados: {detail}"),
+    ("{unit}: {count} error(s) outside the examples: {detail}",
+     "{unit}: {count} erro(s) fora dos exemplos: {detail}"),
+    ("{unit}: the TRX report counts {count} failure(s) that no result shows",
+     "{unit}: o relatório TRX conta {count} falha(s) que nenhum resultado mostra"),
+    ("pytest ran at the root and used no configuration of the folders that have their own ({files}): audit such a folder to run its tests as it does",
+     "o pytest rodou na raiz e não usou a configuração das pastas que têm a sua própria ({files}): audite a pasta para rodar os testes dela como ela faz"),
+    ("the TRX report could not be read: {error}", "o relatório TRX não pôde ser lido: {error}"),
     ("Node.js was not found (PATH or ASSERTIVA_NODE)",
      "o Node.js não foi encontrado (PATH ou ASSERTIVA_NODE)"),
     ("a single failure is never called flaky; percentiles need enough samples",
@@ -801,8 +903,8 @@ NARRATIVE: list[tuple[str, str]] = [
      "vale a coleta do executor nativo"),
     ("no adapter classifies this script; its semantics are unknown",
      "nenhum adaptador classifica este script; a semântica dele é desconhecida"),
-    ("no test result file (JUnit XML, CTRF JSON, Allure results) in this directory; {n} other file(s): this is not evidence of a passing suite",
-     "nenhum arquivo de resultado de testes (JUnit XML, CTRF JSON, resultados Allure) nesta pasta; {n} outro(s) arquivo(s): isto não é evidência de uma suíte aprovada"),
+    ("no test result file (JUnit XML, TRX, CTRF JSON, Allure results) in this directory; {n} other file(s): this is not evidence of a passing suite",
+     "nenhum arquivo de resultado de testes (JUnit XML, TRX, CTRF JSON, resultados Allure) nesta pasta; {n} outro(s) arquivo(s): isto não é evidência de uma suíte aprovada"),
     ("pytest is not installed in {python}; Assertiva installs nothing",
      "o pytest não está instalado em {python}; o Assertiva não instala nada"),
     ("pytest is not installed in {python}; the project declares it in the optional dependencies {groups}: install them into that environment (or pass --python an interpreter that has them); Assertiva installs nothing",
@@ -826,30 +928,36 @@ _KIND_SHAPE = {"st": r"[A-Z][A-Z_]*", "metrics": r"[a-z_]+(?:, [a-z_]+)*", "num"
 
 
 @lru_cache(maxsize=None)
-def _compiled() -> list[tuple[re.Pattern, str, str, dict[str, str]]]:
-    out = []
-    for en, pt in NARRATIVE:
-        kinds: dict[str, str] = {}
-        parts, last = [], 0
-        for m in _PLACEHOLDER.finditer(en):
-            parts.append(re.escape(en[last:m.start()]))
-            shape = _KIND_SHAPE.get(m.group(2) or "") or _SHAPE.get(m.group(1)) or ".+?"
-            parts.append(f"(?P<{m.group(1)}>{shape})")
-            if m.group(2):
-                kinds[m.group(1)] = m.group(2)
-            last = m.end()
-        parts.append(re.escape(en[last:]))
-        out.append((re.compile("".join(parts), re.S), en, pt, kinds))
-    return out
+def _literals() -> list[tuple[str, tuple[str, ...]]]:
+    """The fixed text of each template: how it starts, and every piece. Few sentences reach a pattern, so few are compiled."""
+    pieces = [_PLACEHOLDER.sub("\0", en).split("\0") for en, _pt in NARRATIVE]
+    return [(p[0], tuple(t for t in p[1:] if t)) for p in pieces]
+
+
+@lru_cache(maxsize=None)
+def _pattern(index: int) -> tuple[re.Pattern, dict[str, str]]:
+    en, kinds, parts, last = NARRATIVE[index][0], {}, [], 0
+    for m in _PLACEHOLDER.finditer(en):
+        parts.append(re.escape(en[last:m.start()]))
+        shape = _KIND_SHAPE.get(m.group(2) or "") or _SHAPE.get(m.group(1)) or ".+?"
+        parts.append(f"(?P<{m.group(1)}>{shape})")
+        if m.group(2):
+            kinds[m.group(1)] = m.group(2)
+        last = m.end()
+    parts.append(re.escape(en[last:]))
+    return re.compile("".join(parts), re.S), kinds
 
 
 def match(sentence: str) -> tuple[int, dict[str, str], dict[str, str]] | None:
     """(template index, values, presentation kinds) for a whole-sentence match; the most literal template wins."""
     best = None
-    for index, (pattern, en, _pt, kinds) in enumerate(_compiled()):
+    for index, (start, rest) in enumerate(_literals()):
+        if not sentence.startswith(start) or not all(text in sentence for text in rest):
+            continue
+        pattern, kinds = _pattern(index)
         m = pattern.fullmatch(sentence)
         if m:
-            literal = len(_PLACEHOLDER.sub("", en))
+            literal = len(start) + sum(map(len, rest))
             if best is None or literal > best[0]:
                 best = (literal, index, m.groupdict(), kinds)
     return None if best is None else (best[1], best[2], best[3])

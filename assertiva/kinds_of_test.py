@@ -315,6 +315,11 @@ def _aside(folders: list[str]) -> bool:
     return False
 
 
+def is_aside(rel: str) -> bool:
+    """Whether a file is under a folder that is not the product's (packages, samples, fixtures, a tool's own files)."""
+    return _aside(rel.split("/")[:-1])
+
+
 def _suffix(name: str) -> str:
     return "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
 

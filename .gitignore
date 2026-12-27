@@ -19,3 +19,9 @@ playwright-report/
 # Maven build output
 target/
 !tests/fixtures/maven-reports/*/target/
+
+# .NET build output (a run belongs in a copy, never here)
+/examples/**/bin/
+/examples/**/obj/
+/tests/fixtures/stacks/dotnet*/**/bin/
+/tests/fixtures/stacks/dotnet*/**/obj/

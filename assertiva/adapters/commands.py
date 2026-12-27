@@ -19,7 +19,7 @@ _SPLIT = re.compile(r"\s*(?:&&|\|\||;)\s*")
 _ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PYTHON = re.compile(r"^(?:python(?:\d+(?:\.\d+)?)?|py)$")
 _PYTHON_OPTIONS_WITH_VALUES = {"-X", "-W", "--check-hash-based-pycs"}
-_WRAPPERS = {("python", "-m"), ("python3", "-m"), ("py", "-m"), ("uv", "run"), ("poetry", "run"), ("pipenv", "run"), ("npx",), ("pnpm", "exec"), ("yarn",)}
+_WRAPPERS = {("python", "-m"), ("python3", "-m"), ("py", "-m"), ("uv", "run"), ("poetry", "run"), ("pipenv", "run"), ("npx",), ("bundle", "exec"), ("pnpm", "exec"), ("yarn",)}
 
 # (tool, optional subcommand) -> kind. Subcommand None matches any.
 _TOOLS: dict[tuple[str, str | None], K] = {
@@ -32,6 +32,11 @@ _TOOLS: dict[tuple[str, str | None], K] = {
     ("gosec", None): K.SECURITY, ("gremlins", None): K.MUTATION,
     ("busted", None): K.TEST, ("luarocks", "test"): K.TEST, ("luacheck", None): K.LINT, ("stylua", None): K.FORMAT,
     ("cargo", "test"): K.TEST, ("cargo", "clippy"): K.LINT, ("cargo", "build"): K.BUILD, ("cargo", "fmt"): K.FORMAT,
+    ("ctest", None): K.TEST, ("phpunit", None): K.TEST, ("pest", None): K.TEST, ("rspec", None): K.TEST, ("bats", None): K.TEST, ("swift", "test"): K.TEST,
+    ("dart", "test"): K.TEST, ("flutter", "test"): K.TEST, ("mix", "test"): K.TEST, ("cargo", "nextest"): K.TEST, ("cargo", "mutants"): K.MUTATION,
+    ("cmake", "--build"): K.BUILD, ("dotnet-stryker", None): K.MUTATION, ("infection", None): K.MUTATION, ("cargo", "audit"): K.DEPENDENCY, ("cargo", "deny"): K.DEPENDENCY,
+    ("phpstan", None): K.STATIC_ANALYSIS, ("psalm", None): K.STATIC_ANALYSIS, ("php-cs-fixer", None): K.FORMAT, ("rubocop", None): K.LINT,
+    ("clang-tidy", None): K.STATIC_ANALYSIS, ("cppcheck", None): K.STATIC_ANALYSIS, ("clang-format", None): K.FORMAT, ("shellcheck", None): K.LINT,
     ("dotnet", "test"): K.TEST, ("dotnet", "build"): K.BUILD, ("dotnet", "format"): K.FORMAT,
     ("mvn", None): K.TEST, ("gradle", None): K.TEST, ("./gradlew", None): K.TEST, ("./mvnw", None): K.TEST,
     ("ruff", "format"): K.FORMAT, ("ruff", None): K.LINT, ("flake8", None): K.LINT, ("pylint", None): K.LINT,
@@ -73,7 +78,8 @@ _SETUP = {
     ("pip", "install"), ("pip", "download"), ("venv", None), ("cd", None), ("echo", None), ("mkdir", None), ("export", None),
     ("source", None), ("npm", "ci"), ("npm", "install"), ("apt-get", None), ("sudo", None), ("uv", "sync"), ("uv", "pip"),
     ("poetry", "install"), ("pipx", "install"), ("luarocks", "install"), ("go", "mod"), ("go", "install"), ("go", "get"),
-    ("go", "env"), ("go", "version"), ("ls", None), ("cat", None), ("set", None),
+    ("go", "env"), ("go", "version"), ("dotnet", "restore"), ("dotnet", "nuget"), ("cargo", "fetch"),
+    ("cargo", "install"), ("bundle", "install"), ("composer", "install"), ("gem", "install"), ("rustup", None), ("cmake", "-S"), ("cmake", "-B"), ("cmake", "--preset"), ("ls", None), ("cat", None), ("set", None),
     # moving files and downloading browsers prepare a step; they verify nothing
     ("cp", None), ("mv", None), ("rm", None), ("playwright", "install"), ("playwright", "install-deps"),
 }

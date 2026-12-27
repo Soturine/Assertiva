@@ -35,6 +35,27 @@ _REPORT_OPTIONS = {"--junitxml", "--junit-xml", "--html", "--cov-report", "--res
 _SECTION_MARKERS = {"pyproject.toml": "[tool.pytest", "setup.cfg": "[tool:pytest]", "tox.ini": "[pytest]"}
 
 
+def _configured(folder: Path) -> str | None:
+    """The file of ``folder`` pytest would read its configuration from."""
+    if (folder / "pytest.ini").is_file():
+        return "pytest.ini"
+    return next((name for name, marker in _SECTION_MARKERS.items() if (folder / name).is_file()
+                 and marker in (folder / name).read_text(encoding="utf-8", errors="replace")), None)
+
+
+def nested_configurations(root: Path) -> list[str]:
+    """Configurations of pytest in subfolders that hold tests: pytest reads only one, and from the root it is not theirs."""
+    from assertiva.kinds_of_test import is_aside
+
+    from .native_run import folders_with
+
+    names, found = {"pytest.ini", *_SECTION_MARKERS}, []
+    for folder in folders_with(root, names.__contains__):
+        if folder and not is_aside(f"{folder}/x") and (name := _configured(root / folder)) and folders_with(root / folder, re.compile(r"^test_.*\.py$|_test\.py$").search):
+            found.append(f"{folder}/{name}")
+    return found
+
+
 def _declaration(item: dict) -> tuple[str, bool]:
     nodeid, qualname, declared_file = item["nodeid"], item.get("qualname"), item.get("declared_file")
     if not qualname or not declared_file:
@@ -118,6 +139,7 @@ def declared_test_extras(root: Path) -> list[str]:
 
 class PytestNativeAdapter(PythonStatic):
     adapter_id = "pytest-native"
+    test_languages = ("Python",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0, expect_installed: bool = False,
                  identity_env: dict[str, str] | None = None):
@@ -230,6 +252,10 @@ class PytestNativeAdapter(PythonStatic):
             else:
                 command = [self.python, "-m", "pytest", *pytest_args]
             evidence = RunEvidence(adapter_id=self.adapter_id, mode=mode, status=StageStatus.UNKNOWN, command=command)
+            if nested := nested_configurations(root):
+                files = ", ".join(nested[:5]) + (", ..." if len(nested) > 5 else "")
+                evidence.limitations.append(f"pytest ran at the root and used no configuration of the folders that have their own ({files}): "
+                                            "audit such a folder to run its tests as it does")
             if coverage and not measure_coverage:
                 evidence.limitations.append("coverage.py is not available in the target interpreter; coverage was not measured")
             completed = run_command(command, root, env=env, timeout_s=self.timeout_s)

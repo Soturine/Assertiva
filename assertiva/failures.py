@@ -34,14 +34,17 @@ _ENVIRONMENT = re.compile(
 _ASSERTION = re.compile(
     r"\bAssertionError\b|\bAssertionFailedError\b|\bComparisonFailure\b|\bAssertionFailure\b|expect\(received\)|"
     r"\bExpected\b[^\n]{0,80}\bReceived\b|\bexpected:?\s*<|\bto (?:be|equal|have|contain)\b|\bMismatch\b|"
-    r"\bassert\s+.{0,120}==|\bAssert\.\w+ failed|org\.opentest4j\.", re.S)
+    r"\bassert\s+.{0,120}==|\bAssert\.\w+ failed|org\.opentest4j\.|"
+    # Rust, xUnit and NUnit, PHPUnit, RSpec, GoogleTest
+    r"\bassertion (?:`[^`]*` )?failed|\bAssert\.\w+\(\) Failure|\bAssert\.That\(|Failed asserting that|\bExpectationNotMetError\b|\bExpected equality of these values", re.S)
 _TEST_CODE_ERROR = re.compile(r"\b(?:NameError|SyntaxError|IndentationError|ImportError|ModuleNotFoundError|ReferenceError|"
                               r"fixture '[^']+' not found|NoSuchMethodError|ClassNotFoundException)\b")
 _TYPE = re.compile(r"(?<!\[)\b([A-Z][A-Za-z0-9_.]*(?:Error|Exception|Failure|Exit|Timeout))\b")  # not `[WinError 5]`
-_FRAME = re.compile(r"((?:\b[A-Za-z]:)?[\w./\\-]+\.(?:py|js|cjs|mjs|ts|tsx|jsx|java|kt|go)):(\d+)")
+_FRAME = re.compile(r"((?:\b[A-Za-z]:)?[\w./\\-]+\.(?:py|js|cjs|mjs|ts|tsx|jsx|java|kt|go|rs|rb|php|cs|fs|vb|c|cc|cpp|cxx|h|hpp)):(?:line )?(\d+)")
 # installed libraries, the interpreter's standard library and frozen modules: code the project does not own
 _EXTERNAL = re.compile(r"(?:^|/)(?:site-packages|dist-packages|node_modules)/|(?:^|/)lib/python\d+(?:\.\d+)?/|"
-                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/|(?:^|/)pkg/mod/", re.I)
+                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/|(?:^|/)pkg/mod/|(?:^|/)\.cargo/registry/|^/rustc/|(?:^|/)gems/|(?:^|/)vendor/(?:composer|phpunit|symfony|laravel|[\w-]+\.[a-z]{2,})/", re.I)
+_INNERMOST_FIRST = re.compile(r"\.(?:cs|fs|vb|rb|php):\d+$")  # .NET, Ruby and PHP list the frame that raised before its callers
 _PERMISSION = re.compile(r"\bPermissionError\b|\bEACCES\b|\bEPERM\b|\[WinError 5\]|Access is denied|Permission denied", re.I)
 _JVM_FRAME = re.compile(r"\bat [\w.$]+\(([\w$]+\.(?:java|kt)):(\d+)\)")
 
@@ -66,7 +69,7 @@ def _test_file(path: str, test_paths: set[str]) -> bool:
         if norm == test_path or norm.endswith("/" + test_path) or test_path.endswith("/" + norm):
             return True
     name = norm.rsplit("/", 1)[-1]
-    return bool(re.search(r"(^test_|_test\.(?:py|go)$|\.(?:test|spec)\.[cm]?[jt]sx?$|Tests?\.(?:java|kt)$|IT\.(?:java|kt)$)", name)
+    return bool(re.search(r"(^test_|_test\.(?:py|go|rs|cc|cpp)$|_spec\.rb$|Tests?\.(?:cs|php)$|\.(?:test|spec)\.[cm]?[jt]sx?$|Tests?\.(?:java|kt)$|IT\.(?:java|kt)$)", name)
                 or "/tests/" in f"/{norm}" or "/__tests__/" in f"/{norm}" or "/src/test/" in f"/{norm}")
 
 
@@ -79,6 +82,8 @@ def raise_site(message: str | None) -> tuple[str | None, str | None]:
     if frames:  # a JVM stack lists the innermost frame first
         return (types[0] if types else None), frames[0]
     frames = _frames(message)
+    if frames and _INNERMOST_FIRST.search(frames[0]):
+        return (types[0] if types else None), frames[0]
     return (types[-1] if types else None), (frames[-1] if frames else None)
 
 
@@ -119,7 +124,7 @@ def origin(message: str | None, test_paths=()) -> tuple[str, str]:
                                         "(a folder or file of the machine or the runner, such as its temporary directory)")
             return UNKNOWN, (f"{kind or 'an error'} raised outside the project at {site} (an installed library or the "
                              "standard library); the project frame that called it is not in the failure text")
-        site = owned[-1]
+        site = owned[0] if _INNERMOST_FIRST.search(owned[0]) else owned[-1]
     in_test = _test_file(site.rsplit(":", 1)[0], set(test_paths))
     if in_test and _TEST_CODE_ERROR.search(message):
         return TEST, f"{kind or 'an error'} raised in test code at {site}, not by an assertion"

@@ -181,7 +181,7 @@ def _by_star(names: dict, spec: str) -> list[tuple[str, str]]:
     return [(name, rest) for *_, name, rest in sorted(out, reverse=True)]
 
 
-def _packages(root: Path) -> dict[str, Path]:
+def workspace_packages(root: Path) -> dict[str, Path]:
     """The packages of the workspace, by name: what `workspaces` or `pnpm-workspace.yaml` declares."""
     declared = _json(root / "package.json").get("workspaces")
     globs = declared.get("packages") if isinstance(declared, dict) else declared
@@ -209,6 +209,20 @@ def _packages(root: Path) -> dict[str, Path]:
             if "node_modules" not in manifest.parts and isinstance(name := _json(manifest).get("name"), str):
                 out.setdefault(name, manifest.parent)
     return out
+
+
+def entry_points(folder: Path) -> list[Path]:
+    """The files on disk that a package's manifest names as what other code imports."""
+    manifest = _json(folder / "package.json")
+    found, pending = [], [manifest.get("main"), manifest.get("module"), manifest.get("exports")]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, (dict, list)):
+            pending += value.values() if isinstance(value, dict) else value
+        elif isinstance(value, str) and "*" not in value and ".." not in Path(value).parts and not Path(value).is_absolute():
+            if (path := folder / value) != folder and path.exists():
+                found.append(path)
+    return found
 
 
 def _in_a_package(folder: Path, inside: str) -> Path | None:
@@ -243,7 +257,7 @@ def named_file(folder: Path, spec: str, root: Path, cache: dict) -> Path | None:
             break
     if found is None:
         if "packages" not in cache:
-            cache["packages"] = _packages(root)
+            cache["packages"] = workspace_packages(root)
         scope = "/".join(spec.split("/")[:2 if spec.startswith("@") else 1])
         package = cache["packages"].get(scope)
         found = _in_a_package(package, spec[len(scope) + 1:]) if package else None

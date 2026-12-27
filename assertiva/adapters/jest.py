@@ -19,7 +19,7 @@ from assertiva.models import CoverageSummary, Outcome, RunEvidence, TestInvocati
 from assertiva.process import execution_refusal, run_command
 from assertiva.verification import SupportLevel
 
-from .node_caches import NODE_TOOL_CACHE_ENTRIES
+from .node_caches import NodeProject
 from .base import AdapterCapability
 from .coverage_reports import load_coverage_report
 
@@ -138,8 +138,9 @@ def _coverage(summary_file: Path, root: Path | None = None) -> CoverageSummary |
     return summary if summary.error is None else None
 
 
-class JestAdapter:
+class JestAdapter(NodeProject):
     adapter_id = "jest"
+    test_languages = ("JavaScript or TypeScript",)
 
     def __init__(self, python: str | None = None, timeout_s: float = 900.0):
         self.timeout_s = timeout_s  # `python` is accepted for the common factory signature only
@@ -189,12 +190,6 @@ class JestAdapter:
                 if run.coverage is None:
                     run.limitations.append("coverage was requested but Jest produced no json-summary")
         return run
-
-    def installed_dependencies(self) -> tuple[str, ...]:
-        return ("node_modules",)  # ignored by projects, so linked into copies rather than copied
-
-    def tool_cache_entries(self) -> tuple[str, ...]:
-        return NODE_TOOL_CACHE_ENTRIES  # written inside node_modules; kept in the copy, not linked
 
     def declared_matrix(self, root) -> dict[str, dict]:
         """Lowest Node.js major the project declares (``engines.node``)."""

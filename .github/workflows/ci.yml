@@ -230,8 +230,42 @@ jobs:
       - name: Real tools (Insomnia's CLI is not installed here)
         run: |
           set -o pipefail
-          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py tests/test_go_test.py tests/test_gremlins.py | tee "$RUNNER_TEMP/tools.txt"
+          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py tests/test_go_test.py tests/test_gremlins.py tests/test_polyglot.py | tee "$RUNNER_TEMP/tools.txt"
           ! grep -q "SKIPPED" "$RUNNER_TEMP/tools.txt"
+
+  stacks:
+    # .NET, Rust, C++, PHP and Ruby: the toolchains of one Ubuntu release (its own signed packages, no other installer) on one small
+    # project each. A stack that is missing fails the job instead of skipping. The packages of .NET come in a step of their own; the
+    # tests that follow download nothing.
+    name: .NET, Rust, C++, PHP and Ruby
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install the toolchains
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends python3 python3-yaml python3-pytest python3-pytest-xdist git ca-certificates \
+            dotnet-sdk-10.0 cargo rustc cmake ninja-build g++ php-cli php-xml php-mbstring phpunit ruby ruby-rspec bundler
+          dotnet --version; cargo --version; cmake --version | head -1; g++ --version | head -1; phpunit --version; rspec --version | head -1
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Packages of the .NET project
+        run: |
+          mkdir /tmp/restore && cp -r tests/fixtures/stacks/dotnet tests/fixtures/stacks/dotnet-platform /tmp/restore
+          for project in /tmp/restore/*/tests/*/*.csproj; do dotnet restore "$project"; done
+      - name: Every stack against its known results
+        shell: bash
+        env:
+          ASSERTIVA_REQUIRE_STACKS: rust,cmake,php,ruby,dotnet,dotnet-platform
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -o pipefail
+          python3 -m pytest -q -rs -n 4 -p no:cacheprovider tests/test_native_stacks.py tests/test_native_run.py | tee /tmp/stacks.txt
+          ! grep -q "SKIPPED" /tmp/stacks.txt
 
   macos:
     # The JDK and the Gradle distribution provisioned on macOS (sha256-verified), then real Gradle runs on them.
@@ -347,6 +381,10 @@ jobs:
           python -m build --wheel
           python -m venv .wheel-smoke
           .wheel-smoke/bin/python -m pip install dist/*.whl -c "$GITHUB_WORKSPACE/constraints.txt"
+      - name: Packages of the .NET example, which the self-audit runs too
+        run: |
+          cp -r examples/adaptive-tools/dotnet-pricing /tmp/dotnet-pricing
+          dotnet restore /tmp/dotnet-pricing/tests/Pricing.Tests/Pricing.Tests.csproj
       - name: Read-only self-audit with native execution and artifact qualification
         run: |
           before="$(git status --porcelain)"

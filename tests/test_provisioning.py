@@ -330,3 +330,45 @@ def test_the_go_archive_is_the_one_of_this_machine_with_its_published_checksum(m
                                                                 "link": "https://go.dev/dl/go1.27.5.darwin-arm64.archive"}
     with pytest.raises(environment.ProvisioningError, match=r"go\.dev lists no Go 1\.20 for linux amd64"):
         provisioning._go_package("1.20", "linux", "x64")
+
+
+# --- NuGet packages and crates ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("dependencies, planned", [
+    ("", False), ('[dependencies]\nshop = { path = "../shop" }\n', False), ('[dev-dependencies]\nserde = "1"\n', True),
+    ('[target."cfg(unix)".dependencies]\nlibc = { version = "0.2" }\n', True)])
+def test_crates_are_a_step_only_when_the_project_needs_some(tmp_path, monkeypatch, dependencies, planned):
+    from assertiva.adapters import cargo_test
+
+    monkeypatch.setattr(cargo_test, "cargo_executable", lambda: "cargo")
+    write(tmp_path / "Cargo.toml", f'[package]\nname = "x"\nversion = "0.1.0"\n{dependencies}')
+    write(tmp_path / "src/lib.rs", "#[test]\nfn a() { assert_eq!(1, 1); }\n")
+    prepared = environment.Prepared()
+    assert [s.step_id for s in provisioning._packages_plan(tmp_path, prepared)] == (["cargo-crates"] if planned else [])
+    assert prepared.requirements == [{"ecosystem": "rust", "packages": ["."], "cargo_available": True}]
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_packages_of_net_are_restored_on_a_copy_and_the_sdk_is_not_installed(tmp_path, monkeypatch, installed):
+    from assertiva.adapters import dotnet_test
+    from assertiva.process import CommandResult
+
+    monkeypatch.setenv("ASSERTIVA_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("ASSERTIVA_TOOLS", raising=False)
+    monkeypatch.setattr(dotnet_test, "dotnet_executable", lambda: "dotnet" if installed else None)
+    write(tmp_path / "p/T/T.csproj", '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" /></ItemGroup></Project>')
+    prepared, seen = environment.Prepared(), []
+
+    def restore(command, cwd, env, timeout_s):
+        seen.append((command, Path(cwd), env["NUGET_PACKAGES"]))
+        (Path(command[2]).parent / "obj").mkdir()
+        return CommandResult(command, str(cwd), "", 0.1, 1, 0)
+
+    monkeypatch.setattr(provisioning, "run_command", restore)
+    steps = provisioning._packages_plan(tmp_path / "p", prepared)
+    assert [s.step_id for s in steps] == (["nuget-packages"] if installed else [])
+    provisioning.prepare(tmp_path / "p", steps, prepared, consented=True)
+    if installed:
+        [(command, cwd, cache)] = seen
+        assert steps[0].status == "DONE" and prepared.env["NUGET_PACKAGES"] == cache and Path(cache).is_relative_to(tmp_path / "home")
+        assert not (tmp_path / "p/T/obj").exists() and not cwd.exists()  # the copy is gone and the project is as it was

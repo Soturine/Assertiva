@@ -278,3 +278,27 @@ def test_several_failures_in_one_case_explain_the_count(tmp_path):
 def test_fewer_cases_than_the_report_counts_is_said(tmp_path):
     run = _read(tmp_path, '<testsuite name="cart" tests="3"><testcase name="ok"/></testsuite>')
     assert any("counts 3 tests and lists 1" in li for li in run.limitations)
+
+
+# --- what a case says in `status` (CTest and GoogleTest) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("case, outcome", [
+    ('<testcase name="off" status="disabled"><properties/><system-out>Disabled</system-out></testcase>', Outcome.SKIPPED),
+    ('<testcase name="off" status="notrun" result="suppressed"/>', Outcome.SKIPPED),
+    ('<testcase name="gone" status="notrun"><skipped message="Unable to find executable"/></testcase>', Outcome.ERROR),
+    ('<testcase name="later" status="notrun"><skipped message="SKIP_REGULAR_EXPRESSION_MATCHED"/></testcase>', Outcome.SKIPPED),
+    ('<testcase name="ok" status="run"/>', Outcome.PASSED),
+])
+def test_a_case_that_did_not_run_is_not_a_pass(tmp_path, case, outcome):
+    run = _read(tmp_path, f'<testsuite name="s">{case}<testcase name="other"/></testsuite>')
+    assert run.invocations[0].outcome is outcome
+    assert run.status is (StageStatus.FAIL if outcome is Outcome.ERROR else StageStatus.PASS)
+
+
+def test_a_test_phpunit_only_calls_risky_did_not_fail(tmp_path):
+    """PHPUnit 8 and 9 write a test without assertions as an <error> and still end with code 0."""
+    case = '<testcase name="testNothing" class="FeeTest" assertions="0"><error type="PHPUnit\\Framework\\{}">Risky Test</error></testcase>'
+    risky = _read(tmp_path, f'<testsuite name="s" tests="1" errors="1">{case.format("RiskyTestError")}</testsuite>')
+    assert (risky.invocations[0].outcome, risky.status) == (Outcome.PASSED, StageStatus.PASS)
+    assert "1 test(s) are risky for PHPUnit (they made no assertion or broke a strict rule): testNothing" in risky.limitations[-1]
+    assert _read(tmp_path, f'<testsuite name="s" tests="1" errors="1">{case.format("Exception")}</testsuite>').status is StageStatus.FAIL

@@ -38,6 +38,7 @@ _SEVERITY = {
     "UNCLASSIFIED_VERIFICATION": "info", "NO_TESTS_DISCOVERED": "info", "STATIC_INVENTORY_DIVERGES_FROM_NATIVE": "info",
 }
 _RECOMMENDATION = {
+    "TESTS_WITHOUT_A_RUNNER": "Audit the folder that has their configuration, or run them with the project's own tool on a copy and give the report with --test-results; until then they are neither passing nor failing.",
     "WEAK_ORACLE_SIGNAL": "Strengthen the listed tests to assert values, state or effects rather than existence or success status.",
     "SUITE_SMOKE_DOMINANT": "Prioritize behavioral oracles for the most critical flows before adding more smoke tests.",
     "HIGH_COVERAGE_WEAK_ORACLE": "Do not read the coverage figure as protection; challenge covered code with negative controls or mutation testing.",

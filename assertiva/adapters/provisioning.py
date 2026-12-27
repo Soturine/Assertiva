@@ -19,6 +19,8 @@ run without it still runs. Each ecosystem picks the path that matches the projec
 - Go: the official Go from go.dev, by its published sha256, into the tools cache when none is installed or the installed
   one is older than `go.mod` asks for; then `go mod download` into a module cache of the tools folder, checked against the
   project's `go.sum`. The runs that follow download nothing.
+- .NET and Rust: the packages of the test projects, with the installed `dotnet restore` or `cargo fetch`, on a disposable copy
+  of the project and into a package cache of the tools folder. The SDK and the toolchain themselves are not installed.
 """
 
 from __future__ import annotations
@@ -638,11 +640,68 @@ def _prepare_go_modules(step: Step, prepared: Prepared, root: Path) -> None:
     step.detail = prepared.env["GOMODCACHE"]
 
 
+def _packages_plan(root: Path, prepared: Prepared) -> list[Step]:
+    """NuGet packages and crates. Only the packages: a missing SDK or toolchain is reported, not installed."""
+    from .cargo_test import cargo_executable
+    from .dotnet_test import dotnet_executable, test_projects
+    from .rust_tests import packages, tested
+
+    steps = []
+    if projects := test_projects(root):
+        prepared.requirements.append({"ecosystem": "dotnet", "projects": projects, "dotnet_available": bool(dotnet_executable())})
+        if dotnet_executable():
+            steps.append(Step("nuget-packages", "dotnet", "dotnet restore on a copy of the project, into the tools cache", "the test projects reference packages",
+                              downloads=["api.nuget.org or the project's NuGet sources"], runs_third_party_code=True, detail=json.dumps(projects)))
+    if crates := [f for f in packages(root) if tested(root, f)]:
+        prepared.requirements.append({"ecosystem": "rust", "packages": [f or "." for f in crates], "cargo_available": bool(cargo_executable())})
+        needing = [f for f in crates if _external_crates(root / f / "Cargo.toml")]
+        if needing and cargo_executable() and not (root / "vendor").is_dir():
+            steps.append(Step("cargo-crates", "rust", "cargo fetch on a copy of the project, into the tools cache", "the packages declare dependencies",
+                              downloads=["index.crates.io", "static.crates.io"], detail=json.dumps(needing)))
+    return steps
+
+
+def _external_crates(manifest: Path) -> bool:
+    """Whether a package needs a crate that is not a folder of the project."""
+    try:
+        data = tomllib.loads(manifest.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    tables = [data, *(t for t in (data.get("target") or {}).values() if isinstance(t, dict))]
+    wanted = [spec for t in tables for key in ("dependencies", "dev-dependencies", "build-dependencies") for spec in (t.get(key) or {}).values()]
+    return any(not (isinstance(spec, dict) and "path" in spec) for spec in wanted)
+
+
+def _prepare_packages(step: Step, prepared: Prepared, root: Path) -> None:
+    """Download with the project's own package manager, on a copy, so that no lockfile or `obj` folder is written in the project.
+    MSBuild evaluates the project's files to restore them: like every installer, this runs only with consent."""
+    from assertiva.workspace import remove_tree, snapshot
+
+    from .cargo_test import CargoTestAdapter, cargo_executable
+    from .dotnet_test import DotnetTestAdapter, dotnet_executable
+
+    dotnet = step.step_id == "nuget-packages"
+    variable, cache = ("NUGET_PACKAGES", tools_dir() / "nuget-packages") if dotnet else ("CARGO_HOME", tools_dir() / "cargo-home")
+    base = DotnetTestAdapter.environment if dotnet else {k: v for k, v in CargoTestAdapter.environment.items() if k != "CARGO_NET_OFFLINE"}
+    cache.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, **prepared.env, **base, variable: str(cache)}
+    copy = snapshot(root)
+    try:
+        for part in json.loads(step.detail):
+            command = [dotnet_executable(), "restore", str(copy / part)] if dotnet else [cargo_executable(), "fetch"]
+            result = run_command(command, copy if dotnet else copy / part, env=env, timeout_s=900)
+            if not result.ok:
+                raise ProvisioningError(f"{'dotnet restore' if dotnet else 'cargo fetch'} in {part or '.'}: {result.summary().replace(str(copy), '.')}")
+    finally:
+        remove_tree(copy)
+    prepared.env[variable] = step.detail = str(cache)
+
+
 # --- plan and prepare --------------------------------------------------------------------------
 
 def plan(root: str | Path, python: str | None, prepared: Prepared) -> list[Step]:
     root = Path(root)
-    steps = [*_python_plan(root, python, [], prepared), *_node_plan(root, prepared), *_jvm_plan(root, prepared), *_go_plan(root, prepared)]
+    steps = [*_python_plan(root, python, [], prepared), *_node_plan(root, prepared), *_jvm_plan(root, prepared), *_go_plan(root, prepared), *_packages_plan(root, prepared)]
     from .services import service_plan
 
     steps += service_plan(root, prepared)
@@ -656,7 +715,8 @@ def prepare(root: str | Path, steps: list[Step], prepared: Prepared, consented: 
     root = Path(root)
     handlers = {"python-env": lambda s: _prepare_python(s, prepared), "node-modules": lambda s: _prepare_node(s, prepared, root),
                 "jdk": lambda s: _prepare_jdk(s, prepared), "gradle": lambda s: _prepare_gradle(s, prepared),
-                "go": lambda s: _prepare_go(s, prepared), "go-modules": lambda s: _prepare_go_modules(s, prepared, root)}
+                "go": lambda s: _prepare_go(s, prepared), "go-modules": lambda s: _prepare_go_modules(s, prepared, root),
+                **dict.fromkeys(("nuget-packages", "cargo-crates"), lambda s: _prepare_packages(s, prepared, root))}
     for step in steps:
         if step.status != "PLANNED":
             continue

@@ -124,7 +124,7 @@ def environment_failure_cause(runs, unprepared_steps, root: Path) -> dict | None
                      "while the environment was not prepared"}
 
 
-def _native_findings(current: StateEvidence, static_total: int, reported: tuple = ()) -> list[Finding]:
+def _native_findings(current: StateEvidence, static_total: int, reported: tuple = (), inventoried: frozenset = frozenset()) -> list[Finding]:
     """``reported``: runs whose failures a declared-check finding already reports (one cause, one finding)."""
     findings = []
     considered = [run for run in current.runs if not any(run is r for r in reported)]
@@ -161,7 +161,8 @@ def _native_findings(current: StateEvidence, static_total: int, reported: tuple 
              "unexpected_count": sum(run.metadata["source_identity"].get("unexpected") or 0 for run in shadowed),
              "names_truncated": any(run.metadata["source_identity"].get("names_truncated") for run in shadowed),
              "basis": "OBSERVED"}))
-    executed = [inv for run in current.runs if run.mode == "execute" for inv in run.invocations]
+    # only the runs of the language that was inventoried: tests of another stack are not in the count
+    executed = [inv for run in current.runs if run.mode == "execute" and run.adapter_id in inventoried for inv in run.invocations]
     # The static inventory counts runnable nodes (definitions + inherited/composed materializations) and never expands
     # parameters; the comparable native unit is the materialization, not the invocation (one per parameter case).
     materializations = {inv.materialization_id for inv in executed}
@@ -669,7 +670,8 @@ def run_audit(
         for item in contracts:
             findings.extend(contract_findings(item))
         if current.runs:
-            findings.extend(_native_findings(current, static_total, tuple(runs_reported)))
+            findings.extend(_native_findings(current, static_total, tuple(runs_reported),
+                                             frozenset(a.adapter_id for a in adapters if hasattr(a, "static_audit"))))
             if any(run.invocations for run in current.runs):  # native collection found tests: the static "none" is contradicted
                 findings = [f for f in findings if f.code != "NO_TESTS_DISCOVERED"]
         for report in [*coverage_reports, *([coverage_json] if coverage_json else [])]:
@@ -698,7 +700,8 @@ def run_audit(
         findings.extend(_effectiveness_findings(effectiveness))
         from .kinds_of_test import survey
 
-        kinds = survey(root, project_files(root))  # leads for the agent: no finding, no status
+        files = project_files(root)
+        kinds = survey(root, files)  # leads for the agent: no finding, no status
         from .api_surface import findings as api_findings, removed_still_called, surface as api_view
 
         findings.extend(api_findings(api_view(root, [f.path for f in facts])))
@@ -715,6 +718,15 @@ def run_audit(
                 severity="medium",
                 recommendation="Find the runner that owns these files (a workspace package's config, a separate script) and "
                                "run it, or record why they are out of scope; until then they are neither passing nor failing."))
+        from .test_languages import without_a_runner
+
+        unrun = without_a_runner(files, adapters, current.runs)
+        if unrun:
+            findings.append(Finding(
+                "TESTS_WITHOUT_A_RUNNER", "The project has test files in a language no runner of this audit takes; their outcomes are UNKNOWN.",
+                {"count": sum(map(len, unrun.values())), "languages": {name: len(files) for name, files in unrun.items()},
+                 "files": [f for files in unrun.values() for f in files][:20], "basis": "INFERRED"},
+                severity="medium" if execute else "info"))
         findings.extend(_artifact_findings(current, root))
         findings.extend(surface_findings(surface))
         declared: dict[str, dict] = {}
@@ -793,6 +805,11 @@ def run_audit(
         sample = ", ".join(unexecuted[:3]) + (", ..." if len(unexecuted) > 3 else "")
         report["claim_boundary"]["not_evidenced"].append(
             f"{len(unexecuted)} test files read in the source were in no executed run ({sample}): their outcomes are UNKNOWN")
+        report["remaining_unknowns"] = list(report["claim_boundary"]["not_evidenced"])
+    if unrun:
+        report["claim_boundary"]["not_evidenced"] += [
+            f"{name} tests ({len(files)} files, such as {files[0]}): no runner of this audit takes them, so their outcomes are UNKNOWN"
+            for name, files in unrun.items()]
         report["remaining_unknowns"] = list(report["claim_boundary"]["not_evidenced"])
     if dependencies:
         report["dependencies"] = dependency_view

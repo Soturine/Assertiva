@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-26 — Library checks and returned objects
+
+[Release notes](docs/releases/v1.7.0.md). Merged through PR #78.
+
 ### Fixed
 
 - **Checks made with REST-assured and Spring's `WebTestClient` were not read.** `.then().statusCode(200).body("total", equalTo(3))`, the Kotlin `Then { }` block, `expectStatus()`, `expectHeader()` and `expectBody()` are read, and a status alone is told apart from a value. In REST-assured's own tests (2,374), 1,048 looked unchecked; now 64 do.

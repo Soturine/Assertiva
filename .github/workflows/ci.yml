@@ -255,12 +255,12 @@ jobs:
           persist-credentials: false
       - name: Packages of the .NET project
         run: |
-          cp -r tests/fixtures/stacks/dotnet /tmp/restore
-          for project in /tmp/restore/tests/*/*.csproj; do dotnet restore "$project"; done
+          mkdir /tmp/restore && cp -r tests/fixtures/stacks/dotnet tests/fixtures/stacks/dotnet-platform /tmp/restore
+          for project in /tmp/restore/*/tests/*/*.csproj; do dotnet restore "$project"; done
       - name: Every stack against its known results
         shell: bash
         env:
-          ASSERTIVA_REQUIRE_STACKS: rust,cmake,php,ruby,dotnet
+          ASSERTIVA_REQUIRE_STACKS: rust,cmake,php,ruby,dotnet,dotnet-platform
           PYTHONPATH: ${{ github.workspace }}
         run: |
           set -o pipefail

@@ -21,7 +21,7 @@ STACKS = Path(__file__).parent / "fixtures/stacks"
 TRUTH = json.loads((STACKS / "GROUND_TRUTH.json").read_text(encoding="utf-8"))
 ADAPTERS = {"rust": (CargoTestAdapter, cargo_executable), "cmake": (CTestAdapter, cmake_executable),
             "php": (PhpUnitAdapter, lambda: shutil.which("php") and phpunit_executable(STACKS / "php")), "ruby": (RSpecAdapter, lambda: RSpecAdapter().executable(STACKS)),
-            "dotnet": (DotnetTestAdapter, dotnet_executable)}
+            "dotnet": (DotnetTestAdapter, dotnet_executable), "dotnet-platform": (DotnetTestAdapter, dotnet_executable)}
 REQUIRED = os.environ.get("ASSERTIVA_REQUIRE_STACKS", "").split(",")
 
 
@@ -69,7 +69,8 @@ def test_only_the_chosen_tests_run(stack, chosen, expected, tmp_path):
 
 BROKEN = {"rust": ("shop/src/lib.rs", "-> i64 {", "-> i64 { nope();"), "cmake": ("shipping_test.cpp", "int main", "nope; int main"),
           "php": ("shipping.php", "function", "function function"), "ruby": ("shipping.rb", "module Shipping", "module Shipping ("),
-          "dotnet": ("src/Orders/Shipping.cs", "return total", "return nope + total")}
+          "dotnet": ("src/Orders/Shipping.cs", "return total", "return nope + total"),
+          "dotnet-platform": ("tests/Orders.XunitV3/FeeTests.cs", "total >= 10000", "nope >= 10000")}
 
 
 @pytest.mark.integration

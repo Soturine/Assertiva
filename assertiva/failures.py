@@ -43,7 +43,7 @@ _TYPE = re.compile(r"(?<!\[)\b([A-Z][A-Za-z0-9_.]*(?:Error|Exception|Failure|Exi
 _FRAME = re.compile(r"((?:\b[A-Za-z]:)?[\w./\\-]+\.(?:py|js|cjs|mjs|ts|tsx|jsx|java|kt|go|rs|rb|php|cs|fs|vb|c|cc|cpp|cxx|h|hpp)):(?:line )?(\d+)")
 # installed libraries, the interpreter's standard library and frozen modules: code the project does not own
 _EXTERNAL = re.compile(r"(?:^|/)(?:site-packages|dist-packages|node_modules)/|(?:^|/)lib/python\d+(?:\.\d+)?/|"
-                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/|(?:^|/)pkg/mod/|(?:^|/)\.cargo/registry/|^/rustc/|(?:^|/)gems/|(?:^|/)vendor/(?:composer|phpunit|symfony|laravel|github\.com|golang\.org)/", re.I)
+                       r"(?:^|/)Lib/[^/]+\.py$|^<frozen|(?:^|/)node:internal/|(?:^|/)pkg/mod/|(?:^|/)\.cargo/registry/|^/rustc/|(?:^|/)gems/|(?:^|/)vendor/(?:composer|phpunit|symfony|laravel|[\w-]+\.[a-z]{2,})/", re.I)
 _INNERMOST_FIRST = re.compile(r"\.(?:cs|fs|vb|rb|php):\d+$")  # .NET, Ruby and PHP list the frame that raised before its callers
 _PERMISSION = re.compile(r"\bPermissionError\b|\bEACCES\b|\bEPERM\b|\[WinError 5\]|Access is denied|Permission denied", re.I)
 _JVM_FRAME = re.compile(r"\bat [\w.$]+\(([\w$]+\.(?:java|kt)):(\d+)\)")

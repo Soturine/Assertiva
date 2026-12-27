@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from assertiva.candidate import StageStatus
+from assertiva.environment import child_overlay
 from assertiva.models import Outcome, RunEvidence
 from assertiva.verification import SupportLevel
 
@@ -96,6 +97,8 @@ def read_trx(path: Path, tests: dict[str, str] | None = None, root: Path | None 
             read.errors.append(f"the TRX report counts {missing} failure(s) that no result shows")
     for info in report.iter(f"{space}RunInfo"):
         text = (info.findtext(f"{space}Text") or "").strip()
+        if text.startswith("Exit code indicates failure: '2'") and any(i.outcome in (Outcome.FAILED, Outcome.ERROR) for i in read.invocations):
+            continue  # Microsoft.Testing.Platform repeats that a test failed
         if info.get("outcome") == "Error" and text:
             read.errors.append(in_project(text, root or Path(path).parent, 300) or "")
     return read
@@ -133,6 +136,12 @@ def local_sources(root: Path) -> list[str]:
                 if folder.is_dir() and folder.is_relative_to(Path(root).resolve()) and str(folder) not in out:
                     out.append(str(folder))
     return out
+
+
+def packages_here() -> list[str]:
+    """NuGet's own package folder. It can serve as a source, which a floating version (`2.*`) needs: nothing comes from the network."""
+    folder = child_overlay(dict(os.environ)).get("NUGET_PACKAGES") or str(Path.home() / ".nuget/packages")
+    return [folder] if Path(folder).is_dir() else []
 
 
 def why_blocked(text: str) -> str | None:
@@ -180,7 +189,7 @@ class DotnetTestAdapter(NativeRunner):
     def execute(self, tool: str, root: Path, unit: Unit, tmp: Path, left: float, run: RunEvidence):
         empty = tmp / "no-source"
         empty.mkdir()
-        sources = "%3B".join([str(empty), *local_sources(root)])
+        sources = "%3B".join([str(empty), *packages_here(), *local_sources(root)])
         results = tmp / "results"
         project = [str(root / unit.data)] if unit.data else []
         if platform_runner(root):

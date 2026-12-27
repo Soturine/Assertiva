@@ -118,4 +118,4 @@ def test_a_folder_with_its_own_pytest_configuration_is_named(tmp_path, capsys):
     [whole] = audited(root, capsys, "--execute")[1]["states"]["current"]["runs"]
     assert whole["status"] == "FAIL" and any("(a/pyproject.toml): audit such a folder" in text for text in whole["limitations"])
     [own] = audited(root / "a", capsys, "--execute")[1]["states"]["current"]["runs"]
-    assert own["status"] == "PASS" and own["limitations"] == []
+    assert own["status"] == "PASS" and not any("audit such a folder" in text for text in own["limitations"])

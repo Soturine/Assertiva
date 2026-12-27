@@ -353,6 +353,9 @@ def audit_model(
             observed.append(f"native {run.adapter_id} run in an isolated copy: {run.status.value} ({len(run.invocations)} invocations)")
     if not current.runs:
         not_evidenced.append("no tests were executed; test outcomes are UNKNOWN")
+    for run in current.runs:
+        if run.status in (StageStatus.BLOCKED, StageStatus.UNKNOWN):
+            not_evidenced.append(f"test outcomes of {run.adapter_id}: no result to rely on ({run.status.value}), so they are UNKNOWN")
     if current.static:
         observed.append("static oracle signals (E3 heuristics, not execution)")
     if surface and surface.checks:

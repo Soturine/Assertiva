@@ -154,6 +154,9 @@ def _audit(args: argparse.Namespace) -> int:
         report["gate"] = evaluate(report, args.fail_on)
     report["report_path"] = str(write_report(report, directory, "audit"))
     lines = [f"Assertiva audit: {report['status']} ({root})"]
+    silent = [run for run in report["states"]["current"]["runs"] if run["status"] in ("BLOCKED", "UNKNOWN")]
+    if silent:  # first: every line below reads differently when the tests gave no result
+        lines += ["Tests without a result:"] + [f"  - {run['adapter']} ({run['status']}): {(run['limitations'] or ['no reason given'])[-1]}" for run in silent]
     lines += [f"[{f['severity'].upper()}] {f['code']}: {f['summary']}" for f in report["findings"]]
     lines += ["Not evidenced:"] + [f"  - {item}" for item in report["claim_boundary"]["not_evidenced"]]
     lines.append(f"Report: {report['report_path']}")

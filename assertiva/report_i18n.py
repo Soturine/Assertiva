@@ -143,6 +143,7 @@ UI: dict[str, tuple[str, str]] = {
     "decision.more.one": ("+{n} more", "+{n} outro"),
     "decision.more.other": ("+{n} more", "+{n} outros"),
     "short.no_tests": ("Test outcomes (nothing executed)", "Resultado dos testes (nada executado)"),
+    "short.outcomes": ("Test outcomes of {adapter} (no result)", "Resultado dos testes de {adapter} (sem resultado)"),
     "short.ci": ("Real CI execution and gating", "Execução real do CI e seus bloqueios"),
     "short.coverage": ("Coverage", "Cobertura"),
     "short.mutation": ("Whether a planted defect would be noticed", "Se um defeito plantado seria percebido"),

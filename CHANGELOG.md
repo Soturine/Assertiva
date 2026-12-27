@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-27 — The tests a product is missing
+
+[Release notes](docs/releases/v1.8.0.md). Merged through PRs #80 to #83.
+
 ### Added
 
 - **Kinds of test the product may be missing.** The audit now shows what the product has and no test seen looks at: screens (use, look, accessibility), HTTP routes, roles, published contracts, databases, migrations, queues, code that reads outside data, concurrency, commands, infrastructure, data pipelines, AI models, firmware, smart contracts and translations, in any language and also in a project without tests. Each one comes as the question such a test answers, where the product has it, and options for its stack. They are leads (`test_kinds`, "Tests worth considering" on the page): no finding, status or gate depends on them.

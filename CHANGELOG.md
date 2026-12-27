@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.9.1] — 2026-12-27 — Go booleans are exact checks
+
+[Release notes](docs/releases/v1.9.1.md). Merged through PR #97.
+
 ### Fixed
 
 - **A Go test that checks a boolean was called weak.** A Go condition is a `bool` and nothing else, so `if !closed { t.Fatal() }`, `assert.True(t, cart.Empty())` and `Expect(open).To(BeFalse())` compare with an exact value, and count as one. What stays weak is the second result that only says that something is there (`_, ok := cache.Get(k)`), when it must be true. A flag of a test table (`!tt.wantErr && err != nil`) is no longer taken for the check: the error is.

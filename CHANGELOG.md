@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.9.3] — 2026-12-28 — Go sets from other files, and a crash fixed
+
+[Release notes](docs/releases/v1.9.3.md). Merged through PR #101.
+
 ### Fixed
 
 - **A Go set written in another file was read as any other map.** The type of the map is now followed through a variable, a field, what a function or a method returns, and a named type, in the file, in its package and in the project's own packages. A name declared in more than one way counts as a set only when every declaration is one; the packages of other modules are not read.

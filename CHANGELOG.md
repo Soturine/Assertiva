@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Go set of a library was read as any other map.** `seen := sets.New(names...)` is now a set when the library is in the project's `vendor` folder, or is one of four whose declarations are known: `k8s.io/apimachinery/pkg/util/sets`, `k8s.io/utils/set`, `github.com/minio/minio-go/v7/pkg/set` and `Keyify` of `github.com/samber/lo`. The modules installed in the computer are not read, so that a project gets the same answer everywhere.
+- An import path with `..` in a Go file never leads the reader out of the project.
+
 ## [1.9.3] — 2026-12-28 — Go sets from other files, and a crash fixed
 
 [Release notes](docs/releases/v1.9.3.md). Merged through PR #101.

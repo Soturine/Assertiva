@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -223,9 +224,62 @@ def test_the_type_of_a_set_is_found_in_the_other_files_of_the_project(tmp_path, 
     assert facts(tmp_path, body, imports, shelf=ELSEWHERE, stock__stock=STOCKED)["TestIt"].oracles == (oracle,)
 
 
-def test_a_set_of_a_package_that_is_not_in_the_project_is_not_known(tmp_path):
-    body = 'func TestIt(t *testing.T) {\n\tseen := sets.New("pen")\n\tif _, ok := seen[name]; !ok {\n\t\tt.Fatal(name)\n\t}\n}\n'
-    assert facts(tmp_path, body, '"k8s.io/apimachinery/pkg/util/sets"')["TestIt"].oracles == ("EXISTENCE",)
+LOOK = "func TestIt(t *testing.T) {\n\t%s\n\tif _, ok := %s; !ok {\n\t\tt.Fatal(name)\n\t}\n}\n"
+KUBERNETES = '"k8s.io/apimachinery/pkg/util/sets"'
+
+
+# The sets of a few well-known libraries are known by the path of their package. Nothing is read outside the project.
+@pytest.mark.parametrize("imports, before, lookup, oracle", [
+    (KUBERNETES, 'seen := sets.New("pen")', "seen[name]", "VALUE"), (KUBERNETES, "seen := sets.New[string]()", "seen[name]", "VALUE"),
+    (KUBERNETES, "seen := sets.Set[string]{}", "seen[name]", "VALUE"), (KUBERNETES, 'seen := sets.NewString("pen")', "seen[name]", "VALUE"),
+    (KUBERNETES, "var seen sets.Int64", "seen[7]", "VALUE"), (KUBERNETES, "seen := sets.StringKeySet(stock)", "seen[name]", "VALUE"),
+    (KUBERNETES, "all := sets.New(names...)\n\tseen := all.Union(others)", "seen[name]", "VALUE"),
+    ("kube " + KUBERNETES, "seen := kube.New(names...)", "seen[name]", "VALUE"), ('"k8s.io/utils/set"', "seen := set.New(names...)", "seen[name]", "VALUE"),
+    ('"github.com/minio/minio-go/v7/pkg/set"', "seen := set.CreateStringSet(names...)", "seen[name]", "VALUE"),
+    ('"github.com/samber/lo"', "seen := lo.Keyify(names)", "seen[name]", "VALUE"),
+    (KUBERNETES, "groups := map[string]sets.Set[string]{}", "groups[name]", "EXISTENCE"), (KUBERNETES, "seen := sets.Unknown()", "seen[name]", "EXISTENCE"),
+    (KUBERNETES, "seen := sets.List(all)", "seen[name]", "EXISTENCE"), ('"github.com/samber/lo"', "seen := lo.KeyBy(names, id)", "seen[name]", "EXISTENCE"),
+    ('"example.org/other/sets"', "seen := sets.New(names...)", "seen[name]", "EXISTENCE"),
+])
+def test_the_sets_of_well_known_libraries(tmp_path, imports, before, lookup, oracle):
+    assert facts(tmp_path, LOOK % (before, lookup), imports)["TestIt"].oracles == (oracle,)
+
+
+def test_a_library_kept_in_the_project_is_read_there(tmp_path):
+    bag = 'package bag\n\nimport "example.org/kinds"\n\ntype Bag struct {\n\tNames kinds.Names\n}\n\nfunc Of(names ...string) kinds.Names { return nil }\n\nfunc Count() map[string]int { return nil }\n'
+    kinds = "package kinds\n\ntype Names map[string]struct{}\n"
+    imports = '"example.org/bag"'
+    for statement, lookup, oracle in (("seen := bag.Of()", "seen[name]", "VALUE"), ("b := bag.Bag{}", "b.Names[name]", "VALUE"), ("seen := bag.Count()", "seen[name]", "EXISTENCE")):
+        assert facts(tmp_path, LOOK % (statement, lookup), imports)["TestIt"].oracles == ("EXISTENCE",)
+        for name, text in (("bag", bag), ("kinds", kinds)):
+            folder = tmp_path / "vendor" / "example.org" / name
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{name}.go").write_text(text, encoding="utf-8")
+        assert facts(tmp_path, LOOK % (statement, lookup), imports)["TestIt"].oracles == (oracle,)
+        shutil.rmtree(tmp_path / "vendor")
+
+
+def test_what_the_project_keeps_of_a_library_comes_before_what_is_known_of_it(tmp_path):
+    folder = tmp_path / "vendor" / "k8s.io" / "apimachinery" / "pkg" / "util" / "sets"
+    folder.mkdir(parents=True)
+    (folder / "sets.go").write_text("package sets\n\nfunc New(names ...string) map[string]int { return nil }\n", encoding="utf-8")
+    assert facts(tmp_path, LOOK % ("seen := sets.New()", "seen[name]"), KUBERNETES)["TestIt"].oracles == ("EXISTENCE",)
+
+
+def test_a_library_is_looked_for_in_the_module_that_uses_it_and_never_outside_the_project(tmp_path):
+    code = "package kinds\n\ntype Names map[string]struct{}\n"
+    root = tmp_path / "project"
+    for folder in (root / "tools" / "vendor" / "example.org" / "kinds", tmp_path / "secret"):
+        folder.mkdir(parents=True)
+        (folder / "kinds.go").write_text(code, encoding="utf-8")
+    (root / "tools" / "go.mod").write_text("module example.com/tools\n", encoding="utf-8")
+    test = 'package tools\n\nimport (\n\t"testing"\n\n\t"example.org/kinds"\n)\n\n' + LOOK % ("var seen kinds.Names", "seen[name]")
+    (root / "tools" / "names_test.go").write_text(test, encoding="utf-8")
+    facts(root, LOOK % ("var seen kinds.Names", "seen[name]"), '"example.org/kinds"')
+    assert {f.path: f.oracles for f in go_facts(root)} == {"shop_test.go": ("EXISTENCE",), "tools/names_test.go": ("VALUE",)}
+    for path in ("../../secret", "../secret", "example.com/shop/../secret", str(tmp_path / "secret").replace("\\", "/")):
+        facts(root, LOOK % ("var seen kinds.Names", "seen[name]"), f'kinds "{path}"')
+        assert {f.path: f.oracles for f in go_facts(root)}["shop_test.go"] == ("EXISTENCE",)
 
 
 def test_types_that_name_each_other_and_a_file_that_does_not_close_end_the_search(tmp_path):

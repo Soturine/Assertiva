@@ -101,6 +101,8 @@ def owner(found: list[Module], rel: str) -> Module | None:
 
 def folder_of(found: list[Module], package: str) -> str | None:
     """The project folder of an import path, through the most specific module."""
+    if ".." in package.split("/"):
+        return None  # not an import path, and it would lead out of the project
     places = [(len(m.path), f) for m in found if (f := m.folder_of(package)) is not None]
     return max(places)[1] if places else None
 

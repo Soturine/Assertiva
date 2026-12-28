@@ -14,8 +14,8 @@ from pathlib import Path, PurePosixPath
 
 from assertiva.effectiveness import TestFacts
 
-from .go_project import folder_of, ignored, is_test_name, modules
-from .go_sets import Sets
+from .go_project import folder_of, ignored, is_test_name, modules, owner
+from .go_sets import LIBRARIES, Sets, known
 from .lexical import BRACKETS, Check, Source, between, blank, inside, outermost, pair
 
 LIMITS = [
@@ -191,7 +191,7 @@ def _imports(raw: str) -> dict[str, str]:
     return out
 
 
-def _file(rel: str, raw: str) -> _File:
+def _file(rel: str, raw: str, checks: bool = True) -> _File:
     source = _read(raw)
     functions = []
     for match in _DECLARED.finditer(source.code):
@@ -202,7 +202,7 @@ def _file(rel: str, raw: str) -> _File:
             receiver = (match["recv"] or "").split()
             kind = re.sub(r"\[.*", "", receiver[-1].lstrip("*")) if receiver else ""
             functions.append(_Function(match["name"], match.start(), (opens, closes), body, kind, receiver[0] if len(receiver) > 1 else ""))
-    return _File(rel, source, _imports(raw), functions, _blocks(source))
+    return _File(rel, source, _imports(raw), functions, _blocks(source) if checks else [])
 
 
 def _text(source: Source, start: int, end: int) -> str:
@@ -548,8 +548,9 @@ class _Project:
         self.modules = modules(root)
         self.packages: dict[str, _Package] = {}
         self.outside: dict[str, set[tuple[str, str]]] = {}
-        self.sources: dict[str, list[_File]] = {}
-        self.sets = Sets(self.files, lambda path: folder_of(self.modules, path))
+        self.texts: dict[str, dict[str, str]] = {}  # folder -> file -> text
+        self.sources: dict[str, _File] = {}
+        self.sets = Sets(self.files, self.place)
 
     def package(self, folder: str) -> _Package:
         """The files of a folder that can hold tests or their helpers, with what each checks."""
@@ -566,13 +567,30 @@ class _Project:
         found.checking = self._checking(found)
         return found
 
-    def files(self, folder: str) -> list[_File]:
-        """Every Go file of a folder, read when a type is looked for."""
-        if folder not in self.sources:
-            known = {f.rel: f for f in self.packages[folder].files} if folder in self.packages else {}
-            paths = [(p, p.relative_to(self.root).as_posix()) for p in sorted((self.root / folder).glob("*.go"))]
-            self.sources[folder] = [known.get(rel) or _file(rel, p.read_text(encoding="utf-8", errors="replace")) for p, rel in paths]
-        return self.sources[folder]
+    def files(self, folder: str, word: str) -> list[_File]:
+        """The Go files of a folder that have a word, read when a type is looked for; the others cannot declare it."""
+        if folder not in self.texts:
+            self.texts[folder] = {f"{folder}/declared.go": LIBRARIES[folder]} if folder in LIBRARIES else {
+                p.relative_to(self.root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted((self.root / folder).glob("*.go"))}
+            self.sources.update((f.rel, f) for f in (self.packages[folder].files if folder in self.packages else ()))
+        out = []
+        for rel, raw in self.texts[folder].items():
+            if word in raw:
+                if rel not in self.sources:
+                    self.sources[rel] = _file(rel, raw, checks=False)
+                out.append(self.sources[rel])
+        return out
+
+    def place(self, file: _File, path: str) -> str | None:
+        """Where the package that a file imports is: in the project, in the `vendor` of its module, or among the known ones."""
+        if (folder := folder_of(self.modules, path)) is not None:
+            return folder
+        module = owner(self.modules, file.rel)
+        for base in dict.fromkeys((module.folder if module else "", "")):
+            folder = "/".join(filter(None, (base, "vendor", path)))
+            if ".." not in path.split("/") and (self.root / folder).is_dir() and (self.root / folder).resolve().is_relative_to(self.root.resolve()):
+                return folder
+        return known(path)
 
     def _checking(self, package: _Package) -> set[str]:
         direct, callers = set(), {}

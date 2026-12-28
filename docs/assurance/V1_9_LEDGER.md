@@ -210,3 +210,20 @@ Calibration: etcd `f85a0b3`, prometheus `af9983c`, containerd `fe1c32d` and helm
 `505531a`, docker/cli `ede7277`, traefik `b66bd2d`, hugo `a6bbad4`, grpc-go `698819a`, kustomize `5fcaa5b`, opa `229de47`, serf
 `de09668` and thanos `2c2b49a`. The labels are by the author of the rule. docker/cli also showed that a comparison of
 `gotest.tools` ended the reader; the 1.9.2 side of the table was measured with that one line corrected.
+
+### Go sets of a library, after 1.9.3
+
+A library is read in the `vendor` folder of the module that uses it. Without one, four packages are known by what they declare,
+checked in their sources: `sets` of k8s.io/apimachinery, `set` of k8s.io/utils, `set` of minio-go v7 and `Keyify` of samber/lo.
+What the project keeps comes first. The cache of modules of the computer is not read, by decision: the same project would get
+another answer in another computer. A set of any other library, not vendored, stays weak.
+
+| | Result |
+| --- | --- |
+| checks that changed in the projects already used and in four new ones for calibration (27,100 tests) | none |
+| blind labels on nine new projects that use these libraries (13,647 tests), every map lookup of the 1.9.3 reader that the script found | 288 of 288 agree: 283 are not sets and 5 are |
+| checks that changed in those nine | 5, the ones labelled as sets, with `vendor` and also without it |
+
+Calibration: controller-runtime `b9db1f1`, external-dns `9b2e5cb`, karpenter `9b8f1e8` and machine-config-operator `8dbf77f5`.
+Blind: cluster-api `4c5596e`, knative/serving `603bfcc`, cluster-version-operator `6758ea6`, kueue `423cdde`, ingress-gce
+`c54c06e`, minikube `5894ecc`, autoscaler `02f07cc`, istio `0e1b201` and hive `3245d3a0`. The labels are by the author of the rule.

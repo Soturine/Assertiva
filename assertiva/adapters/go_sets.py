@@ -4,6 +4,9 @@ In a set (`map[string]struct{}`) there is nothing but the members, and a map of 
 due; in any other map there was a value to look at. The type of the map is found as a reader would find it, through the
 variable, the field or the function it comes from, in the file, in its package and in the project's own packages. A name
 declared in more than one way counts only when every declaration says the same. What is not found is not a set.
+
+A library is read where the project keeps it (`vendor`); a few well-known ones are known by what they declare. The modules
+installed in the computer are not read: the same project would then get another answer in another computer.
 """
 
 from __future__ import annotations
@@ -28,9 +31,31 @@ _STEPS = 8  # from a variable to the function it comes from, to the type that fu
 _Type = tuple["_File", int]  # where a type is written
 
 
+def _sets_of(name: str, key: str, *functions: str) -> str:
+    """The declarations of a type of set: its functions, and the methods that give another."""
+    methods = ("Insert", "Delete", "Clear", "Clone", "Difference", "SymmetricDifference", "Union", "Intersection")
+    return "\n".join([f"type {name} map[{key}]Empty", *(f"func {f}() {name} {{}}" for f in functions), *(f"func (s {name}) {m}() {name} {{}}" for m in methods)])
+
+
+_KNOWN = "known:"  # where the declarations below are, instead of a folder
+LIBRARIES = {_KNOWN + path: f"package {path.rpartition('/')[2]}\n\ntype Empty struct{{}}\n\n{text}\n" for path, text in {
+    "k8s.io/apimachinery/pkg/util/sets": "\n".join([
+        _sets_of("Set", "T", "New", "KeySet", "Insert"),
+        *(_sets_of(kind, kind.lower(), f"New{kind}", f"{kind}KeySet") for kind in ("String", "Int", "Int32", "Int64", "Byte"))]),
+    "k8s.io/utils/set": _sets_of("Set", "E", "New", "KeySet"),
+    "github.com/minio/minio-go/v7/pkg/set": "\n".join([
+        _sets_of("Set", "T", "New", "Create", "Copy"), _sets_of("StringSet", "string", "NewStringSet", "CreateStringSet", "CopyStringSet")]),
+    "github.com/samber/lo": "func Keyify() map[T]struct{} {}",
+}.items()}
+
+
+def known(path: str) -> str | None:
+    return _KNOWN + path if _KNOWN + path in LIBRARIES else None
+
+
 class Sets:
-    def __init__(self, files: Callable[[str], list[_File]], folder: Callable[[str], str | None]):
-        self.files, self.folder = files, folder  # the files of a folder; the project's folder of an import path
+    def __init__(self, files: Callable[[str, str], list[_File]], folder: Callable[[_File, str], str | None]):
+        self.files, self.folder = files, folder  # the files of a folder that have a word; the folder of what a file imports
 
     def member(self, file: _File, at: int) -> bool:
         """Whether the lookup written at ``at`` asks if something belongs."""
@@ -72,11 +97,11 @@ class Sets:
     def _types(self, file: _File, name: str) -> list[_Type]:
         """Where the type of a name is written, in this package or in the one it is taken from."""
         owner, _, name = name.rpartition(".")
-        return self._declared(file, owner, rf"type[ \t]+{name}(?:\[[^\n]*?\])?[ \t]*=?[ \t]*{_TYPE}", "type", rf"{name}(?:\[[^\n]*?\])?[ \t]*=?[ \t]*{_TYPE}")
+        return self._declared(file, owner, name, rf"type[ \t]+{name}(?:\[[^\n]*?\])?[ \t]*=?[ \t]*{_TYPE}", "type", rf"{name}(?:\[[^\n]*?\])?[ \t]*=?[ \t]*{_TYPE}")
 
-    def _declared(self, file: _File, owner: str, alone: str, word: str, grouped: str) -> list[_Type]:
+    def _declared(self, file: _File, owner: str, name: str, alone: str, word: str, grouped: str) -> list[_Type]:
         """The declarations of a package, alone or in a group (`var ( … )`); those of the same file come first."""
-        for files in [[file], self._package(file)] if not owner else [self._imported(file, owner)]:
+        for files in [[file], self._package(file, name)] if not owner else [self._imported(file, owner, name)]:
             out = []
             for other in files:
                 code = other.source.code
@@ -88,17 +113,17 @@ class Sets:
                 return out
         return []
 
-    def _package(self, file: _File) -> list[_File]:
+    def _package(self, file: _File, name: str) -> list[_File]:
         parent = str(PurePosixPath(file.rel).parent)
-        return self.files("" if parent == "." else parent)
+        return self.files("" if parent == "." else parent, name)
 
-    def _imported(self, file: _File, owner: str) -> list[_File]:
-        folder = self.folder(file.imports[owner]) if owner in file.imports else None
-        return [f for f in self.files(folder) if not f.rel.endswith("_test.go")] if folder is not None else []
+    def _imported(self, file: _File, owner: str, name: str) -> list[_File]:
+        folder = self.folder(file, file.imports[owner]) if owner in file.imports else None
+        return [f for f in self.files(folder, name) if not f.rel.endswith("_test.go")] if folder is not None else []
 
-    def _around(self, file: _File) -> list[list[_File]]:
+    def _around(self, file: _File, name: str) -> list[list[_File]]:
         """Where a field or a method can be declared, from the nearest: the package, then the project's packages it uses."""
-        return [self._package(file), [f for name in file.imports for f in self._imported(file, name)]]
+        return [self._package(file, name), [f for owner in file.imports for f in self._imported(file, owner, name)]]
 
     # --- where a value gets its type ---
 
@@ -126,7 +151,7 @@ class Sets:
 
     def _global(self, file: _File, owner: str, name: str, steps: int) -> list[_Type]:
         out = []
-        for other, at in self._declared(file, owner, rf"var[ \t]+{name}[ \t]+(?==|{_TYPE})", "var", rf"{name}[ \t]+(?==|{_TYPE})"):
+        for other, at in self._declared(file, owner, name, rf"var[ \t]+{name}[ \t]+(?==|{_TYPE})", "var", rf"{name}[ \t]+(?==|{_TYPE})"):
             value = re.compile(r"=[ \t]*").match(other.source.code, at)
             found = self._value(other, value.end(), 0, steps) if value else [(other, at)]
             if not found:
@@ -140,7 +165,7 @@ class Sets:
         here = [m.end() for m in written.finditer(file.source.code)]
         if here:
             return [(file, next((at for at in reversed(here) if at < before), here[0]))]
-        for files in self._around(file):
+        for files in self._around(file, name):
             if out := [(f, m.end()) for f in files for m in written.finditer(f.source.code) if ":" not in m.group()]:
                 return out
         return []
@@ -178,9 +203,9 @@ class Sets:
         """What a function, or every method of that name, returns in that position; or the type of a conversion."""
         owner, _, last = name.rpartition(".")
         if owner and not self._is_package(file, owner, before):
-            found = next((found for files in self._around(file) if (found := [(f, g) for f in files for g in f.functions if g.name == last and g.receiver])), [])
+            found = next((found for files in self._around(file, last) if (found := [(f, g) for f in files for g in f.functions if g.name == last and g.receiver])), [])
         else:
-            found = [(f, g) for f in (self._imported(file, owner) if owner else self._package(file)) for g in f.functions if g.name == last and not g.receiver]
+            found = [(f, g) for f in (self._imported(file, owner, last) if owner else self._package(file, last)) for g in f.functions if g.name == last and not g.receiver]
             if not found:
                 return self._types(file, name) if place == 0 else []
         out = [_result(f, g, place) for f, g in found]

@@ -784,6 +784,25 @@
         "note": {"type": "string"}
       }
     },
+    "go_deep": {
+      "type": "array",
+      "description": "Go tests run with the race detector and fuzz targets, on request (`audit --execute --race --fuzz`), in a disposable copy.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "status", "detail"],
+        "properties": {
+          "kind": {"enum": ["race", "fuzz"]},
+          "tool": {"type": "string"},
+          "status": {"type": "string"},
+          "detail": {"type": "string"},
+          "commands": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+          "found": {"type": "array", "items": {"type": "object"}},
+          "targets": {"type": "array", "items": {"type": "object", "required": ["target", "status"]}},
+          "tests": {"type": "object"},
+          "limitations": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
     "declared_checks": {
       "type": "array",
       "description": "Discovered checks reproduced on request (`audit --run-check`) in a disposable copy.",

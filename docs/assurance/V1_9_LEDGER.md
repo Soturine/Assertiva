@@ -158,10 +158,10 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 | Runners for Dart/Flutter, Swift, Elixir, Scala, Pest and Minitest | added after 1.9.4, see the end | — |
 | Mutation for C++, Ruby, Scala, Swift, Dart and Elixir | DEFERRED | a project with the tool installed; the reports of the Stryker family are imported. `mutant`, the one for Ruby, has a commercial licence |
 | What C++, PHP and Ruby tests check | corrected after 1.9.4, see the end | — |
-| Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
+| Change-based selection in .NET and Rust | added after 1.9.4, see the end | — |
 | Go booleans read as truthiness | corrected after 1.9.0, see below | sets corrected after 1.9.1, see the end |
 | Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
-| `go test -race` and `-fuzz` run by the engine | left to the agent | feedback that the agent's run was not enough |
+| `go test -race` and `-fuzz` run by the engine | added after 1.9.4, see the end | — |
 
 ## Go booleans, after 1.9.0
 
@@ -293,3 +293,17 @@ containers without network.
 Not covered: C and C++ (what a test program compiles is known only after CMake configures, and CTest names programs, not files: the
 full suite runs), F# and Visual Basic, Rust features other than the default ones, and the other stacks. A framework of PHP that is not
 in the list of the reader is treated as a plain project.
+
+## The race detector and fuzzing of Go, after 1.9.4
+
+Go 1.27.5 on Linux, in containers without network.
+
+| ID | What was checked | How | Result |
+| --- | --- | --- | --- |
+| T-01 | a race the tests do not notice, and an input nobody wrote | `tests/fixtures/go-edge/races` and `fuzzes`: a counter without its lock, whose tests pass; a cut at eight bytes with one long seed | the race is named by its line and by the one test that shows it; the short input is found, kept, and given with the command that repeats it |
+| T-02 | `--race` against `go test -race` by hand | `uuid`, `toml`, `golang-lru`, `atomic`, `go-toml`: 6,275 results. `websocket`: 80, of which 2 need the network | the same results and no race, in both |
+| T-03 | a lock removed on purpose | `Add` of `golang-lru/expirable` | found, in the lines that use the list without the lock. The same access can be reported many times by Go (68 here): each pair of places counts once |
+| T-04 | `--fuzz` on real targets | all the targets of `uuid`, `toml`, `goldmark`, `go-toml` and `compress` (33) | every target found and run by itself; none broke. In `compress` some targets spend all of a short time on the inputs they already have, and Go calls that a pass: the engine said so too, and now says UNKNOWN |
+| T-05 | where it cannot run | no cgo, no C compiler | BLOCKED, with the reason |
+
+Not covered: Windows and macOS for the race detector, and a race or fuzz stage in `improve`.

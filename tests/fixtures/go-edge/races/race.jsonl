@@ -1,0 +1,73 @@
+{"Time":"2026-12-29T08:22:30.756450624Z","Action":"start","Package":"example.com/races"}
+{"Time":"2026-12-29T08:22:30.772033046Z","Action":"run","Package":"example.com/races","Test":"TestOne"}
+{"Time":"2026-12-29T08:22:30.772101951Z","Action":"output","Package":"example.com/races","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.772141454Z","Action":"output","Package":"example.com/races","Test":"TestOne","Output":"--- PASS: TestOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.772247961Z","Action":"pass","Package":"example.com/races","Test":"TestOne","Elapsed":0}
+{"Time":"2026-12-29T08:22:30.772270563Z","Action":"run","Package":"example.com/races","Test":"TestMany"}
+{"Time":"2026-12-29T08:22:30.772274963Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"=== RUN   TestMany\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.773287436Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"==================\n"}
+{"Time":"2026-12-29T08:22:30.773300437Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-29T08:22:30.773303037Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Read at 0x00c00019e1e8 by goroutine 11:\n"}
+{"Time":"2026-12-29T08:22:30.773305537Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.(*Counter).Add()\n"}
+{"Time":"2026-12-29T08:22:30.773307538Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x.go:12 +0x39\n"}
+{"Time":"2026-12-29T08:22:30.773309438Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.TestMany.func1()\n"}
+{"Time":"2026-12-29T08:22:30.773311238Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x_test.go:21 +0xe\n"}
+{"Time":"2026-12-29T08:22:30.773313038Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.773315538Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Previous write at 0x00c00019e1e8 by goroutine 10:\n"}
+{"Time":"2026-12-29T08:22:30.773318538Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.(*Counter).Add()\n"}
+{"Time":"2026-12-29T08:22:30.773320538Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x.go:12 +0x51\n"}
+{"Time":"2026-12-29T08:22:30.773322339Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.TestMany.func1()\n"}
+{"Time":"2026-12-29T08:22:30.773324139Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x_test.go:21 +0xe\n"}
+{"Time":"2026-12-29T08:22:30.773325839Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.773327639Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-29T08:22:30.773329339Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  sync.(*WaitGroup).Go()\n"}
+{"Time":"2026-12-29T08:22:30.773331239Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/sync/waitgroup.go:238 +0x72\n"}
+{"Time":"2026-12-29T08:22:30.773333039Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-29T08:22:30.773334839Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2195 +0x21c\n"}
+{"Time":"2026-12-29T08:22:30.77333664Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-29T08:22:30.77333854Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2260 +0x38\n"}
+{"Time":"2026-12-29T08:22:30.77334014Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.77334194Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Goroutine 10 (finished) created at:\n"}
+{"Time":"2026-12-29T08:22:30.77334614Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  sync.(*WaitGroup).Go()\n"}
+{"Time":"2026-12-29T08:22:30.77334834Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/sync/waitgroup.go:238 +0x72\n"}
+{"Time":"2026-12-29T08:22:30.773351741Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-29T08:22:30.773353841Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2195 +0x21c\n"}
+{"Time":"2026-12-29T08:22:30.773355641Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-29T08:22:30.773357441Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2260 +0x38\n"}
+{"Time":"2026-12-29T08:22:30.773368642Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"==================\n"}
+{"Time":"2026-12-29T08:22:30.773381643Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"==================\n"}
+{"Time":"2026-12-29T08:22:30.773383943Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-29T08:22:30.773385843Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Write at 0x00c00019e1e8 by goroutine 12:\n"}
+{"Time":"2026-12-29T08:22:30.773387843Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.(*Counter).Add()\n"}
+{"Time":"2026-12-29T08:22:30.773389643Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x.go:12 +0x51\n"}
+{"Time":"2026-12-29T08:22:30.773391444Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.TestMany.func1()\n"}
+{"Time":"2026-12-29T08:22:30.773393544Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x_test.go:21 +0xe\n"}
+{"Time":"2026-12-29T08:22:30.773397344Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.773399244Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Previous write at 0x00c00019e1e8 by goroutine 11:\n"}
+{"Time":"2026-12-29T08:22:30.773401144Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.(*Counter).Add()\n"}
+{"Time":"2026-12-29T08:22:30.773402944Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x.go:12 +0x51\n"}
+{"Time":"2026-12-29T08:22:30.773405245Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  example.com/races.TestMany.func1()\n"}
+{"Time":"2026-12-29T08:22:30.773407045Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      {ROOT}/x_test.go:21 +0xe\n"}
+{"Time":"2026-12-29T08:22:30.773408945Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.773410745Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-29T08:22:30.773412545Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  sync.(*WaitGroup).Go()\n"}
+{"Time":"2026-12-29T08:22:30.773414345Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/sync/waitgroup.go:238 +0x72\n"}
+{"Time":"2026-12-29T08:22:30.773416145Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-29T08:22:30.773418045Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2195 +0x21c\n"}
+{"Time":"2026-12-29T08:22:30.773419846Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-29T08:22:30.773421646Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2260 +0x38\n"}
+{"Time":"2026-12-29T08:22:30.773424346Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"\n"}
+{"Time":"2026-12-29T08:22:30.773426946Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"Goroutine 11 (finished) created at:\n"}
+{"Time":"2026-12-29T08:22:30.773428846Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  sync.(*WaitGroup).Go()\n"}
+{"Time":"2026-12-29T08:22:30.773430746Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/sync/waitgroup.go:238 +0x72\n"}
+{"Time":"2026-12-29T08:22:30.773432547Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-29T08:22:30.773434447Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2195 +0x21c\n"}
+{"Time":"2026-12-29T08:22:30.773437047Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-29T08:22:30.773438947Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"      /usr/local/go/src/testing/testing.go:2260 +0x38\n"}
+{"Time":"2026-12-29T08:22:30.773441347Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"==================\n"}
+{"Time":"2026-12-29T08:22:30.773526953Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"    testing.go:1867: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-29T08:22:30.773545255Z","Action":"output","Package":"example.com/races","Test":"TestMany","Output":"--- FAIL: TestMany (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.773575057Z","Action":"fail","Package":"example.com/races","Test":"TestMany","Elapsed":0}
+{"Time":"2026-12-29T08:22:30.773600859Z","Action":"output","Package":"example.com/races","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.773848276Z","Action":"output","Package":"example.com/races","Output":"FAIL\texample.com/races\t0.017s\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:30.773869078Z","Action":"fail","Package":"example.com/races","Elapsed":0.017}

@@ -55,7 +55,7 @@ def _emit(payload: dict, output: str, lines: list[str]) -> None:
         print("\n".join(lines))
 
 
-_MEASUREMENT = ("execute", "changed_since", "coverage_report", "mutation_report", "junit_xml", "run_check", "accessibility_report", "contract")
+_MEASUREMENT = ("execute", "changed_since", "coverage_report", "mutation_report", "junit_xml", "run_check", "accessibility_report", "contract", "race", "fuzz")
 
 
 def _identity(args: argparse.Namespace) -> int:
@@ -124,6 +124,15 @@ def _audit(args: argparse.Namespace) -> int:
         raise UsageError(str(exc)) from exc
     if not mutation_policy.is_default() and not args.mutate:
         raise UsageError("the mutation execution options shape a --mutate run; name the files to mutate with --mutate")
+    if (args.race or args.fuzz) and not args.execute:
+        raise UsageError("--race and --fuzz run the project's tests; add --execute")
+    if args.fuzz:
+        from .adapters.go_deep import fuzz_seconds
+
+        try:
+            fuzz_seconds(args.fuzz)
+        except ValueError as exc:
+            raise UsageError(str(exc)) from exc
     directory = _report_dir(root, args.report_dir)
     if args.assessment:
         if args.fail_on:
@@ -136,7 +145,7 @@ def _audit(args: argparse.Namespace) -> int:
                        ci_runs=args.ci_run or [], provision=args.provision,
                        run_checks=args.run_check or [], mutation_targets=args.mutate or [],
                        mutation_tool=args.mutation_tool, mutation_tests=args.mutate_tests or [],
-                       dependencies=args.dependencies, mutation_policy=mutation_policy)
+                       dependencies=args.dependencies, mutation_policy=mutation_policy, race=args.race, fuzz=args.fuzz)
     report["provenance"]["trace"] = str(process.TRACE_PATH) if process.TRACE_PATH else None
     previous = directory / "audit.json"
     if previous.is_file():  # selective invalidation: which earlier traceability still rests on the same bytes
@@ -350,6 +359,9 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--execute", action="store_true", help="also run the tests natively, in an isolated copy")
     audit.add_argument("--changed-since", metavar="REV", help="select tests impacted by changes since REV (widened when impact is not proven); "
                                                               "with --execute, only the selected set runs")
+    audit.add_argument("--race", action="store_true", help="with --execute, run the Go tests once more with the race detector (it needs cgo and a C compiler)")
+    audit.add_argument("--fuzz", nargs="?", const="10s", metavar="TIME",
+                       help="with --execute, fuzz each Go fuzz target for TIME (10s by default; 1m30s, or 1000x for a number of runs)")
     audit.add_argument("--mutation-report", action="append", help="existing mutation-tool report to ingest (repeatable)")
     audit.add_argument("--mutate", action="append", metavar="FILE",
                        help="with --execute: run the project's native mutation tool on FILE in a disposable copy (repeatable; "

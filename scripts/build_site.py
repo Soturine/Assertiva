@@ -213,7 +213,7 @@ _ROW_PT = {  # rows whose README wording is not just names; a new row shows in E
     "Mutation in C# (Stryker.NET), Rust (cargo-mutants) and PHP (Infection), run by the engine": "Mutação em C# (Stryker.NET), Rust (cargo-mutants) e PHP (Infection), rodada pelo motor",
     "JUnit XML, TRX, CTRF, Allure, mutation reports, coverage reports, Pact, axe-core": "JUnit XML, TRX, CTRF, Allure, relatórios de mutação e de cobertura, Pact e axe-core",
     "CI providers (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit, package scripts": "CI (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit e scripts do package.json",
-    "Go: go test in every module, tests read, change-based selection, Gremlins, preparation with consent": "Go: go test em cada módulo, leitura dos testes, seleção por mudança, Gremlins e preparação com consentimento",
+    "Go: go test in every module, tests read, change-based selection, race detector and fuzzing on request, Gremlins, preparation with consent": "Go: go test em cada módulo, leitura dos testes, seleção por mudança, detector de corridas e fuzzing quando pedidos, Gremlins e preparação com consentimento",
     ".NET: dotnet test (xUnit, NUnit, MSTest), C# tests read, change-based selection by test project, TRX imported": ".NET: dotnet test (xUnit, NUnit e MSTest), leitura dos testes C#, seleção por mudança por projeto de teste e importação de TRX",
     "Rust: cargo test, tests read, change-based selection by package": "Rust: cargo test, leitura dos testes e seleção por mudança por pacote",
     "C and C++ (CTest), PHP (PHPUnit), Ruby (RSpec), and what their tests check": "C e C++ (CTest), PHP (PHPUnit) e Ruby (RSpec), e o que os testes deles verificam",

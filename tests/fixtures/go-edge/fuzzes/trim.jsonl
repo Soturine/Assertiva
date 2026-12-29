@@ -1,0 +1,41 @@
+{"Time":"2026-12-29T08:22:38.451900071Z","Action":"start","Package":"example.com/fuzzes/trim"}
+{"Time":"2026-12-29T08:22:38.454508348Z","Action":"run","Package":"example.com/fuzzes/trim","Test":"FuzzShort"}
+{"Time":"2026-12-29T08:22:38.454567852Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"=== RUN   FuzzShort\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:38.45557962Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"fuzz: elapsed: 0s, gathering baseline coverage: 0/1 completed\n"}
+{"Time":"2026-12-29T08:22:38.485074112Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"fuzz: elapsed: 0s, gathering baseline coverage: 1/1 completed, now fuzzing with 12 workers\n"}
+{"Time":"2026-12-29T08:22:38.514423094Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"fuzz: minimizing 46-byte failing input file\n"}
+{"Time":"2026-12-29T08:22:38.519706751Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"fuzz: elapsed: 0s, minimizing\n"}
+{"Time":"2026-12-29T08:22:38.51983956Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"--- FAIL: FuzzShort (0.07s)\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:38.519882163Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"    --- FAIL: FuzzShort (0.00s)\n"}
+{"Time":"2026-12-29T08:22:38.519887864Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"        testing.go:2078: panic: runtime error: slice bounds out of range [:8] with length 1\n"}
+{"Time":"2026-12-29T08:22:38.519892964Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            goroutine 73 [running]:\n"}
+{"Time":"2026-12-29T08:22:38.519896364Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            runtime/debug.Stack()\n"}
+{"Time":"2026-12-29T08:22:38.519900664Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/runtime/debug/stack.go:26 +0x9b\n"}
+{"Time":"2026-12-29T08:22:38.519905065Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            testing.tRunner.func1()\n"}
+{"Time":"2026-12-29T08:22:38.519908765Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/testing/testing.go:2078 +0x1b0\n"}
+{"Time":"2026-12-29T08:22:38.519913465Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            panic({0x859848?, 0x1016e5f361b0?})\n"}
+{"Time":"2026-12-29T08:22:38.519917366Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-29T08:22:38.519922066Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            example.com/fuzzes/trim.Short(...)\n"}
+{"Time":"2026-12-29T08:22:38.519925766Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t{ROOT}/trim/trim.go:5\n"}
+{"Time":"2026-12-29T08:22:38.519929266Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            example.com/fuzzes/trim.FuzzShort.func1(0x0?, {0x6697e0?, 0x0?})\n"}
+{"Time":"2026-12-29T08:22:38.519937167Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t{ROOT}/trim/trim_test.go:8 +0x70\n"}
+{"Time":"2026-12-29T08:22:38.519941267Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            reflect.Value.call({0x827188?, 0x868990?, 0x13?}, {0x64b398, 0x4}, {0x1016e5e98e40, 0x2, 0x2?})\n"}
+{"Time":"2026-12-29T08:22:38.519945367Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/reflect/value.go:586 +0xed9\n"}
+{"Time":"2026-12-29T08:22:38.519950068Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            reflect.Value.Call({0x827188?, 0x868990?, 0x55d3c8?}, {0x1016e5e98e40?, 0x8651e0?, 0x688071?})\n"}
+{"Time":"2026-12-29T08:22:38.519953168Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/reflect/value.go:369 +0xb9\n"}
+{"Time":"2026-12-29T08:22:38.519956068Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            testing.(*F).Fuzz.func1.1(0x1016ec423208?)\n"}
+{"Time":"2026-12-29T08:22:38.519958968Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/testing/fuzz.go:341 +0x312\n"}
+{"Time":"2026-12-29T08:22:38.519961669Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            testing.tRunner(0x1016ec423208, 0x1016ec426480)\n"}
+{"Time":"2026-12-29T08:22:38.519965069Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/testing/testing.go:2195 +0xea\n"}
+{"Time":"2026-12-29T08:22:38.519969469Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            created by testing.(*F).Fuzz.func1 in goroutine 18\n"}
+{"Time":"2026-12-29T08:22:38.519972469Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \t/usr/local/go/src/testing/fuzz.go:328 +0x678\n"}
+{"Time":"2026-12-29T08:22:38.51997557Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"            \n"}
+{"Time":"2026-12-29T08:22:38.51997837Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"    \n"}
+{"Time":"2026-12-29T08:22:38.51998117Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"    Failing input written to testdata/fuzz/FuzzShort/771e938e4458e983\n"}
+{"Time":"2026-12-29T08:22:38.51998387Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"    To re-run:\n"}
+{"Time":"2026-12-29T08:22:38.51998657Z","Action":"output","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Output":"    go test -run=FuzzShort/771e938e4458e983\n"}
+{"Time":"2026-12-29T08:22:38.519990271Z","Action":"fail","Package":"example.com/fuzzes/trim","Test":"FuzzShort","Elapsed":0.07}
+{"Time":"2026-12-29T08:22:38.520010072Z","Action":"output","Package":"example.com/fuzzes/trim","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:38.520712319Z","Action":"output","Package":"example.com/fuzzes/trim","Output":"exit status 1\n"}
+{"Time":"2026-12-29T08:22:38.520734321Z","Action":"output","Package":"example.com/fuzzes/trim","Output":"FAIL\texample.com/fuzzes/trim\t0.068s\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:38.520740421Z","Action":"fail","Package":"example.com/fuzzes/trim","Elapsed":0.069}

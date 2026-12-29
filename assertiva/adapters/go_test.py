@@ -34,9 +34,9 @@ FORMAT_LIMITS = ["results are the events of `go test -json`: a test and each of 
 FUZZ_SEEDS_ONLY = "fuzz targets ran with their seeds only: no new input was generated"
 NOTHING_RAN = "no test was executed; this is not evidence of a passing suite"
 _ACTIONS = {"pass": Outcome.PASSED, "fail": Outcome.FAILED, "skip": Outcome.SKIPPED}
-_FRAME_LINE = re.compile(r"^(?:=== (?:RUN|PAUSE|CONT|NAME)|\s*--- (?:PASS|FAIL|SKIP|BENCH)|PASS$|FAIL$|FAIL\t|ok  \t|exit status \d+$|coverage: )")
+_FRAME_LINE = re.compile(r"^(?:fuzz: (?:elapsed|minimizing)|=== (?:RUN|PAUSE|CONT|NAME)|\s*--- (?:PASS|FAIL|SKIP|BENCH)|PASS$|FAIL$|FAIL\t|ok  \t|exit status \d+$|coverage: )")
 _SITE = re.compile(r"^(?P<pad>\s*)(?P<file>[\w.-]+\.go):(?P<line>\d+): ", re.M)
-_STACK = re.compile(r"^\t(?P<file>\S.*?\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?\s*$", re.M)
+_STACK = re.compile(r"^ *\t(?P<file>\S.*?\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?\s*$", re.M)
 _PLAIN = re.compile(r"^(?:FAIL|ok  |\?   )\t|^FAIL$|^# |^\S+\.go:\d+")  # what Go before 1.24 writes between the events
 _NEEDS_DOWNLOAD = re.compile(r"module lookup disabled by GOPROXY=off|no required module provides package|missing go\.sum entry|cannot find module providing|"
                              r"cannot query module|dial tcp|toolchain not available|is not in std|requires go\s*>?=?\s*[\d.]+ \(running go|download go[\d.]+")
@@ -46,6 +46,10 @@ _MEASURE = re.compile(r"([\d.]+(?:e[+-]?\d+)?)\s+(\S+/op|MB/s)")
 _CONSTRAINED = re.compile(r"^//go:build ", re.M)
 _NAME_LIMIT = re.compile(r"_(?:windows|linux|darwin|unix|freebsd|netbsd|openbsd|js|wasip1|android|ios|amd64|arm64|386|arm|wasm)_test\.go$")
 _FUNCTION = re.compile(r"^func ((?:Test|Example|Fuzz)\w*)\(", re.M)
+_RACE = re.compile(r"WARNING: DATA RACE\n(?P<what>.*?)(?:^==================$|\Z)", re.M | re.S)
+_ACCESS = re.compile(r"^\s*(?P<kind>(?:Previous )?(?:atomic )?(?:read|write)|(?:Read|Write|Atomic read|Atomic write)) at 0x[0-9a-f]+ by [^\n]*:\n(?P<frames>.*?)(?=^\s*$|\Z)", re.M | re.S | re.I)
+_RACE_FRAME = re.compile(r"^\s+(?P<file>\S.*?\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?\s*$", re.M)
+_NO_RACE_HERE = re.compile(r"-race requires cgo|-race is not supported on|-race is only supported on|C compiler \"[^\"]*\" not found|ThreadSanitizer: (?:unsupported|failed to)[^\n]*")
 _FAILING_INPUT = re.compile(r"Failing input written to (testdata[/\\]fuzz[/\\]\S+)")
 
 
@@ -183,11 +187,30 @@ def _project_path(path: str, root: Path) -> str | None:
         return None
 
 
+def data_races(output: str, root: Path) -> list[dict]:
+    """The races one output reports: the two accesses, each with its kind and the first line of the project that made it."""
+    out = []
+    for race in _RACE.finditer(output):
+        accesses = []
+        for access in _ACCESS.finditer(race["what"]):
+            frames = [(_project_path(f["file"], root), f) for f in _RACE_FRAME.finditer(access["frames"])]
+            own = next((f"{rel}:{f['line']}" for rel, f in frames if rel), None)
+            other = f"{frames[0][1]['file'].replace(chr(92), '/').rsplit('/', 1)[-1]}:{frames[0][1]['line']}" if frames else "?"
+            accesses.append({"access": access["kind"].lower().removeprefix("previous "), "at": own or other, "in_project": bool(own)})
+        if accesses and accesses not in out:
+            out.append(accesses)
+    return out
+
+
+def _race_message(races: list[dict]) -> str:
+    return "\n".join("data race: " + " and ".join(f"{a['access']} at {a['at']}" for a in race) for race in races)
+
+
 def _message(output: str, folder: str | None, root: Path) -> str | None:
     """The failure text of a test: its own lines with the file as the project names it; for a panic, what was raised and
     the project's frames, the place that raised it last."""
     prefix = f"{folder}/" if folder else ""
-    if panic := re.search(r"^\s*(panic: [^\n]*)", output, re.M):
+    if panic := re.search(r"^\s*(?:testing\.go:\d+: )?(panic: [^\n]*)", output, re.M):
         frames = []
         for frame in _STACK.finditer(output[panic.end():]):
             if (rel := _project_path(frame["file"], root)) and f"{rel}:{frame['line']}" not in frames:
@@ -204,6 +227,19 @@ def benchmarks(text: str) -> dict[str, dict[str, float]]:
     return {m["name"]: {"runs": int(m["runs"]), **{unit: float(value) for value, unit in _MEASURE.findall(m["values"])}} for m in _BENCHMARK.finditer(text)}
 
 
+def _add_races(run: RunEvidence, races: list, test: str) -> None:
+    """One entry per pair of places, whichever came first, with every test that showed it."""
+    known = run.metadata.setdefault("races", [])
+    for race in races:
+        pair = {a["at"] for a in race}
+        entry = next((r for r in known if {a["at"] for a in r["accesses"]} == pair), None)
+        if entry is None:
+            entry = {"accesses": race, "tests": []}
+            known.append(entry)
+        if test not in entry["tests"]:
+            entry["tests"].append(test)
+
+
 def _package_run(package: _Package, sources: _Sources, run: RunEvidence, root: Path, whole: bool) -> None:
     """One package's tests and what went wrong around them, added to the run."""
     folder = sources.folder(package.name)
@@ -218,8 +254,10 @@ def _package_run(package: _Package, sources: _Sources, run: RunEvidence, root: P
         outcome = _ACTIONS.get(test["action"], Outcome.ERROR)
         output = "".join(test["output"])
         message = None
+        if races := data_races(output, root):
+            _add_races(run, races, f"{sources.file(package.name, name) or package.name}::{name}")
         if outcome is not Outcome.PASSED:
-            message = _message(output, folder, root)
+            message = _race_message(races) or _message(output, folder, root)
             if message is None and name in parents and outcome is Outcome.FAILED:
                 message = "a subtest failed"
         if test["action"] is None:
@@ -230,6 +268,8 @@ def _package_run(package: _Package, sources: _Sources, run: RunEvidence, root: P
             invocation_id=f"{file or package.name}::{name}", declaration_id=top, materialization_id=top,
             parameters_id=name.partition("/")[2] or None, markers=(f"go:{package.name}",), outcome=outcome, duration_s=test["elapsed"],
             message=message, source_paths=(file,) if file else ()))
+    if races := data_races(everything, root):  # outside every test: in TestMain, or in work a test left behind
+        _add_races(run, races, package.name)
     if package.build is not None:
         detail = " | ".join(line.strip() for line in package.build.splitlines() if line.strip() and not line.startswith("# "))[:600]
         run.collection_errors.append(f"{package.name}: the package did not build: {detail or 'no detail was given'}")
@@ -253,6 +293,8 @@ def _blocked_by(text: str) -> str | None:
     """Why the environment, not the code, stopped a run."""
     if newer := _NEWER_GO.search(text):
         return f"the project needs Go {newer['wanted']} and this machine has {newer['has']}"
+    if race := _NO_RACE_HERE.search(text):
+        return f"the race detector cannot run here: {race.group()} (it needs cgo and a C compiler)"
     if needs := _NEEDS_DOWNLOAD.search(text):
         line = next(li.strip() for li in text.splitlines() if needs.group() in li)
         return f"the module's dependencies are not on this machine: {line[:300]}"
@@ -342,7 +384,8 @@ class GoTestAdapter:
         """The Go tests of a selection; None when it has none, and the suite runs whole."""
         return [s for s in selected if s.partition("::")[0].endswith("_test.go")] or None
 
-    def run(self, root: str | Path, args: list[str] | None = None, coverage: bool = False) -> RunEvidence:
+    def run(self, root: str | Path, args: list[str] | None = None, coverage: bool = False, race: bool = False,
+            commands: list[tuple[Module, list[str], bool]] | None = None) -> RunEvidence:
         root = Path(root)
         refusal = execution_refusal()
         if refusal:
@@ -353,7 +396,9 @@ class GoTestAdapter:
         env = go_environment()
         probe = run_command([go, "env", "GOVERSION"], root, env=env, timeout_s=60)
         found = modules(root)
-        commands = self._commands(root, found, args)
+        commands = commands or self._commands(root, found, args)
+        if race:
+            commands = [(module, ["-race", *arguments], whole) for module, arguments, whole in commands]
         if not commands:
             return self._blocked("none of the selected tests is in a Go module of the project")
         absent = [a for a in args or [] if "::" in a and not self._declares(root, found, a)]
@@ -440,6 +485,12 @@ class GoTestAdapter:
         ran = outcomes - {Outcome.SKIPPED, Outcome.NOT_RUN}
         if re.search(r"(?:^|\s)--?race\b", arguments):
             run.metadata["race"] = True
+            for entry in run.metadata.get("races", []):
+                entry["tests"].sort()
+        if re.search(r"--?fuzz\b", arguments):
+            from .go_deep import progress
+
+            run.metadata["fuzzing"] = progress(text)
         if measured := benchmarks(text):
             run.metadata["benchmarks"] = measured
         if any(i.declaration_id.split("::")[1].startswith("Fuzz") for i in run.invocations) and not re.search(r"--?fuzz\b", arguments):

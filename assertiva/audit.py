@@ -497,6 +497,10 @@ def _mutation_findings(current: StateEvidence) -> list[Finding]:
     return findings
 
 
+RACE_LIMIT = "the race detector sees only what the tests ran together: no report is not proof that there is no race"
+FUZZ_LIMIT = "fuzzing tries inputs for the time it is given: a target that did not break is not proven for the others"
+
+
 def _declared_checks(root: Path, surface, requested, adapters, python: str | None, budget: list, revision: dict,
                      config: ProjectConfig, reusable: list) -> tuple[list[dict], list[Finding], list, list]:
     """Reproduce the discovered checks the caller named, in one disposable copy (never in the project).
@@ -537,6 +541,44 @@ def _declared_checks(root: Path, surface, requested, adapters, python: str | Non
         for path in copies:
             remove_tree(path)
     return results, findings, runs, runs_reported
+
+
+def _go_deep(root: Path, adapters, race: bool, fuzz: str | None, selected: list[str] | None, runs: list) -> tuple[list[dict], list[Finding]]:
+    """The data races and the fuzzing asked for, in a disposable copy of their own."""
+    from .adapters.go_deep import run_fuzz, run_race
+
+    go = next((a for a in adapters if a.adapter_id == "go-test"), None)
+    asked = [kind for kind, wanted in (("race", race), ("fuzz", fuzz)) if wanted]
+    if go is None:
+        return [{"kind": kind, "tool": "go test", "status": StageStatus.NOT_RUN.value, "detail": "the project has no Go module with tests"} for kind in asked], []
+    tests = [s for s in selected if s.partition("::")[0].endswith("_test.go")] if selected is not None else None
+    done, findings = [], []
+    copy = runnable_copy(root, adapters, root)
+    try:
+        for kind in asked:
+            if tests == []:
+                done.append({"kind": kind, "tool": "go test", "status": StageStatus.NOT_RUN.value, "detail": "the change selects no Go test"})
+                continue
+            if kind == "race":
+                failing = {i.invocation_id for run in runs for i in run.invocations if i.outcome in (Outcome.FAILED, Outcome.ERROR)}
+                result = run_race(copy, go.timeout_s, tests, failing)
+            else:
+                result = run_fuzz(copy, go.timeout_s, fuzz, tests)
+            done.append(result.record())
+            if result.found and kind == "race":
+                findings.append(Finding("GO_DATA_RACE", "Two goroutines use the same memory without waiting for each other.",
+                                        {"count": len(result.found), "races": [" and ".join(f"{a['access']} at {a['at']}" for a in r["accesses"]) for r in result.found][:20],
+                                         "tests": sorted({t for r in result.found for t in r["tests"]})[:20],
+                                         "files": sorted({a["at"].rpartition(":")[0] for r in result.found for a in r["accesses"] if a["in_project"]})[:20]}))
+            elif result.found:
+                findings.append(Finding("GO_FUZZ_FAILURE", "Fuzzing found an input that breaks a fuzz target.",
+                                        {"count": len(result.found), "targets": [f["target"] for f in result.found][:20],
+                                         "messages": [(f["message"] or "").splitlines()[0][:300] if f["message"] else "no message" for f in result.found][:20],
+                                         "inputs": {name: text for f in result.found[:20] for name, text in f["inputs"].items()},
+                                         "rerun": [f["rerun"] for f in result.found if f["rerun"]][:20]}))
+    finally:
+        remove_tree(copy)
+    return done, findings
 
 
 @scoped
@@ -581,6 +623,8 @@ def run_audit(
     mutation_tests: list[str] | tuple = (),
     mutation_policy=None,
     dependencies: bool = False,
+    race: bool = False,
+    fuzz: str | None = None,
 ) -> dict:
     root = Path(root).resolve()
     python = resolve_interpreter(python) if python else python  # once, before any child runs elsewhere (AXF-01)
@@ -649,6 +693,10 @@ def run_audit(
             reproduced, declared_findings, reproduced_runs, runs_reported = _declared_checks(
                 root, surface, list(run_checks), adapters, python, current.budget, revision, config, list(current.runs))
         findings.extend(declared_findings)
+        go_deep = []
+        if (race or fuzz) and execute:
+            go_deep, deep_findings = _go_deep(root, adapters, race, fuzz, sorted(selection.selected) if selection is not None and not selection.full else None, current.runs)
+            findings.extend(deep_findings)
         if not current.runs:
             current.runs.extend(reproduced_runs)
         diffs = []  # oasdiff's JUnit report given as test results: contract evidence, never failing tests
@@ -795,6 +843,16 @@ def run_audit(
     report["delivery"] = {"matrix": {"declared": declared, "ci": covered}, "artifact_lineage": lineage}
     report["review_candidates"] = review
     report["declared_checks"] = reproduced
+    report["go_deep"] = go_deep
+    for deep in go_deep:
+        what = "race detector" if deep["kind"] == "race" else "fuzzing"
+        ran = deep["status"] in (StageStatus.PASS.value, StageStatus.FAIL.value)
+        report["claim_boundary"]["observed" if ran else "not_evidenced"].append(f"{what} of Go: {deep['detail']}")
+        report["claim_boundary"]["limitations"] += [li for li in deep.get("limitations", []) if li != deep["detail"] and li not in report["claim_boundary"]["limitations"]]
+        if ran:
+            report["claim_boundary"]["limitations"].append(RACE_LIMIT if deep["kind"] == "race" else FUZZ_LIMIT)
+    if go_deep:
+        report["remaining_unknowns"] = list(report["claim_boundary"]["not_evidenced"])
     report["ci_runs"] = observed_ci
     for run in report["ci_runs"]:
         if not run.get("error"):

@@ -230,7 +230,7 @@ jobs:
       - name: Real tools (Insomnia's CLI is not installed here)
         run: |
           set -o pipefail
-          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py tests/test_go_test.py tests/test_gremlins.py tests/test_polyglot.py | tee "$RUNNER_TEMP/tools.txt"
+          pytest -q -rs -k "not inso" tests/test_api_false_green.py tests/test_busted.py tests/test_go_test.py tests/test_go_deep.py tests/test_gremlins.py tests/test_polyglot.py | tee "$RUNNER_TEMP/tools.txt"
           ! grep -q "SKIPPED" "$RUNNER_TEMP/tools.txt"
 
   stacks:

@@ -1,0 +1,12 @@
+{"Time":"2026-12-29T08:22:38.845528659Z","Action":"start","Package":"example.com/fuzzes/label"}
+{"Time":"2026-12-29T08:22:38.848402353Z","Action":"run","Package":"example.com/fuzzes/label","Test":"FuzzClean"}
+{"Time":"2026-12-29T08:22:38.848482058Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"=== RUN   FuzzClean\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:38.849567931Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"fuzz: elapsed: 0s, gathering baseline coverage: 0/1 completed\n"}
+{"Time":"2026-12-29T08:22:38.891679476Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"fuzz: elapsed: 0s, gathering baseline coverage: 1/1 completed, now fuzzing with 12 workers\n"}
+{"Time":"2026-12-29T08:22:41.846391903Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"fuzz: elapsed: 3s, execs: 627316 (209055/sec), new interesting: 63 (total: 64)\n"}
+{"Time":"2026-12-29T08:22:43.953590165Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"fuzz: elapsed: 5s, execs: 1098119 (223427/sec), new interesting: 69 (total: 70)\n"}
+{"Time":"2026-12-29T08:22:43.95365147Z","Action":"output","Package":"example.com/fuzzes/label","Test":"FuzzClean","Output":"--- PASS: FuzzClean (5.11s)\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:43.953674371Z","Action":"pass","Package":"example.com/fuzzes/label","Test":"FuzzClean","Elapsed":5.11}
+{"Time":"2026-12-29T08:22:43.953703573Z","Action":"output","Package":"example.com/fuzzes/label","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-29T08:22:43.957231321Z","Action":"output","Package":"example.com/fuzzes/label","Output":"ok  \texample.com/fuzzes/label\t5.115s\n"}
+{"Time":"2026-12-29T08:22:43.957269623Z","Action":"pass","Package":"example.com/fuzzes/label","Elapsed":5.116}

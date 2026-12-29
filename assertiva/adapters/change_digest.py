@@ -32,6 +32,8 @@ def normalized(path: str, text: str | None) -> str | None:
             return ast.dump(ast.parse(text), include_attributes=False)
         except (SyntaxError, ValueError):
             return None
+    if suffix == ".rs" and "```" in text:
+        return None  # an example in a comment is a test of its own
     if suffix in _BRACE:
         from .test_facts import _strip_strings_and_comments
 

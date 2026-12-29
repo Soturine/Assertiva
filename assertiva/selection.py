@@ -108,11 +108,13 @@ def select_tests(
     cosmetic: dict[str, str] | None = None,
     dependency_changes: dict[str, list[str]] | None = None,
     declared_map: tuple | list = (),
+    removed: dict[str, list[str]] | None = None,
 ) -> TestSelection:
     """Select tests for ``changes``; ``components`` (a component graph) adds declared cross-component impact.
     ``cosmetic`` changes (same normalized form) select nothing and are recorded; a ``dependency_changes`` file widens
     to its component (or the full suite); ``declared_map`` rules ((changed glob, test globs), from the project) add
-    the tests the project names for a change, and stand in for "unmapped" only for files no adapter relates."""
+    the tests the project names for a change, and stand in for "unmapped" only for files no adapter relates; ``removed``
+    names a file declared before and no longer does: where files are related by name, who used them is not traceable."""
     from fnmatch import fnmatch
 
     selection = TestSelection(revision=revision, base=base, graph_revision=graph.revision, git_revision=graph.git_revision,
@@ -196,6 +198,8 @@ def select_tests(
         if path not in graph.nodes:
             widen(Trigger.UNMAPPED_CHANGE, path, "no adapter relates this file to any test")
             continue
+        if gone := (removed or {}).get(path):
+            widen(Trigger.NO_PROVEN_PATH, path, f"the change removes {', '.join(gone[:4])}; what used it cannot be traced at this revision")
         if path in configuration:
             widen(Trigger.CONFIGURATION, path, "framework, project or build configuration affects every test")
         units = _changed_units(graph, previous_units or {}, change)
@@ -316,6 +320,7 @@ def select_changes(root: str | Path, base: str, must_run: set[str] | frozenset =
     from .config import load_config
 
     previous_units, cosmetic, dependencies = {}, {}, {}
+    removed = _removed_names(Path(root), base, changes, graph, [a for a in impact_adapters(root) if hasattr(a, "names")])
     for change in changes:
         if change.status not in ("M", "A"):
             continue
@@ -340,7 +345,27 @@ def select_changes(root: str | Path, base: str, must_run: set[str] | frozenset =
                     previous_units[change.path] = digests
     return select_tests(graph, changes, revision=graph.revision, base=base, must_run=must_run,
                         components=components if components.components else None, previous_units=previous_units,
-                        cosmetic=cosmetic, dependency_changes=dependencies, declared_map=load_config(root).impact_map)
+                        cosmetic=cosmetic, dependency_changes=dependencies, declared_map=load_config(root).impact_map,
+                        removed=removed)
+
+
+def _removed_names(root: Path, base: str, changes: list[FileChange], graph: ImpactGraph, adapters: list) -> dict[str, list[str]]:
+    """What each changed file declared at ``base`` and no changed file declares now, for the languages related by name."""
+    from .workspace import _git
+
+    before, now = {}, set()
+    for change in changes:
+        if change.path not in graph.nodes or change.status == "D":
+            continue
+        for adapter in adapters:
+            try:
+                now |= adapter.names(change.path, (root / change.path).read_text(encoding="utf-8", errors="replace")) or set()
+            except OSError:
+                pass
+            text = _git(root, "show", f"{base}:./{change.old_path or change.path}") if change.status in ("M", "R") else None
+            if text and (names := adapter.names(change.path, text)):
+                before[change.path] = names
+    return {path: sorted(names - now) for path, names in before.items() if names - now}
 
 
 def prioritize(tests, observations: dict) -> list[dict]:

@@ -180,6 +180,11 @@ class DotnetTestAdapter(NativeRunner):
         out = []
         for unit in units:
             tests = declared(root, unit.folder)
+            files = {test_id.partition("::")[0] for test_id in tests.values()}
+            mine = {a for a in args if "::" not in a and (not unit.folder or a.startswith(unit.folder + "/"))}
+            if mine and files <= mine:  # the whole project: no filter, or a test inherited from a class of another file would be left out
+                out.append(Unit(unit.name, unit.folder, [], unit.data))
+                continue
             names = sorted({full for full, test_id in tests.items() for a in args if a in (test_id, test_id.partition("::")[0]) or a.partition("(")[0] == test_id})
             if names:  # a row of NUnit is part of the full name, so the name alone would miss it
                 chosen = "|".join(f"FullyQualifiedName={n}|FullyQualifiedName~{n}\\(" for n in names)

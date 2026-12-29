@@ -248,7 +248,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends python3 python3-yaml python3-pytest python3-pytest-xdist git ca-certificates \
-            dotnet-sdk-10.0 cargo rustc cmake ninja-build g++ libgtest-dev catch2 doctest-dev php-cli php-xml php-mbstring phpunit php-curl composer unzip ruby ruby-rspec ruby-minitest bundler elixir
+            dotnet-sdk-10.0 curl cargo rustc cmake ninja-build g++ libgtest-dev catch2 doctest-dev php-cli php-xml php-mbstring php-pcov phpunit php-curl composer unzip ruby ruby-rspec ruby-minitest bundler elixir
           elixir --version | tail -1; dotnet --version; cargo --version; cmake --version | head -1; g++ --version | head -1; phpunit --version; rspec --version | head -1
       - uses: actions/checkout@v7
         with:
@@ -261,6 +261,26 @@ jobs:
         run: |
           mkdir /tmp/prepared && cp -r tests/fixtures/stacks/pest /tmp/prepared
           composer install -q --no-interaction --working-dir /tmp/prepared/pest
+      - name: Mutation tools and the packages of their projects
+        run: |
+          curl -fsSLo /tmp/cargo-mutants.tar.gz https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  /tmp/cargo-mutants.tar.gz" | sha256sum -c -
+          mkdir /tmp/mutators && tar xzf /tmp/cargo-mutants.tar.gz -C /tmp/mutators
+          find /tmp/mutators -name cargo-mutants -type f -exec cp {} /usr/local/bin/ ';'
+          dotnet tool install dotnet-stryker --version 5.2.0 --tool-path /tmp/stryker
+          cp -r tests/fixtures/mutation-stacks/dotnet /tmp/restore/mutation && dotnet restore /tmp/restore/mutation/tests/Shop.Tests/Shop.Tests.csproj
+          cp -r tests/fixtures/mutation-stacks/php /tmp/prepared/mutation-php && composer install -q --no-interaction --working-dir /tmp/prepared/mutation-php
+      - name: Real mutation runs
+        shell: bash
+        env:
+          ASSERTIVA_REQUIRE_MUTATORS: stryker-net,cargo-mutants,infection
+          ASSERTIVA_STRYKER_NET: /tmp/stryker/dotnet-stryker
+          ASSERTIVA_PREPARED_STACKS: /tmp/prepared
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -o pipefail
+          python3 -m pytest -q -rs -n 2 -p no:cacheprovider tests/test_native_mutation.py | tee /tmp/mutation.txt
+          ! grep -q "SKIPPED" /tmp/mutation.txt
       - name: Every stack against its known results
         shell: bash
         env:

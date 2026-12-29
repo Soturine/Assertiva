@@ -71,7 +71,7 @@ The engine records, never runs, the command. It checks the artifacts' digests (r
 
 ## Worked examples
 
-`examples/adaptive-tools/` holds two synthetic projects with the same pricing rule and the same weak bulk-boundary test. They were made in 1.1, when the engine ran neither stack; it now runs `dotnet test` and Minitest, not Stryker.NET:
+`examples/adaptive-tools/` holds two synthetic projects with the same pricing rule and the same weak bulk-boundary test. They were made in 1.1, when the engine ran neither stack; it now runs `dotnet test`, Minitest and Stryker.NET:
 
 - **Ruby / minitest**: minitest-junit 2.1.0 needed a native extension; it was built in a throwaway container into an isolated gem volume, and the suite ran in `ruby:3.3-slim` with no network, a read-only project mount and a non-root user. A manual negative control (`>=` to `>`) kept the suite green: the boundary is unprotected.
 - **.NET 10 / xUnit + Stryker.NET 5.1.0**: the current Stryker.NET requires the .NET 10 runtime (its documentation, read on 2026-11-27, corrected a plan made from memory). Packages were restored in a download stage; tests and mutation ran offline. 8 of 11 tested mutants were killed; the boundary mutant `quantity > BulkThreshold` survived. The report's container paths are tied to the project by identical content.

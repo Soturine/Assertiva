@@ -5,12 +5,15 @@ Supported (see research/2026-10-05-mutation-report-formats.md):
 - PIT ``mutations.xml``: per mutant;
 - mutmut ``mutmut-cicd-stats.json``: aggregate counts only;
 - Gremlins JSON (``gremlins unleash -o``): per mutant, with the first tests that detect it;
+- cargo-mutants ``outcomes.json``: per mutant, with the tests its logs name when they are beside it;
+- Infection JSON (``logs.json``): per mutant, no killing tests;
 - Cosmic Ray ``cosmic-ray dump`` (JSON lines): per mutant, no killing tests. Its ``cr-xml`` stays unsupported: it
   cannot distinguish pending from killed (research/2026-10-19-competitive/mutation.md).
 
 ``run_mutation_tool`` runs one native tool on a copy of a state, chosen by capability (``mutation_tools``): Cosmic Ray
 for Python tests under the declared runner, StrykerJS for Jest/Vitest projects, PIT for Maven builds that declare
-it, Gremlins for Go modules with tests. The run is tied to that state by the sources and tests it saw.
+it, Gremlins for Go modules with tests, Stryker.NET for C# test projects, cargo-mutants for Cargo packages, Infection for
+PHPUnit and Pest. The run is tied to that state by the sources and tests it saw.
 """
 
 from __future__ import annotations
@@ -259,7 +262,7 @@ def _manual(data: dict, run: MutationRun) -> MutationRun:
 
 
 def load_mutation_report(path: str | Path) -> MutationRun:
-    from . import gremlins
+    from . import cargo_mutants, gremlins, infection
 
     path = Path(path)
     run = MutationRun(source=str(path))
@@ -280,6 +283,10 @@ def load_mutation_report(path: str | Path) -> MutationRun:
             return _mutation_testing_elements(data, run)
         if gremlins.is_report(data):
             return gremlins.read_report(data, run)
+        if cargo_mutants.is_report(data):
+            return cargo_mutants.read_report(data, run, path.parent)
+        if infection.is_report(data):
+            return infection.read_report(data, run)
         if isinstance(data, dict) and {"killed", "survived", "total"} <= set(data):
             return _mutmut_stats(data, run)
         raise ValueError("unsupported mutation report format")
@@ -290,7 +297,7 @@ def load_mutation_report(path: str | Path) -> MutationRun:
 # Integrated tools, in the order they are listed. Each module gives ``KEY`` and ``TOOL``, ``describe(root, python,
 # origin)`` (does it apply, can it run here, with which runner, why) and ``execute(state_root, python, targets, origin,
 # option)``; adding a tool is adding its module here, nothing in the engine changes.
-MUTATION_ADAPTERS = ("cosmic_ray", "stryker", "pit", "gremlins")
+MUTATION_ADAPTERS = ("cosmic_ray", "stryker", "pit", "gremlins", "stryker_net", "cargo_mutants", "infection")
 
 
 def _adapters():

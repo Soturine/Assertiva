@@ -219,6 +219,8 @@ _ROW_PT = {  # rows whose README wording is not just names; a new row shows in E
     "C and C++ (CTest), PHP (PHPUnit), Ruby (RSpec), and what their tests check": "C e C++ (CTest), PHP (PHPUnit) e Ruby (RSpec), e o que os testes deles verificam",
     "Pest, Minitest, Elixir (ExUnit), Dart and Flutter, Swift packages, Scala (sbt)": "Pest, Minitest, Elixir (ExUnit), Dart e Flutter, pacotes Swift e Scala (sbt)",
     "Shell, Erlang, Haskell, Clojure, R, Julia, Perl, PowerShell and others": "Shell, Erlang, Haskell, Clojure, R, Julia, Perl, PowerShell e outros",
+    "Lua: Busted runs; Busted, plenary and LuaUnit tests read": "Lua: Busted, e leitura dos testes de Busted, plenary e LuaUnit",
+    "Any other tool, run by the agent and brought in with a receipt": "Qualquer outra ferramenta, rodada pelo agente e registrada no relatório",
 }
 
 

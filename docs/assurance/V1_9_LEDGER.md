@@ -274,3 +274,22 @@ One project for each (`tests/fixtures/mutation-stacks`) with the same rule, `tot
 | R-05 | where the tool itself stops | the same two by hand | `GuardClauses` (.NET): rows of data with the current time in their name end the first run. `MediatR`: the preview support for Microsoft.Testing.Platform loses the test process and every mutant is an error: the run is refused |
 
 Not covered: Windows and macOS for these three tools, F# and Visual Basic, and `cargo nextest`.
+
+## Selection by change in .NET, Rust, PHP and Ruby, after 1.9.4
+
+The question was always the same: is there a test that really depends on a file and that a change to this file would not select? The
+answer came from the tool that knows it (the build, or the coverage of each test file run by itself), on public projects, in
+containers without network.
+
+| ID | What was checked | How | Result |
+| --- | --- | --- | --- |
+| S-01 | .NET, by project | what MSBuild says each of 31 projects compiles and references: `MediatR`, `GuardClauses`, `FluentResults`, `CSharpFunctionalExtensions` and the fixture | no file and no reference missed |
+| S-02 | Rust, by package and test target | the files `rustc` lists for each program of `regex` and `semver` | no source file and no package missed. Data files that `regex` includes by a path a macro makes are not mapped: a change there runs the full suite |
+| S-03 | PHP, by name | PHPUnit coverage of each test file: `PHP-Parser`, `commonmark`, `comparator`, `csv`, `inflector`, `monolog` and `psr7` | 9,480 pairs of a file and a test file that runs it, none missed. It costs precision: on average a change selects 92, 75, 100, 100, 74, 25 and 78 % of the test files, and 6 to 21 % are needed. The first measure had missed pairs, through an installed package that uses classes of the project and through names in `phpunit.xml`: both are read now |
+| S-04 | Ruby, by name: rejected | coverage of each test file of `dry-types`, `globalid`, `grape`, `httparty`, `rack`, `rack-test`, `roda`, `rspec-expectations` and `hanami-utils` | with every caution a change selected all the tests. Without them it still selected 80 to 100 %, and missed pairs in seven of the nine (195 of 1,586 in `roda`). A change outside the test files runs the full suite, and says so |
+| S-05 | Ruby, between test files | the same runs, and `connection_pool`, `faraday`, `mustermann` and `thor` | a changed test file selects 9 to 33 % of the suite on average in ten projects, most often only itself, and all of it in `roda` and `rspec-expectations`. Only `grape` has test files that run others (53 pairs): none missed |
+| S-06 | the whole way | `audit --changed-since HEAD --execute` after a change in one file | `faraday` (RSpec) 1 of 46 test files, `globalid` (Minitest) 1 of 9, `inflector` (PHPUnit) 20 of 23, `semver` 1 of 5 for a test and 5 of 5 for the library, `FluentResults` 12 of 23; all passed |
+
+Not covered: C and C++ (what a test program compiles is known only after CMake configures, and CTest names programs, not files: the
+full suite runs), F# and Visual Basic, Rust features other than the default ones, and the other stacks. A framework of PHP that is not
+in the list of the reader is treated as a plain project.

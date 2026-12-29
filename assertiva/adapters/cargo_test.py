@@ -169,7 +169,11 @@ class CargoTestAdapter(NativeRunner):
             chosen = None
             if unit.data is not None:
                 chosen = [n for n, test_id in names.items() if test_id and any(test_id == a or test_id.partition("::")[0] == a for a in unit.data)]
-                if not chosen or flags == ["--doc"]:
+                files = {test_id.partition("::")[0] for test_id in names.values() if test_id}
+                start = Path(source).resolve().relative_to(root.resolve()).as_posix()
+                if start in unit.data and (flags == ["--doc"] or files <= set(unit.data)) or flags != ["--doc"] and files and files <= set(unit.data):
+                    chosen = []  # the whole target: no filter, or a test a macro makes would be left out
+                elif not chosen or flags == ["--doc"]:
                     continue
             if left - spent < 1:
                 read.errors.append(f"{label}: not run: the time limit was used by the targets before it")

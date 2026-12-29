@@ -172,10 +172,14 @@ ARTIFACT_FACTORIES = [_python_package]
 
 def impact_adapters(root: str | Path) -> list:
     """Adapters that relate a project's files to its tests (impact edges)."""
+    from .cargo_impact import CargoImpactAdapter
+    from .dotnet_impact import DotnetImpactAdapter
     from .go_impact import GoImpactAdapter
+    from .php_impact import PhpImpactAdapter
     from .python_impact import PythonImpactAdapter
+    from .ruby_impact import RubyImpactAdapter
 
-    return [PythonImpactAdapter(), GoImpactAdapter()]
+    return [PythonImpactAdapter(), GoImpactAdapter(), DotnetImpactAdapter(), CargoImpactAdapter(), PhpImpactAdapter(), RubyImpactAdapter()]
 
 
 def component_adapters(root: str | Path) -> list:

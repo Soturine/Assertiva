@@ -215,7 +215,7 @@ _ROW_PT = {  # rows whose README wording is not just names; a new row shows in E
     "Go: go test in every module, tests read, change-based selection, Gremlins, preparation with consent": "Go: go test em cada módulo, leitura dos testes, seleção por mudança, Gremlins e preparação com consentimento",
     ".NET: dotnet test (xUnit, NUnit, MSTest), C# tests read, TRX imported": ".NET: dotnet test (xUnit, NUnit e MSTest), leitura dos testes C# e importação de TRX",
     "Rust: cargo test, tests read": "Rust: cargo test e leitura dos testes",
-    "C and C++ (CTest), PHP (PHPUnit), Ruby (RSpec)": "C e C++ (CTest), PHP (PHPUnit) e Ruby (RSpec)",
+    "C and C++ (CTest), PHP (PHPUnit), Ruby (RSpec), and what their tests check": "C e C++ (CTest), PHP (PHPUnit) e Ruby (RSpec), e o que os testes deles verificam",
     "Elixir, Dart/Flutter, Swift, Scala (sbt), shell, Minitest, Pest and others": "Elixir, Dart/Flutter, Swift, Scala (sbt), shell, Minitest, Pest e outros",
 }
 

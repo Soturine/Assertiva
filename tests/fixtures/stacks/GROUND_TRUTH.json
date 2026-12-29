@@ -39,7 +39,22 @@
     },
     "errors": [],
     "limitation": "1 test(s) passed without making an assertion: tests/ShippingTest.php::ShippingTest::testChecksNothing",
-    "trap": "testChecksNothing makes no assertion: the log says passed"
+    "trap": "testChecksNothing makes no assertion: the log says passed",
+    "checks": {
+      "tests/ShippingTest.php::ShippingTest::testFeeByTotal": [
+        "VALUE"
+      ],
+      "tests/ShippingTest.php::ShippingTest::testNegativeIsRefused": [
+        "SPECIFIC_ERROR"
+      ],
+      "tests/ShippingTest.php::ShippingTest::testOldFee": [
+        "VALUE"
+      ],
+      "tests/ShippingTest.php::ShippingTest::testExpressIsFaster": [
+        "GUARD"
+      ],
+      "tests/ShippingTest.php::ShippingTest::testChecksNothing": []
+    }
   },
   "ruby": {
     "status": "FAIL",
@@ -52,7 +67,21 @@
       "spec/shipping_spec.rb::Shipping is faster by express": "SKIPPED"
     },
     "errors": [],
-    "trap": "two examples made in a loop have the same name: neither may hide the other"
+    "trap": "two examples made in a loop have the same name: neither may hide the other",
+    "checks": {
+      "spec/shipping_spec.rb::Shipping charges small orders": [
+        "VALUE"
+      ],
+      "spec/shipping_spec.rb::Shipping is free from 100.00": [
+        "VALUE"
+      ],
+      "spec/shipping_spec.rb::Shipping refuses a negative total": [
+        "SPECIFIC_ERROR"
+      ],
+      "spec/shipping_spec.rb::Shipping has the old fee": [
+        "VALUE"
+      ]
+    }
   },
   "dotnet": {
     "status": "FAIL",
@@ -82,5 +111,53 @@
     },
     "errors": [],
     "trap": "global.json chooses Microsoft.Testing.Platform, which has other options and exit codes; one package has a floating version"
+  },
+  "cmake-frameworks": {
+    "status": "FAIL",
+    "outcomes": {
+      "Shipping.SmallOrdersPay": "PASSED",
+      "Totals/Fees.AreNotNegative/20000": "PASSED",
+      "Totals/Fees.AreNotNegative/1": "PASSED",
+      "Shipping.NegativeIsRefused": "PASSED",
+      "Shipping.OldFee": "FAILED",
+      "Shipping.ExpressIsFaster": "SKIPPED",
+      "Shipping.ChecksNothing": "PASSED",
+      "big orders are free": "PASSED",
+      "Scenario: a negative total": "PASSED",
+      "a refusal of any kind": "PASSED",
+      "the fee is there": "PASSED"
+    },
+    "errors": [],
+    "trap": "ChecksNothing makes no assertion and GoogleTest passes it",
+    "checks": {
+      "google_test.cpp::Shipping.SmallOrdersPay": [
+        "VALUE"
+      ],
+      "google_test.cpp::Fees.AreNotNegative": [
+        "VALUE"
+      ],
+      "google_test.cpp::Shipping.NegativeIsRefused": [
+        "SPECIFIC_ERROR"
+      ],
+      "google_test.cpp::Shipping.OldFee": [
+        "VALUE"
+      ],
+      "google_test.cpp::Shipping.ExpressIsFaster": [
+        "GUARD"
+      ],
+      "google_test.cpp::Shipping.ChecksNothing": [],
+      "catch_test.cpp::big orders are free": [
+        "VALUE"
+      ],
+      "catch_test.cpp::Scenario: a negative total": [
+        "SPECIFIC_ERROR"
+      ],
+      "doctest_test.cpp::a refusal of any kind": [
+        "BROAD_ERROR"
+      ],
+      "doctest_test.cpp::the fee is there": [
+        "VALUE"
+      ]
+    }
   }
 }

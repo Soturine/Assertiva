@@ -5,6 +5,7 @@ ASSERTIVA_REQUIRE_STACKS names it (CI does)."""
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from assertiva.workspace import tree_fingerprint
 
 STACKS = Path(__file__).parent / "fixtures/stacks"
 TRUTH = json.loads((STACKS / "GROUND_TRUTH.json").read_text(encoding="utf-8"))
-ADAPTERS = {"rust": (CargoTestAdapter, cargo_executable), "cmake": (CTestAdapter, cmake_executable),
+ADAPTERS = {"rust": (CargoTestAdapter, cargo_executable), "cmake": (CTestAdapter, cmake_executable), "cmake-frameworks": (CTestAdapter, cmake_executable),
             "php": (PhpUnitAdapter, lambda: shutil.which("php") and phpunit_executable(STACKS / "php")), "ruby": (RSpecAdapter, lambda: RSpecAdapter().executable(STACKS)),
             "dotnet": (DotnetTestAdapter, dotnet_executable), "dotnet-platform": (DotnetTestAdapter, dotnet_executable)}
 REQUIRED = os.environ.get("ASSERTIVA_REQUIRE_STACKS", "").split(",")
@@ -67,7 +68,7 @@ def test_only_the_chosen_tests_run(stack, chosen, expected, tmp_path):
     assert sorted(i.invocation_id for i in run.invocations) == expected and run.status.value == "PASS", run.collection_errors
 
 
-BROKEN = {"rust": ("shop/src/lib.rs", "-> i64 {", "-> i64 { nope();"), "cmake": ("shipping_test.cpp", "int main", "nope; int main"),
+BROKEN = {"rust": ("shop/src/lib.rs", "-> i64 {", "-> i64 { nope();"), "cmake": ("shipping_test.cpp", "int main", "nope; int main"), "cmake-frameworks": ("shipping.h", "return total", "return nope + total"),
           "php": ("shipping.php", "function", "function function"), "ruby": ("shipping.rb", "module Shipping", "module Shipping ("),
           "dotnet": ("src/Orders/Shipping.cs", "return total", "return nope + total"),
           "dotnet-platform": ("tests/Orders.XunitV3/FeeTests.cs", "total >= 10000", "nope >= 10000")}
@@ -99,6 +100,17 @@ def test_a_run_without_tests_is_not_a_pass(stack, empty, tmp_path):
         (root / empty).write_text("namespace Orders.Tests; public class Nothing { }\n", encoding="utf-8")
     run = ran(stack, adapter, root)
     assert run.exit_code == 0 and run.status.value == "UNKNOWN" and "no test was executed; this is not evidence of a passing suite" in run.limitations
+
+
+@pytest.mark.parametrize("stack", sorted(s for s, truth in TRUTH.items() if "checks" in truth))
+def test_what_the_tests_check_is_read_and_has_the_name_of_its_result(stack):
+    from assertiva.adapters.test_facts import collect
+
+    facts, truth = collect(STACKS / stack)[0], TRUTH[stack]
+    assert {f.test_id: list(f.oracles) for f in facts} == truth["checks"]
+    ran = {re.sub(r"(?<=\w)/\d+$|^\w+/" if stack == "cmake-frameworks" else r"\[.*\]$|#\d+$", "", name) for name in truth["outcomes"]}
+    read = {f.test_id if stack != "cmake-frameworks" else f.test_id.partition("::")[2] for f in facts}
+    assert ran - read == ({"spec/shipping_spec.rb::Shipping is faster by express"} if stack == "ruby" else set()) and not read - ran  # that one has no body
 
 
 @pytest.mark.integration

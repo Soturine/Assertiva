@@ -50,6 +50,9 @@ _SIMULATED = (("HTTP", re.compile(r"\bMockServer::|\bmockito::|\bhttpmock\b|\bwi
 _REMOTE, _STORE = re.compile(r"api|http|client|gateway", re.I), re.compile(r"repo|store|database|\bdb", re.I)
 
 
+_INLINE = re.compile(r"#\s*\[\s*(?:cfg\s*\(\s*test\s*\)|(?:\w+\s*::\s*)*test\b[^\]]*)\s*\]")
+
+
 @dataclass
 class Function:
     name: str
@@ -120,6 +123,20 @@ def parse(raw: str, rel: str) -> File:
             own = in_tests or inside(found.start(), test_modules) or bool(re.match(r"assert|check|verify|expect", found["name"]))
             helpers.append((found["name"], body, own))
     return File(rel, source, tests, helpers)
+
+
+def without_tests(raw: str) -> str:
+    """The code of a file with its inline tests (`#[cfg(test)]`, `#[test]`) blanked, the lines of the rest where they were."""
+    source, out, done = read(raw), list(raw), 0
+    for found in _INLINE.finditer(source.code):
+        opened = source.code.find("{", found.end())
+        stop = source.code.find(";", found.end())
+        end = stop + 1 if stop >= 0 and (opened < 0 or stop < opened) else source.end(opened) if opened >= 0 else None
+        if found.start() < done or not end:
+            continue
+        out[found.start():end] = [c if c == "\n" else " " for c in raw[found.start():end]]
+        done = end
+    return "\n".join(line.rstrip() for line in "".join(out).splitlines()).rstrip()
 
 
 def _condition(code: str) -> tuple[str, str | None]:

@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Mutation testing for C#, Rust and PHP** (`--mutate FILE`) with Stryker.NET, cargo-mutants and Infection, already installed. Each runs on a copy, only over a green suite, and names the tests that noticed each mutant and their files. The project's settings are kept, except those that upload results or carry them over from another run. xUnit v3 runs through Microsoft.Testing.Platform, because under VSTest Stryker.NET says that every mutant survived; a run in which no test was seen to reach the code is refused.
+- **`improve` compares the mutants of a Rust file whose unit tests are written in it:** only the code outside `#[cfg(test)]` has to be the same.
+- `--mutation-report` reads the JSON of Infection and the `outcomes.json` of cargo-mutants.
 - **Six more runners: Pest, Minitest, ExUnit (Elixir), Dart and Flutter, Swift packages and Scala through sbt.** Each reads what its own tool reports, one result per test, and says apart what did not load, did not build or ended early. Nothing is downloaded: a project whose packages are not on the machine is BLOCKED. What Elixir, Dart, Swift and Scala tests check is not read yet.
 - **What PHP, Ruby and C++ tests check is now read.** PHPUnit and Pest, RSpec, Minitest, test-unit and Rails, GoogleTest, Catch2, doctest and Boost.Test: a test that checks nothing, a weak check, one that may not run or a constant compared with itself is pointed out, as in the other languages. Helpers of the project are followed by their name. What a macro makes, installed packages and gems, and C++ test programs without a framework are not read.
 - The files of tests of these languages that a full run did not name are listed, as they already were for the others.

@@ -103,6 +103,13 @@ _DETECTED = (MutantStatus.KILLED, MutantStatus.TIMEOUT)
 _UNDETECTED = (MutantStatus.SURVIVED, MutantStatus.NO_COVERAGE)
 
 
+def _mutated_code(run) -> dict[str, str]:
+    """The mutated files without the unit tests written in them, as Rust does: a stronger test there does not move the code."""
+    from .adapters.rust_tests import without_tests
+
+    return {path: without_tests(text) if path.endswith(".rs") else text for path, text in run.sources.items()}
+
+
 def protection_delta(baseline: StateEvidence, candidate: StateEvidence, baseline_controls, changes) -> dict:
     """What the candidate detects that the baseline did not, and what it no longer detects, from evidence executed on
     both states: the same deliberate breaks (negative controls) and the same mutants of the same tool and targets,
@@ -139,7 +146,7 @@ def protection_delta(baseline: StateEvidence, candidate: StateEvidence, baseline
             if after.orchestrated or prior:
                 out["not_compared"].append(f"{where}: not executed and tied on both states")
             continue
-        if prior.sources != after.sources:  # mutant identities are positions in the mutated code: only equal code compares
+        if _mutated_code(prior) != _mutated_code(after):  # mutant identities are positions in the mutated code: only equal code compares
             out["not_compared"].append(f"{where}: the mutated code differs between the states, so its mutants are not the same")
             continue
         out["compared"].append(f"{after.tool} {after.tool_version or ''} on {', '.join(after.targets)}".replace("  ", " "))

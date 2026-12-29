@@ -36,7 +36,7 @@ assertiva audit path/to/project --execute
 # The last line names the report. audit.html is the page to open in a browser; audit.json holds the same evidence.
 
 # 4. Would the tests catch a real defect? Mutation testing, run by the engine on a disposable copy
-#    (the tool, e.g. Cosmic Ray, StrykerJS, PIT or Gremlins, must already be installed in the project):
+#    (the tool, e.g. Cosmic Ray, StrykerJS, PIT or Infection, must already be installed in the project):
 assertiva audit path/to/project --execute --mutate src/pricing.py
 
 # 5. Improve. The first call measures the baseline and prints a candidate workspace; write test changes there.
@@ -154,11 +154,11 @@ suite
 
 The model is designed to accommodate ecosystems such as pytest, JUnit, Jest, Vitest, Playwright, xUnit/NUnit, Go, Rust, PHP and Ruby runners, custom runners and future frameworks.
 
-**Implemented today:** native adapters for pytest, unittest and Django `manage.py test` (Python), Jest, Vitest and `node --test` (JavaScript/TypeScript), Playwright, Maven (Surefire/Failsafe, JUnit Platform) and Gradle (Java, Kotlin/JVM, Android local tests, Kotlin Multiplatform JVM targets), Go (`go test` in every module), .NET (`dotnet test`: xUnit, NUnit, MSTest), Rust (`cargo test`), Lua (Busted), C and C++ (CTest), PHP (PHPUnit, Pest), Ruby (RSpec, Minitest), Elixir (ExUnit), Dart and Flutter, Swift packages and Scala (sbt) — the project's declared runner decides which one runs ([capabilities](adapters/README.md)); portable evidence from JUnit XML, TRX, CTRF and Allure results, coverage (coverage.py, istanbul, LCOV, Cobertura, JaCoCo), mutation reports, Pact contracts and verifications and axe-core accessibility results, with the engine's own runs exported as CTRF on request (`--ctrf`); mutation testing executed by the engine with the tool that fits the project (Cosmic Ray under the declared Python runner, StrykerJS for Jest/Vitest, PIT for Maven, Gremlins for Go), and `improve` proving the protection a strengthened test adds ([walk-through](docs/PROOF_OF_PROTECTION.md)); CI configuration from GitHub Actions, Azure Pipelines, GitLab CI and Jenkins; change-based selection with cosmetic, dependency and declared changes and a history-based order; failure history with inferred origin, novelty and order-dependence probes.
+**Implemented today:** native adapters for pytest, unittest and Django `manage.py test` (Python), Jest, Vitest and `node --test` (JavaScript/TypeScript), Playwright, Maven (Surefire/Failsafe, JUnit Platform) and Gradle (Java, Kotlin/JVM, Android local tests, Kotlin Multiplatform JVM targets), Go (`go test` in every module), .NET (`dotnet test`: xUnit, NUnit, MSTest), Rust (`cargo test`), Lua (Busted), C and C++ (CTest), PHP (PHPUnit, Pest), Ruby (RSpec, Minitest), Elixir (ExUnit), Dart and Flutter, Swift packages and Scala (sbt) — the project's declared runner decides which one runs ([capabilities](adapters/README.md)); portable evidence from JUnit XML, TRX, CTRF and Allure results, coverage (coverage.py, istanbul, LCOV, Cobertura, JaCoCo), mutation reports, Pact contracts and verifications and axe-core accessibility results, with the engine's own runs exported as CTRF on request (`--ctrf`); mutation testing executed by the engine with the tool that fits the project (Cosmic Ray under the declared Python runner, StrykerJS for Jest/Vitest, PIT for Maven, Gremlins for Go, Stryker.NET for C#, cargo-mutants for Rust, Infection for PHPUnit), and `improve` proving the protection a strengthened test adds ([walk-through](docs/PROOF_OF_PROTECTION.md)); CI configuration from GitHub Actions, Azure Pipelines, GitLab CI and Jenkins; change-based selection with cosmetic, dependency and declared changes and a history-based order; failure history with inferred origin, novelty and order-dependence probes.
 
 With the owner's consent, `--execute --provision` prepares what the tests need outside the project (a virtual environment, `npm ci`, a JDK and Gradle, Go and its modules, NuGet packages, crates, a disposable PostgreSQL) and removes it afterwards. Every audit also reports test effectiveness — likely false greens, weak oracles, fidelity mismatches, redundancy and smells — from one model shared by Python, JavaScript/TypeScript, Kotlin/Java, Go, C#, Rust and Lua, as leads the agent confirms or rejects.
 
-**Not implemented yet:** runners for shell scripts, Erlang, Haskell, Clojure, R, Julia, Perl, PowerShell, test-unit (Ruby), Xcode projects, Mill and other tools: the audit names their test files and says that no runner takes them, and the [Skill](references/ADAPTIVE_TOOLS.md) shows how to run them with the project's own tool and import the result. Android instrumented tests and non-JVM Kotlin Multiplatform targets are listed, not run. Engine-run mutation testing covers Python, JavaScript/TypeScript (Jest, Vitest), Maven and Go; PIT through Gradle is import-only. Assertiva is not distributed through PyPI or any marketplace. See [STATUS.md](STATUS.md) and [ROADMAP.md](ROADMAP.md).
+**Not implemented yet:** runners for shell scripts, Erlang, Haskell, Clojure, R, Julia, Perl, PowerShell, test-unit (Ruby), Xcode projects, Mill and other tools: the audit names their test files and says that no runner takes them, and the [Skill](references/ADAPTIVE_TOOLS.md) shows how to run them with the project's own tool and import the result. Android instrumented tests and non-JVM Kotlin Multiplatform targets are listed, not run. Engine-run mutation testing covers Python, JavaScript/TypeScript (Jest, Vitest), Maven, Go, C#, Rust and PHP (PHPUnit, not Pest); PIT through Gradle is import-only, and C++, Ruby, Scala, Swift, Dart and Elixir have none here. Assertiva is not distributed through PyPI or any marketplace. See [STATUS.md](STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Test Evidence Graph
 
@@ -211,7 +211,7 @@ There is no aggregate score. Candidate metrics are never presented as already ap
 
 | | Run by Assertiva (`--mutate FILE`) | Imported (`--mutation-report`) |
 |---|---|---|
-| Tools | Cosmic Ray (Python tests under pytest, unittest or Django), StrykerJS (Jest or Vitest), PIT (Maven builds that declare `pitest-maven`), Gremlins (Go) | Stryker-family JSON (also Stryker.NET), PIT `mutations.xml`, Cosmic Ray `dump`, mutmut stats (counts only) |
+| Tools | Cosmic Ray (Python tests under pytest, unittest or Django), StrykerJS (Jest or Vitest), PIT (Maven builds that declare `pitest-maven`), Gremlins (Go), Stryker.NET (C#), cargo-mutants (Rust), Infection (PHPUnit) | Stryker-family JSON, PIT `mutations.xml`, Gremlins JSON, Infection JSON, cargo-mutants `outcomes.json`, Cosmic Ray `dump`, mutmut stats (counts only) |
 | Choice | by what the project uses; `--mutation-tool` picks one when several apply; never all of them | the report's own tool |
 | Where | a disposable copy of the measured state, with a configuration Assertiva writes | wherever it was produced |
 | Tied to the state | yes: the sources it mutated and the tests it ran are recorded from the copy | only if the report shows both the source and the tests it ran and they match; otherwise it is a lead |
@@ -250,6 +250,7 @@ The Skill is this repository's `SKILL.md` and its [references](references/); put
 | JS/TS: Jest, Vitest, `node --test`, Playwright; StrykerJS | SUPPORTED | real tools in CI and in the local suites with `ASSERTIVA_REQUIRE_*` |
 | JVM: Maven (Surefire/Failsafe), PIT via Maven; Gradle (Kotlin/Java/Android local tests) | SUPPORTED | CI JVM and Gradle jobs |
 | PIT through Gradle | NOT_IMPLEMENTED | — |
+| Mutation in C# (Stryker.NET), Rust (cargo-mutants) and PHP (Infection), run by the engine | SUPPORTED (tools already installed; Infection needs PCOV or Xdebug and does not run Pest) | Stryker.NET 5.2.0, cargo-mutants 27.1.0 and Infection 0.35.16 on Linux, with a boundary no test looks at and the protection a stronger test adds; totals against the tools run by hand on public projects ([ledger](docs/assurance/V1_9_LEDGER.md)) |
 | JUnit XML, TRX, CTRF, Allure, mutation reports, coverage reports, Pact, axe-core | IMPORT_ONLY | parsed in the suites; counted as `imported_*`, never as executed |
 | CI providers (GitHub Actions, GitLab, Azure Pipelines, Jenkins), pre-commit, package scripts | DECLARED evidence (static) | static readers in the suites; dogfood on Randomizer |
 | Go: `go test` in every module, tests read, change-based selection, Gremlins, preparation with consent | SUPPORTED | Go 1.27.5 on Windows and Linux; Gremlins 0.10.2 with seeded faults; test names against `go/ast` on 14 public projects |
@@ -269,7 +270,7 @@ Contract changes since 0.10.1: [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md).
 # Read-only audit (static); --execute also runs tests and qualifies the built artifact, in disposable copies.
 assertiva audit .
 assertiva audit . --execute --coverage-report coverage.xml --mutation-report mutation.json --test-results results.xml
-assertiva audit . --execute --mutate src/pricing.py [--mutation-tool cosmic-ray|stryker|pit|gremlins]   # mutation testing run by the engine
+assertiva audit . --execute --mutate src/pricing.py [--mutation-tool cosmic-ray|stryker|pit|gremlins|stryker-net|cargo-mutants|infection]   # mutation testing run by the engine
 assertiva audit . --execute --ctrf                 # also write the executed runs as CTRF JSON beside the report
 assertiva audit . --contract verification.json --accessibility-report axe.json   # Pact and axe-core results to ingest
 assertiva audit . --changed-since main --execute   # impact-based selection, widened when impact is not proven

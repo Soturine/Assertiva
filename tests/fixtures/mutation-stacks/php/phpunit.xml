@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="vendor/autoload.php" cacheDirectory=".phpunit.cache">
+  <testsuites><testsuite name="shop"><directory>tests</directory></testsuite></testsuites>
+  <source><include><directory>src</directory></include></source>
+</phpunit>

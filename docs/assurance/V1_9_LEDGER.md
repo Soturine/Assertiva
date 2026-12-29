@@ -156,7 +156,7 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 | Item | State | What reopens it |
 | --- | --- | --- |
 | Runners for Dart/Flutter, Swift, Elixir, Scala, Pest and Minitest | added after 1.9.4, see the end | — |
-| Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
+| Mutation for C++, Ruby, Scala, Swift, Dart and Elixir | DEFERRED | a project with the tool installed; the reports of the Stryker family are imported. `mutant`, the one for Ruby, has a commercial licence |
 | What C++, PHP and Ruby tests check | corrected after 1.9.4, see the end | — |
 | Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
 | Go booleans read as truthiness | corrected after 1.9.0, see below | sets corrected after 1.9.1, see the end |
@@ -259,3 +259,18 @@ tool; the expected results were written before the runners ran. All of them ran 
 
 Not covered: the test targets of an Xcode project, test-unit, Mill, Scala.js and Scala Native apart, and Windows for these six tools
 (only the parts that need no tool run there).
+
+## Stryker.NET, cargo-mutants and Infection, after 1.9.4
+
+One project for each (`tests/fixtures/mutation-stacks`) with the same rule, `total >= 10000`, and tests that look only at 1 and at
+20000. Everything ran in containers without network.
+
+| ID | What was checked | How | Result |
+| --- | --- | --- | --- |
+| R-01 | a fault no test notices, and the test that notices it | `audit --mutate`, a stronger test in the candidate of `improve`, `--mutate` again | Stryker.NET 5.2.0 and Infection 0.35.16 leave the boundary alive and the test at 10000 is named as what kills it. cargo-mutants 27.1.0 does not try that change, and every run says so; its case is a function without a test, tested inside the same file |
+| R-02 | a red suite | the same projects with the rule broken | refused before any mutant, in the three |
+| R-03 | totals against the tool run by hand | `semver` 83 caught and 17 missed, `hex` 60, 14, 4 that do not build and 1 timeout; `CSharpFunctionalExtensions` 59.09 %, `FluentResults` 93.98 %; `lcobucci/clock` 6 of 6. The .NET projects were set to build for .NET 10 only | the same |
+| R-04 | what the measurement showed | xUnit v3, Pest, a workspace, a project in a subfolder, a package that is missing | under VSTest, Stryker.NET says that every mutant of an xUnit v3 suite survived: those suites run through Microsoft.Testing.Platform, and a run in which no test was seen to reach the code is refused. Infection does not run Pest: said, not blamed on the tests. With several files its HTML report drops the folder they share |
+| R-05 | where the tool itself stops | the same two by hand | `GuardClauses` (.NET): rows of data with the current time in their name end the first run. `MediatR`: the preview support for Microsoft.Testing.Platform loses the test process and every mutant is an error: the run is refused |
+
+Not covered: Windows and macOS for these three tools, F# and Visual Basic, and `cargo nextest`.

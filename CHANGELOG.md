@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-29 — More languages, from the run to the mutants
+
+[Release notes](docs/releases/v1.10.0.md). Merged through PRs #105 to #109.
+
 ### Added
 
 - **`--race` and `--fuzz [TIME]` run the race detector and the fuzz targets of Go** (`audit --execute`). A race is reported by the two places that dispute the memory and by the tests that showed it. An input that breaks a target is kept in the report, with the command that repeats it. A target whose time ended before Go tried a new input is UNKNOWN, not a pass. The race detector needs cgo and a C compiler: without them it is BLOCKED.

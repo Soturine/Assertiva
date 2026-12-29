@@ -8,7 +8,7 @@
 - Reconciliation and what not to claim
 - Worked examples
 
-The engine runs a known set of runners natively (ENGINE.md; since 1.9 also Go, .NET, Rust, CTest, PHPUnit and RSpec; after 1.9.4 Pest, Minitest, ExUnit, Dart and Flutter, Swift packages and sbt). Everything else — shell, Erlang, Haskell, Xcode projects, Mill, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
+The engine runs a known set of runners natively (ENGINE.md; since 1.9 also Go, .NET, Rust, CTest, PHPUnit and RSpec; since 1.10 Pest, Minitest, ExUnit, Dart and Flutter, Swift packages and sbt). Everything else — shell, Erlang, Haskell, Xcode projects, Mill, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
 
 In a repository with several stacks the audit answers for each one: a runner per stack, BLOCKED with the reason when its tool is not on the machine, and `TESTS_WITHOUT_A_RUNNER` with the test files of the languages nothing here runs. Start there: those files are what this protocol is for. A folder with its own configuration can also be audited alone (`assertiva audit <folder>`).
 

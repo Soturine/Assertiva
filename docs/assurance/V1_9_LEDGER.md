@@ -61,9 +61,9 @@ Versions, licences and activity read in the official repositories on 2026-12-27.
 | .NET, xUnit v3 4.0.4, NUnit 5.0.0, MSTest 4.5.3 (MIT and Apache-2.0) | ADOPT | TRX is the common report of both test platforms |
 | Rust and Cargo | ADOPT | libtest has no stable JSON output, so its text is read; nextest 0.9.154 (Apache-2.0) is recognized as a check, and its JUnit is imported |
 | CMake 4.5.2 (BSD-3-Clause), GoogleTest, Catch2 | ADOPT the run | CTest writes JUnit since 3.21; what a C++ test checks is not read. Meson 1.13.1 deferred: its JUnit is imported |
-| PHPUnit 13.5.6 (BSD-3-Clause), RSpec 3.13 (MIT) | ADOPT the run | both have a structured report. Pest 5.5.0 and Minitest 6.1.0 were deferred, and run since after 1.9.4 |
+| PHPUnit 13.5.6 (BSD-3-Clause), RSpec 3.13 (MIT) | ADOPT the run | both have a structured report. Pest 5.5.0 and Minitest 6.1.0 were deferred, and run since 1.10.0 |
 | Stryker.NET 5.2.0, cargo-mutants 27.1.0, Infection 0.35.16, Mull 0.40.0 | DEFER | not run by the engine; reports of the Stryker family are imported. The `mutant` gem has a commercial licence: not proposed |
-| Dart/Flutter, Swift 6.4.4, Elixir 1.20.5, Scala through sbt 2.1.4 | DEFER, then ADOPT after 1.9.4 | the maintainer asked for them; see the end |
+| Dart/Flutter, Swift 6.4.4, Elixir 1.20.5, Scala through sbt 2.1.4 | DEFER, then ADOPT in 1.10.0 | the maintainer asked for them; see the end |
 | Shell (bats 1.14.0), PowerShell (Pester 6.3.0), R, Julia, Robot Framework 7.5.1 and the rest | DEFER | same path; Bats, Pester and Robot Framework write JUnit |
 
 ## A copy that ran the original sources
@@ -155,13 +155,13 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 
 | Item | State | What reopens it |
 | --- | --- | --- |
-| Runners for Dart/Flutter, Swift, Elixir, Scala, Pest and Minitest | added after 1.9.4, see the end | — |
+| Runners for Dart/Flutter, Swift, Elixir, Scala, Pest and Minitest | added in 1.10.0, see the end | — |
 | Mutation for C++, Ruby, Scala, Swift, Dart and Elixir | DEFERRED | a project with the tool installed; the reports of the Stryker family are imported. `mutant`, the one for Ruby, has a commercial licence |
-| What C++, PHP and Ruby tests check | corrected after 1.9.4, see the end | — |
-| Change-based selection in .NET and Rust | added after 1.9.4, see the end | — |
+| What C++, PHP and Ruby tests check | corrected in 1.10.0, see the end | — |
+| Change-based selection in .NET and Rust | added in 1.10.0, see the end | — |
 | Go booleans read as truthiness | corrected after 1.9.0, see below | sets corrected after 1.9.1, see the end |
 | Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
-| `go test -race` and `-fuzz` run by the engine | added after 1.9.4, see the end | — |
+| `go test -race` and `-fuzz` run by the engine | added in 1.10.0, see the end | — |
 
 ## Go booleans, after 1.9.0
 
@@ -228,7 +228,7 @@ Calibration: controller-runtime `b9db1f1`, external-dns `9b2e5cb`, karpenter `9b
 Blind: cluster-api `4c5596e`, knative/serving `603bfcc`, cluster-version-operator `6758ea6`, kueue `423cdde`, ingress-gce
 `c54c06e`, minikube `5894ecc`, autoscaler `02f07cc`, istio `0e1b201` and hive `3245d3a0`. The labels are by the author of the rule.
 
-## What PHP, Ruby and C++ tests check, after 1.9.4
+## What PHP, Ruby and C++ tests check, 1.10.0
 
 Three readers, one per language, that give the same facts as the others. The expected answers of the fixtures
 (`tests/fixtures/stacks/GROUND_TRUTH.json`, `checks`) were written before the readers ran on them.
@@ -243,7 +243,7 @@ Three readers, one per language, that give the same facts as the others. The exp
 
 After the differences were corrected the samples are no longer unseen: the numbers above describe the first answer.
 
-## Pest, Minitest, ExUnit, Dart, Swift and sbt, after 1.9.4
+## Pest, Minitest, ExUnit, Dart, Swift and sbt, 1.10.0
 
 One small project for each (`tests/fixtures/stacks`), with a failure, a skip, a test that checks nothing and one trap of the
 tool; the expected results were written before the runners ran. All of them ran in containers without network.
@@ -260,7 +260,7 @@ tool; the expected results were written before the runners ran. All of them ran 
 Not covered: the test targets of an Xcode project, test-unit, Mill, Scala.js and Scala Native apart, and Windows for these six tools
 (only the parts that need no tool run there).
 
-## Stryker.NET, cargo-mutants and Infection, after 1.9.4
+## Stryker.NET, cargo-mutants and Infection, 1.10.0
 
 One project for each (`tests/fixtures/mutation-stacks`) with the same rule, `total >= 10000`, and tests that look only at 1 and at
 20000. Everything ran in containers without network.
@@ -275,7 +275,7 @@ One project for each (`tests/fixtures/mutation-stacks`) with the same rule, `tot
 
 Not covered: Windows and macOS for these three tools, F# and Visual Basic, and `cargo nextest`.
 
-## Selection by change in .NET, Rust, PHP and Ruby, after 1.9.4
+## Selection by change in .NET, Rust, PHP and Ruby, 1.10.0
 
 The question was always the same: is there a test that really depends on a file and that a change to this file would not select? The
 answer came from the tool that knows it (the build, or the coverage of each test file run by itself), on public projects, in
@@ -294,7 +294,7 @@ Not covered: C and C++ (what a test program compiles is known only after CMake c
 full suite runs), F# and Visual Basic, Rust features other than the default ones, and the other stacks. A framework of PHP that is not
 in the list of the reader is treated as a plain project.
 
-## The race detector and fuzzing of Go, after 1.9.4
+## The race detector and fuzzing of Go, 1.10.0
 
 Go 1.27.5 on Linux, in containers without network.
 

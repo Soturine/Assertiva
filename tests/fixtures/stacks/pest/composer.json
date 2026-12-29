@@ -1,0 +1,5 @@
+{
+    "require-dev": {"pestphp/pest": "^4.0"},
+    "autoload": {"files": ["shipping.php"]},
+    "config": {"allow-plugins": {"pestphp/pest-plugin": true}}
+}

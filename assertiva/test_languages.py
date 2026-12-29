@@ -16,7 +16,7 @@ LANGUAGES = {name: re.compile(pattern) for name, pattern in {
     "Python": r"(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$",
     "JavaScript or TypeScript": r"\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|/)__tests__/(?:.*/)?[^/.]+\.[cm]?[jt]sx?$",
     "Cypress": r"\.cy\.[cm]?[jt]sx?$",
-    "Java, Kotlin, Scala or Groovy": r"(?:^|/)src/\w*[tT]est\w*/.*(?:Test|Tests|TestCase|Spec|IT)\.(?:java|kt|scala|groovy)$",
+    "Java, Kotlin, Scala or Groovy": r"(?:^|/)src/\w*[tT]est\w*/.*(?:Test|Tests|TestCase|Spec|Suite|IT)\.(?:java|kt|scala|groovy)$",
     "Lua": r"_spec\.lua$",
     "Go": r"_test\.go$",
     ".NET": r"Tests?\.(?:cs|fs|vb)$",

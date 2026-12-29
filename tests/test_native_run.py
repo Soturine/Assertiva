@@ -1,5 +1,8 @@
 """What every runner of several units promises, and the reports of each tool read without it."""
 
+import base64
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -116,6 +119,16 @@ def test_an_rspec_file_that_does_not_load_is_an_error(tmp_path):
     ("ctest", "ctest --test-dir build -L unit --output-on-failure -j4", ["-L", "unit"]),
     ("phpunit", "vendor/bin/phpunit --testsuite unit --log-junit out.xml --coverage-text", ["--testsuite", "unit"]),
     ("rspec", "bundle exec rspec spec/models --format progress", ["spec/models"]),
+    ("pest", "./vendor/bin/pest --parallel --testsuite unit", ["--testsuite", "unit"]),
+    ("minitest", "bundle exec rake test", []),
+    ("minitest", "bundle exec rake lint", None),
+    ("dart-test", "dart test -r expanded --coverage=out test/api", ["test/api"]),
+    ("dart-test", "flutter test --coverage && echo done", None),
+    ("mix-test", "mix test --cover --only slow", ["--only", "slow"]),
+    ("swift-test", "swift test --parallel --xunit-output out.xml --filter Shop", ["--filter", "Shop"]),
+    ("sbt-test", "sbt -v clean test", []),
+    ("sbt-test", "sbt core/test", ["core/test"]),
+    ("sbt-test", "sbt assembly", None),
 ])
 def test_a_declared_command_gives_its_own_arguments(name, command, args):
     [adapter] = [a for f in RUNNER_FACTORIES if (a := f(python=None)).adapter_id == name]
@@ -151,14 +164,22 @@ def test_the_frame_that_raised_decides_the_origin(message, test, expected):
 
 def _sentences():
     """What the runners can say, as they build it: the constants, and every reason their patterns give."""
-    from assertiva.adapters import cargo_test, cpp_tests, csharp_tests, ctest, dotnet_test, php_tests, phpunit, rspec, ruby_tests, rust_tests
+    from assertiva.adapters import (cargo_test, cpp_tests, csharp_tests, ctest, dart_test, dotnet_test, minitest, mix_test, pest, php_tests, phpunit, rspec,
+                                    ruby_tests, rust_tests, sbt_test, swift_test)
 
     out = [limit for reader in (csharp_tests, rust_tests, php_tests, ruby_tests, cpp_tests) for limit in reader.LIMITS]
-    for adapter in (dotnet_test.DotnetTestAdapter, cargo_test.CargoTestAdapter, ctest.CTestAdapter, phpunit.PhpUnitAdapter, rspec.RSpecAdapter):
+    for adapter in (dotnet_test.DotnetTestAdapter, cargo_test.CargoTestAdapter, ctest.CTestAdapter, phpunit.PhpUnitAdapter, rspec.RSpecAdapter, pest.PestAdapter,
+                    minitest.MinitestAdapter, dart_test.DartTestAdapter, mix_test.MixTestAdapter, swift_test.SwiftTestAdapter, sbt_test.SbtTestAdapter):
         out += [*adapter.limits, adapter.missing]
     for module in (dotnet_test, cargo_test, ctest):
         out += [f"shop: {reason}: details" for _, reason in module._BLOCKED]
-    return out
+    for module in (minitest, dart_test, mix_test, pest, swift_test, sbt_test):  # what is written in the code itself, with a value in each place
+        source = Path(module.__file__).read_text(encoding="utf-8")
+        for said in re.findall(r'(?:errors=\[|errors\.append\(|blocked=|blocked = |limitations\.append\()f?"([^"]+)"', source):
+            text = re.sub(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", "x", said)
+            if re.search(r"[a-z]{3}", text):  # not only what comes from elsewhere
+                out.append(text if text.startswith("x: the system") else f"shop: {text}")
+    return [*out, f"shop: {dart_test.NOT_RESOLVED}", "shop: test/a_test.dart: did not load: x", "shop: test/a_test.dart: (setUpAll) failed, and the tests it is for did not run: x"]
 
 
 def test_everything_a_runner_says_has_its_portuguese():
@@ -201,6 +222,139 @@ def test_what_a_run_says_has_its_portuguese(tmp_path, monkeypatch):
     for left, status in ((("green", "gone"), "UNKNOWN"), (("gone",), "BLOCKED"), (("empty",), "UNKNOWN"), (("green",), "PASS"), (("green", "empty"), "UNKNOWN")):
         monkeypatch.setattr(Runner, "units", lambda self, root, left=left: [Unit(name) for name in left])
         assert Runner().run(tmp_path).status.value == status, left
+
+
+# --- what the newer tools write, read without them -------------------------------------------------------------------
+
+def dart(*events):
+    from assertiva.adapters.dart_test import read_events
+
+    start = [{"type": "suite", "suite": {"id": 0, "platform": "vm", "path": "test/a_test.dart"}}]
+    return read_events("\n".join(["flutter says something", *map(json.dumps, [*start, *events])]), Path("/shop"))
+
+
+def dart_test(number, name, result="success", groups=(1,), **more):
+    return [{"type": "testStart", "time": 1, "test": {"id": number, "name": name, "suiteID": 0, "groupIDs": list(groups)}},
+            *([{"type": "error", "testID": number, "error": more.pop("error"), "stackTrace": ""}] if "error" in more else []),
+            {"type": "testDone", "testID": number, "result": result, "hidden": False, "skipped": False, "time": 5, **more}]
+
+
+def test_a_dart_set_up_that_failed_is_an_error_and_not_a_test():
+    read = dart(*dart_test(1, "db (setUpAll)", "error", error="no database"), *dart_test(2, "adds"), {"type": "done", "success": False})
+    assert read.errors == ["test/a_test.dart: db (setUpAll) failed, and the tests it is for did not run: no database"]
+    assert [i.invocation_id for i in read.invocations] == ["test/a_test.dart::adds"]
+
+
+def test_a_dart_run_that_was_cut_is_an_error():
+    read = dart(*dart_test(1, "adds"), dart_test(2, "hangs")[0])
+    assert read.errors == ["hangs: started and has no result", "the test runner ended before it finished: the tests after the last result did not run"]
+
+
+def test_a_widget_test_says_what_flutter_printed():
+    start, end = dart_test(1, "shows the fee", "error")
+    shown = {"type": "print", "testID": 1, "messageType": "print", "message": "The following TestFailure was thrown:\nExpected: exactly one matching candidate"}
+    said = {"type": "error", "testID": 1, "error": "Test failed. See exception logs above.\nThe test description was: shows the fee", "stackTrace": ""}
+    [result] = dart(start, shown, said, end, {"type": "done"}).invocations
+    assert result.outcome.value == "FAILED" and "exactly one matching" in result.message
+
+
+def swift(text, tmp_path):
+    from assertiva.adapters.swift_test import Sources, read_xctest
+
+    (tmp_path / "Tests/ShopTests").mkdir(parents=True)
+    (tmp_path / "Tests/ShopTests/FeeTests.swift").write_text("import XCTest\nfinal class FeeTests: XCTestCase { func testPays() {} }", encoding="utf-8")
+    return read_xctest(text, tmp_path, Sources(tmp_path))
+
+
+APPLE = '''Test Case '-[ShopTests.FeeTests testPays]' started.
+/w/FeeTests.swift:9: error: -[ShopTests.FeeTests testPays] : XCTAssertEqual failed: ("990") is not equal to ("890")
+Test Case '-[ShopTests.FeeTests testPays]' failed (0.012 seconds).
+'''
+
+
+def test_the_text_of_xctest_on_apple_systems_is_read(tmp_path):
+    read = swift(APPLE + "\t Executed 1 test, with 1 failure (0 unexpected) in 0.0 (0.0) seconds\n", tmp_path)
+    [result] = read.invocations
+    assert (result.invocation_id, result.outcome.value, read.errors) == ("Tests/ShopTests/FeeTests.swift::FeeTests.testPays", "FAILED", []) and '"890"' in result.message
+
+
+@pytest.mark.parametrize("text, error", [
+    (APPLE, "XCTest ended before it finished"),
+    (APPLE + "Test Case 'FeeTests.testNext' started at 2026-01-01 00:00:00.000\nFatal error: boom", "FeeTests.testNext: started and has no result")])
+def test_an_xctest_run_that_was_cut_is_an_error(text, error, tmp_path):
+    assert [e for e in swift(text, tmp_path).errors if e.startswith(error)]
+
+
+def test_exunit_records_that_stop_are_an_error(tmp_path):
+    from assertiva.adapters.mix_test import read_records
+
+    lines = [["suite"], ["test", "passed", "ShopTest", "test pays: \u00e7 \"x\"", "test", str(tmp_path / "test/a_test.exs"), "1500", ""],
+             ["test", "passed", "ShopTest", "doctest Shop.fee/1 (1)", "doctest", str(tmp_path / "test/a_test.exs"), "0", ""]]
+    (tmp_path / "r").write_text("\n".join(" ".join(base64.b64encode(f".{f}".encode()).decode() for f in line) for line in lines), encoding="utf-8")
+    read = read_records(tmp_path / "r", tmp_path)
+    assert [i.invocation_id for i in read.invocations] == ['test/a_test.exs::ShopTest::pays: \u00e7 "x"', "test/a_test.exs::ShopTest::doctest Shop.fee/1 (1)"]
+    assert read.errors == ["ExUnit ended before it finished: the tests after the last result did not run"]
+
+
+@pytest.mark.parametrize("lines, errors, blocked", [
+    ([{"class": "T", "name": "test_a", "state": "passed", "file": "test/t_test.rb", "time": 0, "assertions": 1, "message": ""}],
+     ["the process ended before Minitest finished: the tests after the last result did not run"], None),
+    ([{"unloaded": "test/t_test.rb", "message": "LoadError: cannot load such file -- minitest/autorun"}, {"other": ""}], [], "gems of the project are not on this machine: minitest"),
+    ([{"unloaded": "test/t_test.rb", "message": "LoadError: cannot load such file -- shop"}, {"finished": "5"}], ["test/t_test.rb: did not load: LoadError: cannot load such file -- shop"], None),
+    ([{"other": "Test::Unit"}], [], "the tests are written for Test::Unit, which is not run here")])
+def test_minitest_results_that_are_missing_are_said(tmp_path, lines, errors, blocked):
+    from assertiva.adapters.minitest import read_results
+
+    (tmp_path / "r").write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+    read = read_results(tmp_path / "r", tmp_path)
+    assert (read.errors, read.blocked) == (errors, blocked)
+
+
+def test_specs_of_minitest_are_not_given_to_rspec(tmp_path):
+    from assertiva.adapters.minitest import MinitestAdapter
+    from assertiva.adapters.rspec import RSpecAdapter
+
+    for name, helper in (("one", 'require "minitest/global_expectations/autorun"'), ("two", 'require "rspec"\nrequire "minitest"')):
+        (tmp_path / name / "spec").mkdir(parents=True)
+        (tmp_path / name / "spec/spec_helper.rb").write_text(helper, encoding="utf-8")
+        (tmp_path / name / "spec/a_spec.rb").write_text('describe("a") { it("b") { } }', encoding="utf-8")
+    assert ([u.folder for u in MinitestAdapter().units(tmp_path)], [u.folder for u in RSpecAdapter().units(tmp_path)]) == (["one"], ["two"])
+
+
+def test_only_the_sbt_reports_of_this_run_count_and_a_lost_suite_is_an_error(tmp_path, monkeypatch):
+    import os
+
+    from assertiva.adapters.sbt_test import SbtTestAdapter
+    from assertiva.process import CommandResult
+
+    reports = tmp_path / "target/test-reports"
+    reports.mkdir(parents=True)
+    (tmp_path / "build.sbt").write_text("", encoding="utf-8")
+    old = reports / "TEST-shop.Old.xml"
+    old.write_text('<testsuite tests="1"><testcase classname="shop.Old" name="a"/></testsuite>', encoding="utf-8")
+    os.utime(old, (1, 1))
+
+    def command(self, words, cwd, left):
+        (reports / "TEST-shop.New.xml").write_text('<testsuite tests="1"><testcase classname="shop.New" name="b"/></testsuite>', encoding="utf-8")
+        return CommandResult(words, ".", "", 0.1, 1, 1, stdout="[error] Error: Total 2, Failed 0, Errors 1, Passed 1\n")
+
+    monkeypatch.setattr(SbtTestAdapter, "_command", command)
+    monkeypatch.setattr(SbtTestAdapter, "executable", lambda self, root: "sbt")
+    run = SbtTestAdapter().run(tmp_path)
+    assert [i.invocation_id for i in run.invocations] == ["shop.New.b"] and run.status.value == "FAIL"
+    assert run.collection_errors[0].startswith("project: sbt counts 1 error(s) that no result shows")
+
+
+def test_an_umbrella_of_elixir_is_one_unit(tmp_path):
+    from assertiva.adapters.mix_test import MixTestAdapter
+
+    for folder, text in (("", 'apps_path: "apps"'), ("apps/a/", "app: :a"), ("tools/", "app: :tools")):
+        (tmp_path / folder / "test").mkdir(parents=True, exist_ok=True)
+        (tmp_path / folder / "mix.exs").write_text(text, encoding="utf-8")
+        (tmp_path / folder / "test/a_test.exs").write_text("", encoding="utf-8")
+    assert [u.folder for u in MixTestAdapter().units(tmp_path)] == [""]
+    (tmp_path / "mix.exs").write_text("app: :main", encoding="utf-8")
+    assert [u.folder for u in MixTestAdapter().units(tmp_path)] == ["", "apps/a", "tools"]
 
 
 def test_an_imported_trx_is_tied_to_the_files_of_the_project(tmp_path):

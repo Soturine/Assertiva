@@ -234,7 +234,7 @@ jobs:
           ! grep -q "SKIPPED" "$RUNNER_TEMP/tools.txt"
 
   stacks:
-    # .NET, Rust, C++, PHP and Ruby: the toolchains of one Ubuntu release (its own signed packages, no other installer) on one small
+    # .NET, Rust, C++, PHP, Ruby and Elixir: the toolchains of one Ubuntu release (its own signed packages, no other installer) on one small
     # project each. A stack that is missing fails the job instead of skipping. The packages of .NET come in a step of their own; the
     # tests that follow download nothing.
     name: .NET, Rust, C++, PHP and Ruby
@@ -248,8 +248,8 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends python3 python3-yaml python3-pytest python3-pytest-xdist git ca-certificates \
-            dotnet-sdk-10.0 cargo rustc cmake ninja-build g++ libgtest-dev catch2 doctest-dev php-cli php-xml php-mbstring phpunit ruby ruby-rspec bundler
-          dotnet --version; cargo --version; cmake --version | head -1; g++ --version | head -1; phpunit --version; rspec --version | head -1
+            dotnet-sdk-10.0 cargo rustc cmake ninja-build g++ libgtest-dev catch2 doctest-dev php-cli php-xml php-mbstring phpunit php-curl composer unzip ruby ruby-rspec ruby-minitest bundler elixir
+          elixir --version | tail -1; dotnet --version; cargo --version; cmake --version | head -1; g++ --version | head -1; phpunit --version; rspec --version | head -1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -257,18 +257,71 @@ jobs:
         run: |
           mkdir /tmp/restore && cp -r tests/fixtures/stacks/dotnet tests/fixtures/stacks/dotnet-platform /tmp/restore
           for project in /tmp/restore/*/tests/*/*.csproj; do dotnet restore "$project"; done
+      - name: Packages of the Pest project
+        run: |
+          mkdir /tmp/prepared && cp -r tests/fixtures/stacks/pest /tmp/prepared
+          composer install -q --no-interaction --working-dir /tmp/prepared/pest
       - name: Every stack against its known results
         shell: bash
         env:
-          ASSERTIVA_REQUIRE_STACKS: rust,cmake,cmake-frameworks,php,ruby,dotnet,dotnet-platform
+          ASSERTIVA_REQUIRE_STACKS: rust,cmake,cmake-frameworks,php,ruby,dotnet,dotnet-platform,pest,minitest,elixir
+          ASSERTIVA_PREPARED_STACKS: /tmp/prepared
           PYTHONPATH: ${{ github.workspace }}
         run: |
           set -o pipefail
-          python3 -m pytest -q -rs -n 4 -p no:cacheprovider tests/test_native_stacks.py tests/test_native_run.py | tee /tmp/stacks.txt
+          python3 -m pytest -q -rs -n 4 -p no:cacheprovider tests/test_native_stacks.py tests/test_native_run.py -k "not dart and not swift and not scala" | tee /tmp/stacks.txt
+          ! grep -q "SKIPPED" /tmp/stacks.txt
+
+  languages:
+    # Dart, Swift and Scala, each in the image its project or its community publishes. What the project needs is downloaded in a step
+    # of its own; the tests that follow download nothing.
+    name: ${{ matrix.stack }}
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stack: dart
+            image: dart:stable
+            prepare: dart pub get
+          - stack: swift
+            image: swift:6.2-noble
+            prepare: swift --version
+          - stack: scala
+            image: sbtscala/scala-sbt:eclipse-temurin-25.0.5.1_2_1.13.2_3.9.0
+            prepare: sbt --batch Test/compile
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+      options: --user root
+    env:
+      HOME: /root  # the caches of the image are there
+    steps:
+      - name: Python for the tests
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends python3 python3-yaml python3-pytest python3-pytest-xdist git ca-certificates
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: What the project needs
+        run: |
+          mkdir /tmp/prepared && cp -r tests/fixtures/stacks/${{ matrix.stack }} /tmp/prepared && cd /tmp/prepared/${{ matrix.stack }}
+          ${{ matrix.prepare }}
+      - name: The stack against its known results
+        shell: bash
+        env:
+          ASSERTIVA_REQUIRE_STACKS: ${{ matrix.stack }}
+          ASSERTIVA_PREPARED_STACKS: /tmp/prepared
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -o pipefail
+          python3 -m pytest -q -rs -n 2 -p no:cacheprovider tests/test_native_stacks.py -k ${{ matrix.stack }} | tee /tmp/stacks.txt
           ! grep -q "SKIPPED" /tmp/stacks.txt
 
   macos:
-    # The JDK and the Gradle distribution provisioned on macOS (sha256-verified), then real Gradle runs on them.
+    # The JDK and the Gradle distribution provisioned on macOS (sha256-verified), then real Gradle runs on them; and the Swift of Xcode,
+    # whose XCTest writes its results in another form.
     name: macOS JDK and Gradle
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
@@ -285,6 +338,10 @@ jobs:
           ASSERTIVA_RUN_GRADLE: "1"
           ASSERTIVA_TOOLS: ${{ runner.temp }}/assertiva-tools
         run: pytest -q tests/test_gradle.py
+      - name: Swift on macOS
+        env:
+          ASSERTIVA_REQUIRE_STACKS: swift
+        run: pytest -q tests/test_native_stacks.py -k swift
 
   windows:
     # The core suite on every pull request commit; the same full suites as Linux on main, tags and dispatch: paths (260-character limit, case, junctions), process trees and signals, file

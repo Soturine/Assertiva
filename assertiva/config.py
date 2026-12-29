@@ -4,7 +4,8 @@
 
     [tests]
     runners = ["unittest"]  # when detection cannot know: pytest, unittest, django, jest, vitest, playwright, maven, gradle,
-                           # node-test, busted, go-test, dotnet-test, cargo-test, ctest, phpunit, rspec
+                           # node-test, busted, go-test, dotnet-test, cargo-test, ctest, phpunit, rspec, pest, minitest,
+                           # dart-test, mix-test, swift-test, sbt-test
     timeout_s = 1800        # per test run (default 900; Maven 1200)
 
     [[impact.map]]          # files no adapter relates to tests (data, templates, SQL): which tests they affect
@@ -59,7 +60,7 @@ class DeclaredCheck:
     runs: tuple[str, ...] = ()
     enforced: str | None = None
 RUNNERS = ("pytest", "unittest", "django", "jest", "vitest", "playwright", "maven", "gradle", "node-test", "busted", "go-test",
-           "dotnet-test", "cargo-test", "ctest", "phpunit", "rspec")
+           "dotnet-test", "cargo-test", "ctest", "phpunit", "rspec", "pest", "minitest", "dart-test", "mix-test", "swift-test", "sbt-test")
 
 
 @dataclass(frozen=True)

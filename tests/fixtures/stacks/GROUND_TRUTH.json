@@ -159,5 +159,140 @@
         "VALUE"
       ]
     }
+  },
+  "pest": {
+    "status": "FAIL",
+    "outcomes": {
+      "tests/ShippingTest.php::fee by total[small]": "PASSED",
+      "tests/ShippingTest.php::fee by total[free]": "PASSED",
+      "tests/ShippingTest.php::`a negative total` → it is refused": "PASSED",
+      "tests/ShippingTest.php::it has the old fee": "FAILED",
+      "tests/ShippingTest.php::it is faster by express": "SKIPPED",
+      "tests/ShippingTest.php::it checks nothing": "PASSED",
+      "tests/ShippingTest.php::it waits for a price table": "SKIPPED",
+      "tests/Unit/OldTest.php::OldTest::test_free_from_the_limit": "PASSED",
+      "tests/Unit/OldTest.php::OldTest::testRows[one]": "PASSED",
+      "tests/Unit/OldTest.php::OldTest::testRows[#0]": "PASSED"
+    },
+    "errors": [],
+    "limitation": "1 test(s) passed without making an assertion: tests/ShippingTest.php::it checks nothing",
+    "trap": "the todo has no body, and Pest prints the names of a PHPUnit class its own way",
+    "checks": {
+      "tests/ShippingTest.php::fee by total": [
+        "VALUE"
+      ],
+      "tests/ShippingTest.php::`a negative total` → it is refused": [
+        "SPECIFIC_ERROR"
+      ],
+      "tests/ShippingTest.php::it has the old fee": [
+        "VALUE"
+      ],
+      "tests/ShippingTest.php::it is faster by express": [
+        "VALUE"
+      ],
+      "tests/ShippingTest.php::it checks nothing": [],
+      "tests/Unit/OldTest.php::OldTest::test_free_from_the_limit": [
+        "VALUE"
+      ],
+      "tests/Unit/OldTest.php::OldTest::testRows": [
+        "VALUE"
+      ]
+    }
+  },
+  "minitest": {
+    "status": "FAIL",
+    "outcomes": {
+      "test/shipping_test.rb::ShippingTest#test_small_orders_pay": "PASSED",
+      "test/shipping_test.rb::ShippingTest#test_negative_is_refused": "PASSED",
+      "test/shipping_test.rb::ShippingTest#test_old_fee": "FAILED",
+      "test/shipping_test.rb::ShippingTest#test_express_is_faster": "SKIPPED",
+      "test/shipping_test.rb::ShippingTest#test_checks_nothing": "PASSED",
+      "test/shipping_test.rb::big orders#test_0001_are free": "PASSED",
+      "test/never_test.rb::NeverTest#test_free_from_the_limit": "PASSED"
+    },
+    "errors": [],
+    "limitation": "1 test(s) passed without making an assertion: test/shipping_test.rb::ShippingTest#test_checks_nothing",
+    "trap": "never_test.rb alone ends with code 0 and runs nothing",
+    "checks": {
+      "test/never_test.rb::NeverTest#test_free_from_the_limit": [
+        "VALUE"
+      ],
+      "test/shipping_test.rb::ShippingTest#test_small_orders_pay": [
+        "VALUE"
+      ],
+      "test/shipping_test.rb::ShippingTest#test_negative_is_refused": [
+        "SPECIFIC_ERROR"
+      ],
+      "test/shipping_test.rb::ShippingTest#test_old_fee": [
+        "VALUE"
+      ],
+      "test/shipping_test.rb::ShippingTest#test_express_is_faster": [
+        "GUARD"
+      ],
+      "test/shipping_test.rb::ShippingTest#test_checks_nothing": [],
+      "test/shipping_test.rb::big orders#test_0001_are free": [
+        "VALUE"
+      ]
+    }
+  },
+  "dart": {
+    "status": "FAIL",
+    "outcomes": {
+      "test/shipping_test.dart::small orders pay": "PASSED",
+      "test/shipping_test.dart::big orders are free": "PASSED",
+      "test/shipping_test.dart::big orders are free#2": "PASSED",
+      "test/shipping_test.dart::a negative total is refused": "PASSED",
+      "test/shipping_test.dart::old fee": "FAILED",
+      "test/shipping_test.dart::is faster by express": "SKIPPED",
+      "test/shipping_test.dart::checks nothing": "PASSED"
+    },
+    "errors": [
+      "project: test/broken_test.dart: did not load: "
+    ],
+    "trap": "broken_test.dart does not compile: its test has no result of its own"
+  },
+  "elixir": {
+    "status": "FAIL",
+    "outcomes": {
+      "test/shipping_test.exs::ShippingTest::small orders pay": "PASSED",
+      "test/shipping_test.exs::ShippingTest::big orders are free": "PASSED",
+      "test/shipping_test.exs::ShippingTest::a negative total is refused": "PASSED",
+      "test/shipping_test.exs::ShippingTest::old fee": "FAILED",
+      "test/shipping_test.exs::ShippingTest::is faster by express": "SKIPPED",
+      "test/shipping_test.exs::ShippingTest::every total": "SKIPPED",
+      "test/shipping_test.exs::ShippingTest::checks nothing": "PASSED",
+      "test/shipping_test.exs::BrokenSetupTest::never starts": "ERROR"
+    },
+    "errors": [],
+    "trap": "ExUnit prints `never starts` like a test that passed; its setup_all failed"
+  },
+  "swift": {
+    "status": "FAIL",
+    "outcomes": {
+      "Tests/ShopTests/ShippingTests.swift::ShippingTests.testSmallOrdersPay": "PASSED",
+      "Tests/ShopTests/ShippingTests.swift::ShippingTests.testNegativeIsRefused": "PASSED",
+      "Tests/ShopTests/ShippingTests.swift::ShippingTests.testOldFee": "FAILED",
+      "Tests/ShopTests/ShippingTests.swift::ShippingTests.testExpressIsFaster": "SKIPPED",
+      "Tests/ShopTests/ShippingTests.swift::ShippingTests.testChecksNothing": "PASSED",
+      "Tests/ShopTests/FeeTests.swift::FeeTests.bigOrdersAreFree": "PASSED",
+      "Tests/ShopTests/FeeTests.swift::FeeTests.byTotal(total:)": "PASSED",
+      "Tests/ShopTests/FeeTests.swift::FeeTests.oldFeeOfTesting": "FAILED",
+      "Tests/ShopTests/FeeTests.swift::FeeTests.express": "SKIPPED"
+    },
+    "errors": [],
+    "trap": "the JUnit file of XCTest exists only with --parallel, and shows the skipped test as passed"
+  },
+  "scala": {
+    "status": "FAIL",
+    "outcomes": {
+      "src/test/scala/ShippingSuite.scala::ShippingSuite.small orders pay": "PASSED",
+      "src/test/scala/ShippingSuite.scala::ShippingSuite.a negative total is refused": "PASSED",
+      "src/test/scala/ShippingSuite.scala::ShippingSuite.old fee": "FAILED",
+      "src/test/scala/ShippingSuite.scala::ShippingSuite.is faster by express": "SKIPPED",
+      "src/test/scala/ShippingSuite.scala::ShippingSuite.checks nothing": "PASSED",
+      "src/test/scala/FeeSpec.scala::FeeSpec.A big order should be free": "PASSED",
+      "src/test/scala/FeeSpec.scala::FeeSpec.A big order should be faster by express": "SKIPPED"
+    },
+    "errors": []
   }
 }

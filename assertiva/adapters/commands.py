@@ -33,7 +33,7 @@ _TOOLS: dict[tuple[str, str | None], K] = {
     ("busted", None): K.TEST, ("luarocks", "test"): K.TEST, ("luacheck", None): K.LINT, ("stylua", None): K.FORMAT,
     ("cargo", "test"): K.TEST, ("cargo", "clippy"): K.LINT, ("cargo", "build"): K.BUILD, ("cargo", "fmt"): K.FORMAT,
     ("ctest", None): K.TEST, ("phpunit", None): K.TEST, ("pest", None): K.TEST, ("rspec", None): K.TEST, ("bats", None): K.TEST, ("swift", "test"): K.TEST,
-    ("dart", "test"): K.TEST, ("flutter", "test"): K.TEST, ("mix", "test"): K.TEST, ("cargo", "nextest"): K.TEST, ("cargo", "mutants"): K.MUTATION,
+    ("dart", "test"): K.TEST, ("flutter", "test"): K.TEST, ("mix", "test"): K.TEST, ("sbt", None): K.TEST, ("cargo", "nextest"): K.TEST, ("cargo", "mutants"): K.MUTATION,
     ("cmake", "--build"): K.BUILD, ("dotnet-stryker", None): K.MUTATION, ("infection", None): K.MUTATION, ("cargo", "audit"): K.DEPENDENCY, ("cargo", "deny"): K.DEPENDENCY,
     ("phpstan", None): K.STATIC_ANALYSIS, ("psalm", None): K.STATIC_ANALYSIS, ("php-cs-fixer", None): K.FORMAT, ("rubocop", None): K.LINT,
     ("clang-tidy", None): K.STATIC_ANALYSIS, ("cppcheck", None): K.STATIC_ANALYSIS, ("clang-format", None): K.FORMAT, ("shellcheck", None): K.LINT,

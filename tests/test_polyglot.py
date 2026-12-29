@@ -15,11 +15,11 @@ from assertiva.test_languages import LANGUAGES, test_files_by_language as by_lan
 
 from conftest import write
 
-ELIXIR = 'defmodule LegacyTest do\n  use ExUnit.Case\n  test "adds" do\n    assert 1 + 1 == 2\n  end\nend\n'
+CLOJURE = '(ns legacy-test (:require [clojure.test :refer [deftest is]]))\n\n(deftest adds (is (= 2 (+ 1 1))))\n'
 
 
 def repository(root):
-    """Python (passes), Go (one known failure), Rust (its tool is not here) and Elixir (nothing here runs it)."""
+    """Python (passes), Go (one known failure), Rust (its tool is not here) and Clojure (nothing here runs it)."""
     write(root / "billing/tests/test_fee.py", "def fee(total):\n    return 0 if total >= 100 else 9\n\n\ndef test_fee():\n    assert fee(1) == 9\n\n\ndef test_free():\n    assert fee(100) == 0\n")
     write(root / "orders/go.mod", "module example.com/orders\n\ngo 1.21\n")
     write(root / "orders/fee.go", "package orders\n\nfunc Fee(total int) int {\n\tif total >= 100 {\n\t\treturn 0\n\t}\n\treturn 9\n}\n")
@@ -27,8 +27,8 @@ def repository(root):
           'func TestOldFee(t *testing.T) {\n\tif got := Fee(1); got != 8 {\n\t\tt.Fatalf("got %d, want 8", got)\n\t}\n}\n')
     write(root / "engine/Cargo.toml", '[package]\nname = "engine"\nversion = "0.1.0"\n')
     write(root / "engine/src/lib.rs", "pub fn one() -> i64 { 1 }\n\n#[test]\nfn is_one() { assert_eq!(one(), 1); }\n")
-    write(root / "legacy/mix.exs", "defmodule Legacy.MixProject do\nend\n")
-    write(root / "legacy/test/legacy_test.exs", ELIXIR)
+    write(root / "legacy/deps.edn", "{}\n")
+    write(root / "legacy/test/legacy_test.clj", CLOJURE)
     return root
 
 
@@ -62,7 +62,7 @@ def test_every_runner_says_which_tests_it_takes():
 
     taken = {language for factory in RUNNER_FACTORIES for language in factory(python=None).test_languages}
     assert all(factory(python=None).test_languages for factory in RUNNER_FACTORIES) and taken <= set(LANGUAGES)
-    assert {"Elixir", "Dart", "Swift", "Shell", "Minitest"} <= set(LANGUAGES) - taken  # said, not run
+    assert {"Clojure", "Erlang", "Haskell", "Shell", "PowerShell"} <= set(LANGUAGES) - taken  # said, not run
 
 
 def test_an_imported_result_that_names_the_files_counts(tmp_path):
@@ -70,9 +70,9 @@ def test_an_imported_result_that_names_the_files_counts(tmp_path):
     from assertiva.models import Outcome, RunEvidence
 
     root = repository(tmp_path)
-    files, adapters = ["legacy/test/legacy_test.exs", "billing/tests/test_fee.py"], runner_adapters(root)
-    run = RunEvidence(adapter_id="junit", mode="report", status=None, invocations=[named("legacy/test/legacy_test.exs::adds", Outcome.PASSED)])
-    assert without_a_runner(files, adapters, []) == {"Elixir": files[:1]} and without_a_runner(files, adapters, [run]) == {}
+    files, adapters = ["legacy/test/legacy_test.clj", "billing/tests/test_fee.py"], runner_adapters(root)
+    run = RunEvidence(adapter_id="junit", mode="report", status=None, invocations=[named("legacy/test/legacy_test.clj::adds", Outcome.PASSED)])
+    assert without_a_runner(files, adapters, []) == {"Clojure": files[:1]} and without_a_runner(files, adapters, [run]) == {}
 
 
 # --- the audit --------------------------------------------------------------------------------------------------------
@@ -80,7 +80,7 @@ def test_an_imported_result_that_names_the_files_counts(tmp_path):
 def test_a_static_audit_names_the_language_nothing_runs(tmp_path, capsys):
     code, report = audited(repository(tmp_path / "shop"), capsys)
     found = finding(report, "TESTS_WITHOUT_A_RUNNER")
-    assert code == 0 and found["severity"] == "info" and found["evidence"]["languages"] == {"Elixir": 1}
+    assert code == 0 and found["severity"] == "info" and found["evidence"]["languages"] == {"Clojure": 1}
 
 
 def test_one_stack_alone_has_no_such_finding(calc_project, capsys):
@@ -100,13 +100,13 @@ def test_every_stack_of_the_repository_has_its_own_answer(tmp_path, capsys, monk
     # what did not run is said, one line per stack
     unknown = report["remaining_unknowns"]
     assert "test outcomes of cargo-test: no result to rely on (BLOCKED), so they are UNKNOWN" in unknown
-    assert "Elixir tests (1 files, such as legacy/test/legacy_test.exs): no runner of this audit takes them, so their outcomes are UNKNOWN" in unknown
+    assert "Clojure tests (1 files, such as legacy/test/legacy_test.clj): no runner of this audit takes them, so their outcomes are UNKNOWN" in unknown
     assert finding(report, "TESTS_WITHOUT_A_RUNNER")["severity"] == "medium" and report["status"] == "FINDINGS"
     assert finding(report, "STATIC_INVENTORY_DIVERGES_FROM_NATIVE") is None  # two Python tests read, two run: Go is not counted
     # the gate and the page
     assert code == 1 and report["gate"]["result"] == "FAIL"
     page = open(os.path.join(os.path.dirname(report["report_path"]), "audit.html"), encoding="utf-8").read()
-    assert "Testes Elixir (1 arquivos, sem executor aqui)" in page and "Cargo" in page and "TestOldFee" in page
+    assert "Testes Clojure (1 arquivos, sem executor aqui)" in page and "Cargo" in page and "TestOldFee" in page
 
 
 @pytest.mark.integration

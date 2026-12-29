@@ -61,9 +61,9 @@ Versions, licences and activity read in the official repositories on 2026-12-27.
 | .NET, xUnit v3 4.0.4, NUnit 5.0.0, MSTest 4.5.3 (MIT and Apache-2.0) | ADOPT | TRX is the common report of both test platforms |
 | Rust and Cargo | ADOPT | libtest has no stable JSON output, so its text is read; nextest 0.9.154 (Apache-2.0) is recognized as a check, and its JUnit is imported |
 | CMake 4.5.2 (BSD-3-Clause), GoogleTest, Catch2 | ADOPT the run | CTest writes JUnit since 3.21; what a C++ test checks is not read. Meson 1.13.1 deferred: its JUnit is imported |
-| PHPUnit 13.5.6 (BSD-3-Clause), RSpec 3.13 (MIT) | ADOPT the run | both have a structured report. Pest 5.5.0 and Minitest 6.1.0 deferred: named, their JUnit is imported |
+| PHPUnit 13.5.6 (BSD-3-Clause), RSpec 3.13 (MIT) | ADOPT the run | both have a structured report. Pest 5.5.0 and Minitest 6.1.0 were deferred, and run since after 1.9.4 |
 | Stryker.NET 5.2.0, cargo-mutants 27.1.0, Infection 0.35.16, Mull 0.40.0 | DEFER | not run by the engine; reports of the Stryker family are imported. The `mutant` gem has a commercial licence: not proposed |
-| Dart/Flutter, Swift 6.4.4, Elixir 1.20.5, Scala through sbt 2.1.4 | DEFER | no project here needs them and no runner was tried; test files are named, results come by JUnit or a receipt |
+| Dart/Flutter, Swift 6.4.4, Elixir 1.20.5, Scala through sbt 2.1.4 | DEFER, then ADOPT after 1.9.4 | the maintainer asked for them; see the end |
 | Shell (bats 1.14.0), PowerShell (Pester 6.3.0), R, Julia, Robot Framework 7.5.1 and the rest | DEFER | same path; Bats, Pester and Robot Framework write JUnit |
 
 ## A copy that ran the original sources
@@ -155,7 +155,7 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 
 | Item | State | What reopens it |
 | --- | --- | --- |
-| Runners for Dart/Flutter, Swift, Elixir and Scala | DEFERRED | a project that uses one of them and feedback about it |
+| Runners for Dart/Flutter, Swift, Elixir, Scala, Pest and Minitest | added after 1.9.4, see the end | — |
 | Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
 | What C++, PHP and Ruby tests check | corrected after 1.9.4, see the end | — |
 | Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
@@ -242,3 +242,20 @@ Three readers, one per language, that give the same facts as the others. The exp
 | P-05 | names against the tools | the fixtures with PHPUnit 13, RSpec 3.13, GoogleTest, Catch2 3 and doctest in a container without network; 6 Ruby projects with their own RSpec (`--dry-run`) | every name of the fixtures agrees; in the projects the names that differ are computed when the file loads, come from the matcher of a one-line example, or belong to a shared group |
 
 After the differences were corrected the samples are no longer unseen: the numbers above describe the first answer.
+
+## Pest, Minitest, ExUnit, Dart, Swift and sbt, after 1.9.4
+
+One small project for each (`tests/fixtures/stacks`), with a failure, a skip, a test that checks nothing and one trap of the
+tool; the expected results were written before the runners ran. All of them ran in containers without network.
+
+| ID | What was checked | How | Result |
+| --- | --- | --- | --- |
+| Q-01 | every result of the fixtures | Pest 4.7.8, Minitest 5.26, Elixir 1.18.6, Dart 3.14, Swift 6.2.4 and sbt 1.11.7 | Minitest, Dart and ExUnit agreed at the first run; Pest, Swift and sbt had the outcomes right and some names wrong, corrected |
+| Q-02 | totals of public projects, against what the tool prints | Dart: `collection` 1706, `path` 505, `args` 292. Elixir: `plug` 764, `nimble_options` 160, `jason` 445, `gen_stage` 215. Minitest: `globalid` 188, `connection_pool` 87, `roda` 2106, `minitest` 434, `rack-test` 301, `simple_form` 806. Pest: `termwind` 196, `period` 572, `pest-plugin-arch` 121, `laravel-data` 1411. Swift: `swift-algorithms` 224, `swift-prometheus` 66. sbt: `circe-config` 28 | the same totals and the same failures. For Dart the reporter prints no total: only its own success is compared |
+| Q-03 | what the projects showed | the same runs | `roda` loads Minitest by another name and was not recognized; the suite of Minitest makes reporters of its own, whose results were counted as if they were tests (495 for 434): both corrected. `rake` is written for test-unit, `swift-argument-parser` does not build with this Swift: both said |
+| Q-04 | what the tools hide | the fixtures | ExUnit prints a test whose `setup_all` failed like one that passed; the JUnit file of XCTest shows a skipped test as passed; a crash in XCTest leaves the later tests without a word; `dart test` downloads by itself when it finds a package changed. Each one has a test |
+| Q-05 | the newest major versions | the same fixtures with Pest 5, Minitest 6, Elixir 1.20 and sbt 2.1.4 | the same results. sbt 2 keeps a cache of the tests that passed: `testFull` is used, and a second run gave every result again |
+| Q-06 | Flutter 3.50.4 | by hand, a synthetic project with widget tests | results and selection right; the reason of a failure is only in what Flutter prints, and is now read. Not in CI |
+
+Not covered: the test targets of an Xcode project, test-unit, Mill, Scala.js and Scala Native apart, and Windows for these six tools
+(only the parts that need no tool run there).

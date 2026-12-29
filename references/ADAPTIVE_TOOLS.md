@@ -8,7 +8,7 @@
 - Reconciliation and what not to claim
 - Worked examples
 
-The engine runs a known set of runners natively (ENGINE.md; since 1.9 also Go, .NET, Rust, CTest, PHPUnit and RSpec). Everything else — Swift, Dart, Elixir, Scala through sbt, shell, Minitest, Pest, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
+The engine runs a known set of runners natively (ENGINE.md; since 1.9 also Go, .NET, Rust, CTest, PHPUnit and RSpec; after 1.9.4 Pest, Minitest, ExUnit, Dart and Flutter, Swift packages and sbt). Everything else — shell, Erlang, Haskell, Xcode projects, Mill, firmware, hybrids, languages that do not exist yet — is still testable: find the project's own tools, run them safely, and bring the evidence back with its provenance intact. A missing adapter is a reason to look for another instrument, not a product failure and not the end of the investigation.
 
 In a repository with several stacks the audit answers for each one: a runner per stack, BLOCKED with the reason when its tool is not on the machine, and `TESTS_WITHOUT_A_RUNNER` with the test files of the languages nothing here runs. Start there: those files are what this protocol is for. A folder with its own configuration can also be audited alone (`assertiva audit <folder>`).
 
@@ -71,7 +71,7 @@ The engine records, never runs, the command. It checks the artifacts' digests (r
 
 ## Worked examples
 
-`examples/adaptive-tools/` holds two synthetic projects with the same pricing rule and the same weak bulk-boundary test. They were made in 1.1, when the engine ran neither stack; it now runs `dotnet test` and RSpec, not Minitest or Stryker.NET:
+`examples/adaptive-tools/` holds two synthetic projects with the same pricing rule and the same weak bulk-boundary test. They were made in 1.1, when the engine ran neither stack; it now runs `dotnet test` and Minitest, not Stryker.NET:
 
 - **Ruby / minitest**: minitest-junit 2.1.0 needed a native extension; it was built in a throwaway container into an isolated gem volume, and the suite ran in `ruby:3.3-slim` with no network, a read-only project mount and a non-root user. A manual negative control (`>=` to `>`) kept the suite green: the boundary is unprotected.
 - **.NET 10 / xUnit + Stryker.NET 5.1.0**: the current Stryker.NET requires the .NET 10 runtime (its documentation, read on 2026-11-27, corrected a plan made from memory). Packages were restored in a download stage; tests and mutation ran offline. 8 of 11 tested mutants were killed; the boundary mutant `quantity > BulkThreshold` survived. The report's container paths are tied to the project by identical content.

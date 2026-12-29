@@ -128,9 +128,45 @@ def _rspec(python=None):
     return RSpecAdapter(python=python)
 
 
+def _pest(python=None):
+    from .pest import PestAdapter
+
+    return PestAdapter(python=python)
+
+
+def _minitest(python=None):
+    from .minitest import MinitestAdapter
+
+    return MinitestAdapter(python=python)
+
+
+def _dart_test(python=None):
+    from .dart_test import DartTestAdapter
+
+    return DartTestAdapter(python=python)
+
+
+def _mix_test(python=None):
+    from .mix_test import MixTestAdapter
+
+    return MixTestAdapter(python=python)
+
+
+def _swift_test(python=None):
+    from .swift_test import SwiftTestAdapter
+
+    return SwiftTestAdapter(python=python)
+
+
+def _sbt_test(python=None):
+    from .sbt_test import SbtTestAdapter
+
+    return SbtTestAdapter(python=python)
+
+
 # Plain lists of factories (called with the target interpreter); no plugin machinery.
 RUNNER_FACTORIES = [_pytest, _unittest, _django, _jest, _vitest, _node_test, _playwright, _maven, _gradle, _busted, _go_test, _dotnet_test, _cargo_test,
-                    _ctest, _phpunit, _rspec]
+                    _ctest, _phpunit, _rspec, _pest, _minitest, _dart_test, _mix_test, _swift_test, _sbt_test]
 ARTIFACT_FACTORIES = [_python_package]
 
 

@@ -11,14 +11,12 @@ import os
 import re
 import shlex
 import shutil
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from assertiva.models import Outcome, RunEvidence
 from assertiva.verification import SupportLevel
 
-from .junit import load_junit
-from .native_run import NativeRunner, Read, Unit, distinct, folders_with, in_project, last_lines, named
+from .native_run import NativeRunner, Read, Unit, distinct, folders_with, in_project, junit_cases, last_lines, named, silent_tests
 
 CONFIGURATIONS = ("phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml")
 _ROW = re.compile(r"^(?P<name>\w+) with data set (?P<row>.*)$", re.S)
@@ -34,13 +32,9 @@ def phpunit_executable(folder: Path) -> str | None:
 
 
 def read_log(path: Path, root: Path) -> Read:
-    imported = load_junit(path)
-    read, silent = Read(errors=list(imported.collection_errors)), []
-    try:
-        report = ET.parse(path).getroot()
-    except ET.ParseError:
-        return Read(errors=["the JUnit log of PHPUnit could not be read"])
-    for case, seen in zip(report.iter("testcase"), imported.invocations):
+    cases, errors = junit_cases(path)
+    read, silent = Read(errors=errors), []
+    for case, seen in cases:
         file = in_project(case.get("file") or "", root) or ""
         name, row = case.get("name") or "", None
         if found := _ROW.match(name):
@@ -52,9 +46,25 @@ def read_log(path: Path, root: Path) -> Read:
         if seen.outcome is Outcome.PASSED and case.get("assertions") == "0":
             silent.append(declaration)
     read.invocations = distinct(read.invocations)
-    if silent:
-        read.limitations.append(f"{len(silent)} test(s) passed without making an assertion: {', '.join(silent[:3])}")
+    read.limitations += silent_tests(silent)
     return read
+
+
+def uses_pest(folder: Path) -> bool:
+    """Whether the tests are Pest's, which PHPUnit alone does not run."""
+    try:
+        declared = json.loads((folder / "composer.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(declared, dict) and "pestphp/pest" in {**(declared.get("require-dev") or {}), **(declared.get("require") or {})}
+
+
+def why_blocked(said: str) -> str | None:
+    """What the PHP tool misses on this machine, in what it said; None when the project is at fault."""
+    if re.search(r"Failed opening required '[^']*vendor/autoload\.php|vendor/autoload\.php.*(?:No such file|does not exist)|Cannot open bootstrap script \"[^\"]*vendor", said):
+        return "the project's Composer dependencies are not installed (vendor/autoload.php)"
+    found = re.search(r"This version of PHPUnit requires PHP [^\n]*|requires? ext(?:ension)?[- ]\S+[^\n]*", said)
+    return found.group()[:240] if found else None
 
 
 class PhpUnitAdapter(NativeRunner):
@@ -74,16 +84,7 @@ class PhpUnitAdapter(NativeRunner):
         return shutil.which("php") if configured is None else configured or None
 
     def units(self, root: Path) -> list[Unit]:
-        return [Unit(f or "project", f) for f in folders_with(Path(root), lambda n: n in CONFIGURATIONS) if not self._pest(Path(root) / f)]
-
-    @staticmethod
-    def _pest(folder: Path) -> bool:
-        """Whether the tests are Pest's, which PHPUnit alone does not run."""
-        try:
-            declared = json.loads((folder / "composer.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return isinstance(declared, dict) and "pestphp/pest" in {**(declared.get("require-dev") or {}), **(declared.get("require") or {})}
+        return [Unit(f or "project", f) for f in folders_with(Path(root), lambda n: n in CONFIGURATIONS) if not uses_pest(Path(root) / f)]
 
     def owns(self, test: str) -> bool:
         return test.partition("::")[0].endswith(".php")
@@ -110,10 +111,8 @@ class PhpUnitAdapter(NativeRunner):
         result = self._command([tool, phpunit, "--log-junit", str(log), "--colors=never", *unit.arguments], folder, left)
         said = result.stdout + "\n" + result.stderr
         if not log.is_file() or not log.read_bytes().strip():
-            if re.search(r"Failed opening required '[^']*vendor/autoload\.php|vendor/autoload\.php.*(?:No such file|does not exist)|Cannot open bootstrap script \"[^\"]*vendor", said):
-                return [result], Read(blocked="the project's Composer dependencies are not installed (vendor/autoload.php)")
-            if found := re.search(r"This version of PHPUnit requires PHP [^\n]*|requires? ext(?:ension)?[- ]\S+[^\n]*", said):
-                return [result], Read(blocked=found.group()[:240])
+            if reason := why_blocked(said):
+                return [result], Read(blocked=reason)
             return [result], Read(errors=[f"PHPUnit wrote no results: {in_project(last_lines(said), root)}"] if result.returncode else [])
         return [result], read_log(log, root)
 
@@ -124,7 +123,7 @@ class PhpUnitAdapter(NativeRunner):
             return None
         if tokens and tokens[0] == "php":
             tokens.pop(0)
-        if not tokens or tokens[0].rsplit("/", 1)[-1] != "phpunit" or any(t in ("&&", "||", "|", ";", ">") for t in tokens):
+        if not tokens or tokens[0].rsplit("/", 1)[-1] != self.tool or any(t in ("&&", "||", "|", ";", ">") for t in tokens):
             return None
         out, skip = [], False
         for token in tokens[1:]:
@@ -132,6 +131,6 @@ class PhpUnitAdapter(NativeRunner):
                 skip = False
             elif token == "--log-junit":
                 skip = True
-            elif not re.match(r"--(?:log-junit|coverage|colors|testdox|no-progress)", token):
+            elif not re.match(r"--(?:log-junit|coverage|colors|testdox|no-progress|parallel|ci\b|compact)", token):
                 out.append(token)
         return out

@@ -19,7 +19,7 @@ from .native_run import NativeRunner, Read, Unit, distinct, folders_with, in_pro
 
 _COLOR = re.compile(r"\x1b\[[0-9;]*m")
 _STATES = {"passed": Outcome.PASSED, "failed": Outcome.FAILED, "pending": Outcome.SKIPPED}
-_NO_GEMS = re.compile(r"Could not find [^\n]* in (?:locally installed gems|any of the sources|rubygems)[^\n]*|command not found: rspec|Bundler::GemNotFound[^\n]*|"
+NO_GEMS = re.compile(r"Could not find [^\n]* in (?:locally installed gems|any of the sources|rubygems)[^\n]*|command not found: rspec|Bundler::GemNotFound[^\n]*|"
                       r"Your Ruby version is [^\n]*|Could not find 'bundler'[^\n]*")
 
 
@@ -55,6 +55,12 @@ def read_json(path: Path, root: Path, folder: str = "") -> Read:
     return read
 
 
+def minitest_specs(folder: Path) -> bool:
+    """Whether the files of `spec/` are Minitest's: they, or their helper, load it and none of them names RSpec."""
+    texts = [p.read_text(encoding="utf-8", errors="replace") for p in sorted((folder / "spec").rglob("*.rb"))]
+    return any(re.search(r"[\"']minitest[/\"']", t) for t in texts) and not any(re.search(r"\bRSpec\b|[\"']rspec\b", t) for t in texts)
+
+
 class RSpecAdapter(NativeRunner):
     adapter_id = "rspec"
     test_languages = ("RSpec",)
@@ -75,7 +81,7 @@ class RSpecAdapter(NativeRunner):
         root, out = Path(root), []
         for folder in folders_with(root, lambda n: n.endswith("_spec.rb")):
             parts = folder.split("/")
-            if "spec" in parts and (owner := "/".join(parts[:parts.index("spec")])) not in out:
+            if "spec" in parts and (owner := "/".join(parts[:parts.index("spec")])) not in out and not minitest_specs(root / owner):
                 out.append(owner)  # the folder that has `spec/`
         return [Unit(f or "project", f) for f in sorted(out)]
 
@@ -104,7 +110,7 @@ class RSpecAdapter(NativeRunner):
         result = self._command([*command, "--no-color", "--format", "json", "--out", str(report), *unit.arguments], folder, left)
         said = result.stdout + "\n" + result.stderr
         if not report.is_file() or not report.read_bytes().strip():
-            if found := _NO_GEMS.search(said):
+            if found := NO_GEMS.search(said):
                 return [result], Read(blocked=f"gems of the project are not on this machine: {found.group()[:240]}")
             return [result], Read(errors=[f"RSpec wrote no results: {in_project(last_lines(said), root)}"] if result.returncode else [])
         return [result], read_json(report, root, unit.folder)

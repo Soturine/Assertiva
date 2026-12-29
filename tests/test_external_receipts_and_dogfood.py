@@ -37,7 +37,7 @@ def evidence_root(tmp_path, monkeypatch):
 def project(tmp_path):
     root = tmp_path / "pricing"
     write(root / "lib" / "price.rb", "def total(items) = items.sum\n")
-    write(root / "test" / "price_test.rb", "require 'minitest/autorun'\n")
+    write(root / "test" / "price_test.clj", "(ns price-test)\n")
     commit_all(root)
     return root
 
@@ -54,12 +54,12 @@ def _artifact(tmp_path, text=JUNIT, name="results.xml") -> tuple[Path, str]:
 
 
 def _receipt(report, path, sha, **overrides) -> dict:
-    base = {"id": "rb-minitest", "purpose": "tests", "tool": "minitest", "tool_version": "5.25.4", "ecosystem": "ruby",
-            "command": ["ruby", "-Ilib", "-Itest", "test/price_test.rb", "TOKEN=abc123secret"], "exit_code": 1,
+    base = {"id": "clj-test", "purpose": "tests", "tool": "clojure.test", "tool_version": "1.12.0", "ecosystem": "clojure",
+            "command": ["clojure", "-M:test", "test/price_test.clj", "TOKEN=abc123secret"], "exit_code": 1,
             "isolation": "CONTAINER", "network": "NONE", "consent": {"execute": "USER_AUTHORIZED", "download": "USER_AUTHORIZED"},
             "revision": report["project"]["revision"], "results": {"tests": 3, "passed": 2, "failed": 1, "skipped": 0, "errors": 0},
             "artifacts": [{"path": str(path), "sha256": sha, "kind": "junit"}],
-            "research": [{"url": "https://docs.ruby-lang.org/", "accessed": "2026-11-27", "conclusion": "minitest bundled"}]}
+            "research": [{"url": "https://clojure.org/", "accessed": "2026-11-27", "conclusion": "clojure.test bundled"}]}
     base.update(overrides)
     return base
 
@@ -124,7 +124,7 @@ def test_a_behavior_can_rest_on_a_verified_external_test_only(project, tmp_path,
     report = _audit(project, capsys)
     path, sha = _artifact(tmp_path)
     behavior = {"id": "BHV-total", "title": "Total sums the items", "authority": "OBSERVED_BEHAVIOR", "slice": {"expected": "sum"},
-                "tests": [{"test": "external:rb-minitest::PriceTest::PriceTest::test_total", "relation": "validates", "oracle": "STRONG"}],
+                "tests": [{"test": "external:clj-test::PriceTest::PriceTest::test_total", "relation": "validates", "oracle": "STRONG"}],
                 "status": "OBSERVED_PASS", "rationale": "Read the test; it asserts the sum."}
     ok = apply_assessment(report, _assess(report, external_executions=[_receipt(report, path, sha)], behaviors=[behavior]), project)
     assert ok["context"]["behaviors"][0]["tests"][0]["provenance"] == "AGENT_EXTERNAL_VERIFIED"
@@ -138,8 +138,8 @@ def test_a_behavior_can_rest_on_a_verified_external_test_only(project, tmp_path,
 def test_an_external_review_needs_consent_and_never_changes_a_status(project, capsys):
     report = _audit(project, capsys)
     review = {"scope": "BHV-total oracle", "reviewer": {"kind": "model", "provider": "other-vendor", "model": "unknown"},
-              "relation_to_author": "DIFFERENT_FAMILY", "outcome": "AGREES", "evidence": ["test/price_test.rb:3"],
-              "transmission": {"mode": "EXTERNAL", "consent": "NOT_GIVEN", "items": ["test/price_test.rb"]}}
+              "relation_to_author": "DIFFERENT_FAMILY", "outcome": "AGREES", "evidence": ["test/price_test.clj:3"],
+              "transmission": {"mode": "EXTERNAL", "consent": "NOT_GIVEN", "items": ["test/price_test.clj"]}}
     with pytest.raises(AssessmentError, match="authorization"):
         apply_assessment(report, _assess(report, reviews=[review]), project)
     review["transmission"]["consent"] = "USER_AUTHORIZED"
@@ -355,7 +355,7 @@ def test_a_misnamed_external_test_is_refused_not_left_unknown(project, tmp_path,
     report = _audit(project, capsys)
     path, sha = _artifact(tmp_path)
     behavior = {"id": "BHV-total", "title": "Total sums the items", "authority": "OBSERVED_BEHAVIOR", "slice": {"expected": "sum"},
-                "tests": [{"test": "external:rb-minitest::PriceTest::test_total", "relation": "covers", "oracle": "WEAK"}],
+                "tests": [{"test": "external:clj-test::PriceTest::test_total", "relation": "covers", "oracle": "WEAK"}],
                 "status": "WEAK", "rationale": "Mistyped id: the parser names it PriceTest::PriceTest::test_total."}
     with pytest.raises(AssessmentError, match="did you mean PriceTest::PriceTest::test_total"):
         apply_assessment(report, _assess(report, external_executions=[_receipt(report, path, sha)], behaviors=[behavior]), project)
@@ -425,4 +425,4 @@ def test_the_attach_summary_prints_each_receipt_link_and_reason(project, tmp_pat
                           encoding="utf-8")
     assert cli.main(["audit", str(project), "--assessment", str(assessment)]) == 0
     out = capsys.readouterr().out
-    assert "external other-rev (tests, minitest): link UNVERIFIED - run on another revision or tree than the audited one" in out
+    assert "external other-rev (tests, clojure.test): link UNVERIFIED - run on another revision or tree than the audited one" in out

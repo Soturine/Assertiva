@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Six more runners: Pest, Minitest, ExUnit (Elixir), Dart and Flutter, Swift packages and Scala through sbt.** Each reads what its own tool reports, one result per test, and says apart what did not load, did not build or ended early. Nothing is downloaded: a project whose packages are not on the machine is BLOCKED. What Elixir, Dart, Swift and Scala tests check is not read yet.
 - **What PHP, Ruby and C++ tests check is now read.** PHPUnit and Pest, RSpec, Minitest, test-unit and Rails, GoogleTest, Catch2, doctest and Boost.Test: a test that checks nothing, a weak check, one that may not run or a constant compared with itself is pointed out, as in the other languages. Helpers of the project are followed by their name. What a macro makes, installed packages and gems, and C++ test programs without a framework are not read.
 - The files of tests of these languages that a full run did not name are listed, as they already were for the others.
 

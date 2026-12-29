@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -63,6 +65,55 @@ def folders_with(root: Path, matches, depth: int = 6) -> list[str]:
     return sorted(out)
 
 
+def files_under(root: Path, folder: str, endings: tuple[str, ...]) -> list[str]:
+    """Files below a folder (relative to the root, sorted) with one of these endings, without what is installed or built."""
+    out = []
+    for place, folders, names in os.walk(Path(root) / folder):
+        folders[:] = [f for f in folders if f not in ("node_modules", "vendor", "target", "build", "venv") and not f.startswith(".")]
+        out += [(Path(place) / n).relative_to(root).as_posix() for n in names if n.endswith(endings)]
+    return sorted(out)
+
+
+def own_tokens(command: str, *starts: tuple[str, ...]) -> list[str] | None:
+    """The words of a declared command after the tool's own; None when it is another command, or more than one."""
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        return None
+    tokens = tokens[2:] if tokens[:2] == ["bundle", "exec"] else tokens
+    if any(t in ("&&", "||", "|", ";", ">") for t in tokens):
+        return None
+    return next((tokens[len(s):] for s in starts if tuple(t.rsplit("/", 1)[-1] if not i else t for i, t in enumerate(tokens[:len(s)])) == s), None)
+
+
+def without_options(tokens: list[str], valued: tuple[str, ...], plain: str) -> list[str]:
+    """The words without the options of reports and looks: ``valued`` take the next word, ``plain`` is a pattern."""
+    out, skip = [], False
+    for token in tokens:
+        if skip:
+            skip = False
+        elif token in valued:
+            skip = True
+        elif not re.match(plain, token):
+            out.append(token)
+    return out
+
+
+def junit_cases(path: Path) -> tuple[list[tuple[ET.Element, TestInvocation]], list[str]]:
+    """The cases of a JUnit file, each with what it says and its result, and the errors of the file."""
+    from .junit import load_junit
+
+    imported = load_junit(path)
+    try:
+        return list(zip(ET.parse(path).getroot().iter("testcase"), imported.invocations)), list(imported.collection_errors)
+    except (OSError, ET.ParseError):
+        return [], list(imported.collection_errors) or ["the JUnit file could not be read"]
+
+
+def silent_tests(names: list[str]) -> list[str]:
+    return [f"{len(names)} test(s) passed without making an assertion: {', '.join(names[:3])}"] if names else []
+
+
 def last_lines(text: str, count: int = 3, limit: int = 400) -> str:
     return " | ".join([li.strip() for li in text.splitlines() if li.strip()][-count:])[:limit]
 
@@ -94,6 +145,23 @@ class NativeRunner:
     def choose(self, root: Path, units: list[Unit], args: list[str]) -> list[Unit]:
         """The units that run for chosen tests (``file::name`` or a test file) or for a project's own arguments."""
         raise NotImplementedError
+
+    @staticmethod
+    def with_own_arguments(units: list[Unit], args: list[str]) -> list[Unit]:
+        """The units a project's own arguments are for: its root when that is one, otherwise each."""
+        return [Unit(u.name, u.folder, list(args)) for u in units if not u.folder] or [Unit(u.name, u.folder, list(args)) for u in units]
+
+    @staticmethod
+    def chosen_by_unit(root: Path, units: list[Unit], args: list[str]) -> list[tuple[Unit, list[tuple[str, str]]]]:
+        """Each unit with its chosen tests: the file as the unit sees it, and the name ("" for the whole file)."""
+        out: dict[str, tuple[Unit, list[tuple[str, str]]]] = {}
+        for arg in args:
+            file, _, name = arg.partition("::")
+            unit = max((u for u in units if not u.folder or file.startswith(u.folder + "/")), key=lambda u: len(u.folder), default=None)
+            if unit and (root / file).is_file():
+                chosen = out.setdefault(unit.name, (Unit(unit.name, unit.folder), []))[1]
+                chosen.append((file[len(unit.folder):].strip("/"), re.sub(r"#\d+$", "", name)))
+        return list(out.values())
 
     def execute(self, tool: str, root: Path, unit: Unit, tmp: Path, left: float, run: RunEvidence) -> tuple[list[CommandResult], Read]:
         raise NotImplementedError

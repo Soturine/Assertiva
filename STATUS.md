@@ -158,7 +158,7 @@ The auditing agent leads (SKILL.md and three references): it starts from the use
 
 ### Impact graph (M2)
 - Revision-scoped impact graph (content digest) with tiered, provenanced edges; Python slice: imports, fixtures/conftest scope, configuration, declarations, base tests, helpers and naming (E4, never a fact); runtime coverage mapping (E0) is not wired (a report cannot prove its revision). Computed dynamic imports and unparseable files are unknowns. See `docs/IMPACT_AND_SELECTION.md`.
-- Conservative test selection: `audit --changed-since REV` selects tests with a proven path to each change and widens for shared fixtures (scope), configuration, unmapped changes, no proven path, stale graphs, unreadable changes or no changes (full suite); tests reaching an unknown relation are always added and confidence is then never complete. With `--execute` only the selected set runs, reported as a selected-set claim. Runner subset execution: pytest.
+- Conservative test selection: `audit --changed-since REV` selects tests with a proven path to each change and widens for shared fixtures (scope), configuration, unmapped changes, no proven path, stale graphs, unreadable changes or no changes (full suite); tests reaching an unknown relation are always added and confidence is then never complete. With `--execute` only the selected set runs, reported as a selected-set claim. Runner subset execution: pytest, Go, .NET, Cargo, PHPUnit, Pest, RSpec and Minitest.
 - Minimal monorepo affected set: components and declared dependencies from npm `package.json` workspaces and `pyproject.toml` subprojects; a change affects its component and dependents; workspace configuration, files outside components and unresolvable local dependencies widen. Affected components appear in the selection report.
 
 ### Java: Maven, Surefire/Failsafe, JaCoCo (M2)
@@ -229,10 +229,10 @@ Tests are marked by what they run (unmarked = fast/core, `integration`, `artifac
 - Rollback / forbidden side-effect / idempotency evidence beyond static post-rejection assertions.
 - JUnit XML and mutation reports as *improve* candidate-state evidence for non-native runners (audit only today).
 - Authorized remote CI execution and non-production preview deployment.
-- Order dependence beyond one full-run probe (the polluting test is not searched for); failure clustering beyond identical fingerprints and same-site grouping; reproduction seeds; runtime coverage mapping (E0) into the impact graph (a coverage report cannot prove its revision); impact graphs for languages other than Python (their changes widen to the full suite); subset execution for runners other than pytest.
+- Order dependence beyond one full-run probe (the polluting test is not searched for); failure clustering beyond identical fingerprints and same-site grouping; reproduction seeds; runtime coverage mapping (E0) into the impact graph (a coverage report cannot prove its revision); impact graphs for languages other than Python, Go, C#, Rust, PHP and, between test files, Ruby (their changes widen to the full suite).
 
 ## PLANNED
-See [ROADMAP.md](ROADMAP.md): no next version is planned: work reopens when a real project shows a defect or a gap ([what would reopen each decision](docs/assurance/V1_9_LEDGER.md#what-is-left)). Not implemented: runners for Dart/Flutter, Swift, Elixir and Scala; mutation for .NET, Rust, PHP and C++ (Stryker reports are imported); Android instrumented tests and non-JVM KMP targets (listed, not run); interpreter downloads.
+See [ROADMAP.md](ROADMAP.md): no next version is planned: work reopens when a real project shows a defect or a gap ([what would reopen each decision](docs/assurance/V1_9_LEDGER.md#what-is-left)). Not implemented: what Elixir, Dart, Swift and Scala tests check; mutation for C++, Ruby, Elixir, Dart, Swift and Scala; Android instrumented tests and non-JVM KMP targets (listed, not run); interpreter downloads.
 
 ## Claim boundary
 - Static inventory and negative-path dimensions are E3 signals, not runtime proof; a post-rejection assertion is not rollback proof.

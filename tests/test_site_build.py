@@ -38,7 +38,9 @@ def test_every_supported_stack_of_the_readme_is_on_the_page_in_both_languages(si
         page = site.pick(html, language)
         assert "[[" not in page and all(word in page for word in words)
     # a README row reworded without its translation would silently show English on the Portuguese page
-    assert set(site._ROW_PT) <= set(re.findall(r"\|\|(.*?)\]\]", html))
+    rows = re.findall(r'class="stack-name">\[\[(.*?)\|\|(.*?)\]\]', html)
+    assert set(site._ROW_PT) <= {en for _, en in rows}
+    assert {en for pt, en in rows if pt == en} == {"JS/TS: Jest, Vitest, node --test, Playwright; StrykerJS"}  # only names
 
 
 def test_every_value_the_template_asks_for_is_built(site):

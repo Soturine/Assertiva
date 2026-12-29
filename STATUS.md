@@ -4,6 +4,7 @@
 
 | Version | State |
 | --- | --- |
+| **1.9.4** — Go sets from libraries | **released 2026-12-29** as `v1.9.4` (GitHub Release, wheel and sdist with SHA-256 checksums; not PyPI), merged through PR #103: a Go set of a library counts as one when the library is in the `vendor` folder of the project or is one of four well-known packages. [Release notes](docs/releases/v1.9.4.md) |
 | **1.9.3** — Go sets from other files, and a crash fixed | **released 2026-12-28** as `v1.9.3` (GitHub Release, wheel and sdist with SHA-256 checksums; not PyPI), merged through PR #101: a Go set counts as one when its type is written in another file of the project or comes from a function; a comparison of `gotest.tools` with nil no longer ends the audit. [Release notes](docs/releases/v1.9.3.md) |
 | **1.9.2** — Go sets are exact checks | **released 2026-12-27** as `v1.9.2` (GitHub Release, wheel and sdist with SHA-256 checksums; not PyPI), merged through PR #99: a Go test that checks that a name belongs to a set, or to a map of what it expects, counts as an exact check; a lookup in any other map stays weak. [Release notes](docs/releases/v1.9.2.md) |
 | **1.9.1** — Go booleans are exact checks | **released 2026-12-27** as `v1.9.1` (GitHub Release, wheel and sdist with SHA-256 checksums; not PyPI), merged through PR #97: a Go test that checks a boolean counts as an exact check; a second result that only says that something is there stays weak. [Release notes](docs/releases/v1.9.1.md) |

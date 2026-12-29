@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.21)
+project(shop CXX)
+set(CMAKE_CXX_STANDARD 17)
+enable_testing()
+
+find_package(GTest REQUIRED)
+include(GoogleTest)
+add_executable(google_test google_test.cpp)
+target_link_libraries(google_test GTest::gtest_main)
+gtest_discover_tests(google_test)
+
+find_package(Catch2 3 REQUIRED)
+include(Catch)
+add_executable(catch_test catch_test.cpp)
+target_link_libraries(catch_test Catch2::Catch2WithMain)
+catch_discover_tests(catch_test)
+
+find_package(doctest REQUIRED)
+include(doctest)
+add_executable(doctest_test doctest_test.cpp)
+target_link_libraries(doctest_test doctest::doctest)
+doctest_discover_tests(doctest_test)

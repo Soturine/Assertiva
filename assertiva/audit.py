@@ -240,6 +240,8 @@ def unexecuted_test_files(facts, runs) -> list[str]:
             ran.update(str(p).replace("\\", "/") for p in paths if p)
     by_language: dict[str, set[str]] = {}
     for fact in facts:
+        if fact.shared and fact.path not in ran:
+            continue  # what uses it names another file
         by_language.setdefault(fact.language, set()).add(fact.path)
     missing: list[str] = []
     for files in by_language.values():

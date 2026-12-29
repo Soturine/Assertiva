@@ -82,6 +82,8 @@ class TestFacts:
     # the project files the test's imported names come from (Python): equal bodies over different modules test
     # different code (AXF-07); empty when nothing resolves (other languages, installed packages)
     subjects: tuple[str, ...] = ()
+    # of an abstract class, a trait or a shared group: its results come under the name and the file of what uses it
+    shared: bool = False
 
 
 @dataclass

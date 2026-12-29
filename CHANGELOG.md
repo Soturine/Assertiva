@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **What PHP, Ruby and C++ tests check is now read.** PHPUnit and Pest, RSpec, Minitest, test-unit and Rails, GoogleTest, Catch2, doctest and Boost.Test: a test that checks nothing, a weak check, one that may not run or a constant compared with itself is pointed out, as in the other languages. Helpers of the project are followed by their name. What a macro makes, installed packages and gems, and C++ test programs without a framework are not read.
+- The files of tests of these languages that a full run did not name are listed, as they already were for the others.
+
 ## [1.9.4] — 2026-12-29 — Go sets from libraries
 
 [Release notes](docs/releases/v1.9.4.md). Merged through PR #103.

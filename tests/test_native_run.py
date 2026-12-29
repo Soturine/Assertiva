@@ -151,9 +151,9 @@ def test_the_frame_that_raised_decides_the_origin(message, test, expected):
 
 def _sentences():
     """What the runners can say, as they build it: the constants, and every reason their patterns give."""
-    from assertiva.adapters import cargo_test, csharp_tests, ctest, dotnet_test, phpunit, rspec, rust_tests
+    from assertiva.adapters import cargo_test, cpp_tests, csharp_tests, ctest, dotnet_test, php_tests, phpunit, rspec, ruby_tests, rust_tests
 
-    out = [*csharp_tests.LIMITS, *rust_tests.LIMITS]
+    out = [limit for reader in (csharp_tests, rust_tests, php_tests, ruby_tests, cpp_tests) for limit in reader.LIMITS]
     for adapter in (dotnet_test.DotnetTestAdapter, cargo_test.CargoTestAdapter, ctest.CTestAdapter, phpunit.PhpUnitAdapter, rspec.RSpecAdapter):
         out += [*adapter.limits, adapter.missing]
     for module in (dotnet_test, cargo_test, ctest):

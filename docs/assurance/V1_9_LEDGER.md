@@ -157,7 +157,7 @@ Assertiva refused to read. It was corrected with its own test in PR #93.
 | --- | --- | --- |
 | Runners for Dart/Flutter, Swift, Elixir and Scala | DEFERRED | a project that uses one of them and feedback about it |
 | Mutation for .NET, Rust, PHP and C++ | DEFERRED | a project with the tool installed; the Stryker family's reports are already imported |
-| What C++, PHP and Ruby tests check | not read | a project where a weak test of these languages mattered |
+| What C++, PHP and Ruby tests check | corrected after 1.9.4, see the end | — |
 | Change-based selection in .NET and Rust | full suite | a suite too slow to run whole |
 | Go booleans read as truthiness | corrected after 1.9.0, see below | sets corrected after 1.9.1, see the end |
 | Agent with and without the Skill | `NOT_RUN` | independent sessions and graders |
@@ -227,3 +227,18 @@ another answer in another computer. A set of any other library, not vendored, st
 Calibration: controller-runtime `b9db1f1`, external-dns `9b2e5cb`, karpenter `9b8f1e8` and machine-config-operator `8dbf77f5`.
 Blind: cluster-api `4c5596e`, knative/serving `603bfcc`, cluster-version-operator `6758ea6`, kueue `423cdde`, ingress-gce
 `c54c06e`, minikube `5894ecc`, autoscaler `02f07cc`, istio `0e1b201` and hive `3245d3a0`. The labels are by the author of the rule.
+
+## What PHP, Ruby and C++ tests check, after 1.9.4
+
+Three readers, one per language, that give the same facts as the others. The expected answers of the fixtures
+(`tests/fixtures/stacks/GROUND_TRUTH.json`, `checks`) were written before the readers ran on them.
+
+| ID | What was checked | How | Result |
+| --- | --- | --- | --- |
+| P-01 | PHPUnit and Pest | 9 public projects to write the rules, 8 others to check them; 7,380 and 5,232 tests | 40 tests of the second group labelled from the source before the answers were seen: one difference (an expected error whose class belongs to the project is a specific one, as in the other languages). The waits of Laravel Dusk were missing and were added |
+| P-02 | RSpec, Minitest, test-unit and Rails | 10 projects and 8 others; 31,178 and 7,300 tests | 48 labelled: one real difference (a helper took the name of another one in the project), corrected, and one of convention (`key?` counts as presence) |
+| P-03 | GoogleTest, Catch2, doctest and Boost.Test | 9 projects and 8 others, one of them without tests of these frameworks; 6,496 and 6,964 tests | 42 labelled: 3 differences (a helper in a `testing` folder, `EXPECT_DEBUG_DEATH`, a value read as a pointer), corrected; `StaticAssertTypeEq` and a macro between the name and the body, found in the same projects, too |
+| P-04 | no test is missed | the same tests counted by an independent search | C++: 4 of 13,464 missing, with a name made by a macro or a body shared by two branches of the preprocessor. Ruby: 15 in `sinatra`, made inside a method or a `proc`, and 2 in `rspec-expectations`, inside a string that is evaluated |
+| P-05 | names against the tools | the fixtures with PHPUnit 13, RSpec 3.13, GoogleTest, Catch2 3 and doctest in a container without network; 6 Ruby projects with their own RSpec (`--dry-run`) | every name of the fixtures agrees; in the projects the names that differ are computed when the file loads, come from the matcher of a one-line example, or belong to a shared group |
+
+After the differences were corrected the samples are no longer unseen: the numbers above describe the first answer.

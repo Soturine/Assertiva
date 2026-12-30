@@ -24,9 +24,12 @@ from urllib.parse import urlsplit
 _METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 _SKIP = {"node_modules", ".git", "build", "dist", "venv", ".venv", "__pycache__", "target", "site-packages"}
 _SPEC_SUFFIXES = (".json", ".yaml", ".yml")
-_CALL = re.compile(r"(?<![\w$])\.?(get|post|put|patch|delete|head|options)\s*\(\s*[fr]?(['\"`])(?P<url>(?:/|https?://|\{\{|\$\{|\{)[^'\"`]*)\2",
+# A replacement field (`{order['id']}`, `${order["id"]}`) is one piece of the path, whatever it quotes. The three choices
+# never overlap, so an unclosed brace costs no backtracking.
+_URL = r"(?P<url>(?=/|https?://|\{|\$\{)(?:\{[^{}\n]*\}|\{(?![^{}\n]*\})|[^{'\"`])*)"
+_CALL = re.compile(r"(?<![\w$])\.?(get|post|put|patch|delete|head|options)\s*\(\s*[fr]?(['\"`])" + _URL + r"\2",
                    re.I)
-_PAIR = re.compile(r"(['\"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*[fr]?(['\"`])(?P<url>(?:/|https?://|\{\{|\$\{|\{)[^'\"`]*)\3")
+_PAIR = re.compile(r"(['\"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*[fr]?(['\"`])" + _URL + r"\3")
 _PARAM = re.compile(r"^(?:\{\{?[^}]*\}?\}|\$\{[^}]*\}|:[A-Za-z_]\w*|<[^>]*>)$")
 
 

@@ -126,6 +126,25 @@ def test_declared_operations_are_matched_against_literal_test_requests(tmp_path)
     assert finding.evidence["operations_not_exercised"] == ["GET /health"]
 
 
+def test_a_path_built_with_a_quoted_key_is_still_a_literal_request(tmp_path):
+    """`{order['id']}` holds a quote of the other kind (or, since Python 3.12, of the same): the path does not end there."""
+    paths = {f"/orders/{{id}}/{action}": {"post": {}} for action in ("pay", "cancel", "refund", "ship", "archive")}
+    write(tmp_path / "openapi.json", json.dumps({"openapi": "3.0.0", "info": {"title": "Orders"}, "paths": paths}))
+    write(tmp_path / "test_orders.py", "def test_x(client, order):\n"
+          "    client.post(f\"/orders/{order['id']}/pay\")\n"
+          "    client.post(\n        f\"/orders/{order.json()['id']}/cancel\",\n        json={},\n    )\n"
+          "    client.post(f\"/orders/{order[\"id\"]}/refund\")\n")
+    write(tmp_path / "orders.test.ts", 'it("x", async () => { await request(app).post(`/orders/${order["id"]}/ship`); });\n')
+    view = surface(tmp_path, ["test_orders.py", "orders.test.ts"])
+    assert [op["path"] for op in view["not_exercised"]] == ["/orders/{id}/archive"]  # the control: nobody calls it
+
+
+def test_an_unclosed_field_does_not_swallow_the_next_request(tmp_path):
+    write(tmp_path / "openapi.json", json.dumps({"openapi": "3.0.0", "info": {"title": "A"}, "paths": {"/a": {"get": {}}, "/b": {"get": {}}}}))
+    write(tmp_path / "test_a.py", "client.get('/x{'); client.get('/a')\nclient.get('/y}')\nclient.get('/b')\n" + "client.get('/" + "{" * 5000 + "\n")
+    assert not surface(tmp_path, ["test_a.py"])["not_exercised"]
+
+
 def test_an_operation_two_documents_declare_is_counted_once(tmp_path):
     """Dogfood: a project keeps the previous contract beside the current one to check compatibility, and the count was
     the sum of both documents."""

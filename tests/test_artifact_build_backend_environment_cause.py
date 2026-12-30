@@ -8,8 +8,10 @@ package gate builds the same wheel: a false red with a misleading recommendation
 
 from types import SimpleNamespace
 
+from assertiva.adapters.python_package import PythonPackageAdapter, _build_failure
 from assertiva.audit import _artifact_findings, environment_build_cause
-from assertiva.models import StageStatus
+from assertiva.models import ArtifactEvidence, StageStatus
+from assertiva.process import CommandResult
 
 BACKEND = 'exit 2 in 2.186s:   File "<frozen importlib._bootstrap>" | ModuleNotFoundError: No module named \'setuptools\''
 
@@ -104,3 +106,51 @@ def test_only_a_value_pip_reads_as_disabling_isolation_is_an_override():
     assert pip_reads_isolation_disabled("0") is True and pip_reads_isolation_disabled("False") is True
     assert pip_reads_isolation_disabled("1") is False and pip_reads_isolation_disabled("yes") is False
     assert pip_reads_isolation_disabled("maybe") is None
+
+
+# SotuHire dogfood (2026-12-30): pip 26 ends with its own notes, so the last lines no longer had the missing module and
+# the environment was reported as a packaging failure again.
+PIP_26 = """\
+error: backend-unavailable
+
+× Cannot import build backend 'setuptools.build_meta'.
+╰─> ModuleNotFoundError: No module named 'setuptools'
+
+note: This is likely not a problem with pip.
+error: metadata-generation-failed
+
+× Encountered error while generating package metadata.
+╰─> from file:///work/demo
+
+note: This is an issue with the package mentioned above, not pip.
+hint: See above for details.
+"""
+
+
+def _ended(output: str) -> CommandResult:
+    return CommandResult(["pip", "wheel"], ".", "2026-12-30T00:00:00Z", 1.0, 60.0, returncode=1, stderr=output)
+
+
+def _failed_build(output: str) -> ArtifactEvidence:
+    evidence = ArtifactEvidence("python-package", "wheel", StageStatus.PASS)
+    result = _ended(output)
+    PythonPackageAdapter("python")._check(evidence, "build", result, _build_failure(result))
+    return evidence
+
+
+def test_the_missing_backend_is_kept_when_pip_ends_with_its_own_notes(tmp_path):
+    checks = _failed_build(PIP_26).checks
+    assert "No module named" not in _ended(PIP_26).summary()
+    assert environment_build_cause(checks, _project(tmp_path, ["setuptools>=77"]))["origin"] == "ENVIRONMENT"
+
+
+def test_a_packaging_failure_with_the_same_notes_stays_the_projects(tmp_path):
+    output = PIP_26.replace("ModuleNotFoundError: No module named 'setuptools'", "error: package directory 'src/demo' does not exist")
+    assert environment_build_cause(_failed_build(output).checks, _project(tmp_path, ["setuptools>=77"])) is None
+
+
+def test_a_module_the_project_itself_imports_is_not_the_environment(tmp_path):
+    output = PIP_26.replace("named 'setuptools'", "named 'demo_plugin'")
+    checks = _failed_build(output).checks
+    assert "demo_plugin" in checks[0].detail
+    assert environment_build_cause(checks, _project(tmp_path, ["setuptools>=77"])) is None

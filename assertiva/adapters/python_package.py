@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -274,6 +275,19 @@ def pip_reads_isolation_disabled(value: str) -> bool | None:
     return True if text in _PIP_FALSE else False if text in _PIP_TRUE else None
 
 
+_MISSING_MODULE_LINE = re.compile(r"ModuleNotFoundError: No module named '[^']+'")
+
+
+def _build_failure(result: CommandResult) -> str:
+    """The end of the output, with the module the build could not import when the end does not say it.
+
+    pip 26 closes a failure with its own notes ("This is an issue with the package mentioned above"), so the last lines
+    alone hid the cause that ``environment_build_cause`` reads."""
+    summary = result.summary()
+    missing = _MISSING_MODULE_LINE.findall(f"{result.stdout}\n{result.stderr}")
+    return summary if not missing or missing[-1] in summary else f"{summary} | {missing[-1]}"
+
+
 class PythonPackageAdapter:
     adapter_id = "python-package"
 
@@ -363,7 +377,7 @@ class PythonPackageAdapter:
             wheels = sorted(dist.glob("*.whl")) if dist.exists() else []
             if result.ok and not wheels:
                 result.returncode = -1
-            if not self._check(evidence, "build", result):
+            if not self._check(evidence, "build", result, "" if result.ok else _build_failure(result)):
                 return
             wheel = wheels[0]
             evidence.artifact = wheel.name

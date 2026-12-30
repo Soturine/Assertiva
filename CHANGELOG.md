@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **A build that could not import its backend was called a packaging failure again with pip 26.** pip now ends with its own notes, so the last lines kept in the report no longer named the missing module. The module is now kept, and the finding points to the environment (for example `PIP_NO_BUILD_ISOLATION`) as before.
 - **An API operation was listed as called by no test when its path used a quoted key**, as in `client.post(f"/orders/{order['id']}/pay")`: the path was read only up to the inner quote.
 
 ## [1.10.0] — 2026-12-29 — More languages, from the run to the mutants

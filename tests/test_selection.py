@@ -333,6 +333,26 @@ def test_a_comment_or_formatting_change_selects_nothing_and_is_recorded(tmp_path
     assert "calc.py" not in select_changes(root, "HEAD").cosmetic
 
 
+def test_a_changed_binary_file_is_a_change_and_not_an_error(tmp_path, monkeypatch):
+    """The base of a changed image was decoded as text: a traceback per file on Windows, the end of the audit elsewhere."""
+    import threading
+
+    from assertiva.selection import select_changes
+
+    failures = []
+    monkeypatch.setattr(threading, "excepthook", failures.append)
+    root = project(tmp_path, BASE)
+    (root / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x01")
+    (root / "notes.py").write_bytes(b"def a():\r\n    return 1\r\n")
+    _committed(root)
+    (root / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x02")
+    (root / "notes.py").write_bytes(b"def a():\n    return 1  # one\n")
+    selection = select_changes(root, "HEAD")
+    assert not failures
+    assert {(change.path, change.status) for change in changed_files(root, "HEAD")} == {("logo.png", "M"), ("notes.py", "M")}
+    assert set(selection.cosmetic) == {"notes.py"}  # text is still compared, whatever its line endings
+
+
 def test_a_dependency_file_change_lists_the_packages_and_widens(tmp_path):
     from assertiva.selection import select_changes
 

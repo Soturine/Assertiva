@@ -279,11 +279,13 @@ def read_only_guard(root: str | Path) -> Iterator[None]:
 
 
 def _git(root: Path, *args: str) -> str | None:
+    """What git printed, as text; None when it failed or printed something else (``show`` of an image)."""
     try:
-        result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
-    except OSError:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, stdin=subprocess.DEVNULL)
+        text = result.stdout.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
         return None
-    return result.stdout if result.returncode == 0 else None
+    return text.replace("\r\n", "\n").replace("\r", "\n") if result.returncode == 0 else None
 
 
 def _git_toplevel(root: Path) -> Path | None:

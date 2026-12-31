@@ -431,19 +431,21 @@ class PythonPackageAdapter:
             self._tests_against_artifact(evidence, work, tops, vpy, tmp)
             self._dependency_closure(evidence, wheel_site, tops, requirements, tmp, outside, extras)
 
-    def _closure_with_extras(self, wheel_site: str, tops: list[str], requirements: list[str], extras: list[str], tmp: Path, cwd: Path) -> list[str] | None:
-        """The imports still unprovided when the wheel's optional extras are installed too; None if that cannot be told."""
+    def _closure_with_extras(self, wheel_site: str, tops: list[str], requirements: list[str], extras: list[str], tmp: Path, cwd: Path) -> tuple[list[str], list[str]] | None:
+        """The imports still unprovided when the wheel's optional extras are installed too, and the optional dependencies
+        the target environment does not have, so nobody looked into them; None if that cannot be told."""
         view, venv = tmp / "declared-deps-extras", tmp / "closure-venv-extras"
         view.mkdir()
         resolved = self._run([self.python, "-c", _DEPS_VIEW, json.dumps(requirements), view, json.dumps(extras)], cwd)
         created = self._run([self.python, "-m", "venv", "--without-pip", venv], cwd)
         site = self._run([_venv_python(venv), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], cwd)
-        if not (resolved.ok and created.ok and site.ok) or json.loads(resolved.stdout.strip().splitlines()[-1])["missing"]:
+        if not (resolved.ok and created.ok and site.ok):
             return None
+        deps = json.loads(resolved.stdout.strip().splitlines()[-1])
         Path(site.stdout.strip()).joinpath("assertiva-closure.pth").write_text(f"{wheel_site}\n{view}\n", encoding="utf-8")
         probe = self._run([_venv_python(venv), "-c", _CLOSURE_PROBE, *tops], cwd)
         found = json.loads(probe.stdout.strip().splitlines()[-1]) if probe.ok and probe.stdout.strip() else None
-        return None if found is None else list(found["missing"])
+        return None if found is None else (list(found["missing"]), deps["missing"] + deps["unsupported"])
 
     def _dependency_closure(self, evidence: ArtifactEvidence, wheel_site: str | None, tops: list[str], requirements: list[str], tmp: Path, cwd: Path, extras: list[str] | None = None) -> None:
         """Resolve every module's top-level imports of the installed wheel where only its declared dependencies exist.
@@ -477,10 +479,13 @@ class PythonPackageAdapter:
             elif found["missing"]:
                 # a module only an optional extra provides is declared, not missing (DG-ENG-M4-04): ask again with the
                 # wheel's extras installed and keep as failures only what is still unprovided
-                still = self._closure_with_extras(wheel_site, tops, requirements, extras, tmp, cwd) if extras and wheel_site else None
-                if still is None or still:
+                asked = self._closure_with_extras(wheel_site, tops, requirements, extras, tmp, cwd) if extras and wheel_site else None
+                still, absent = asked or (found["missing"], [])
+                if still:
                     status = StageStatus.FAIL
-                    detail = "imports modules no declared dependency provides: " + ", ".join(still or found["missing"])
+                    detail = "imports modules no declared dependency provides: " + ", ".join(still)
+                    if absent:
+                        detail += "; optional dependencies not available offline, so not looked into: " + ", ".join(absent)
                 else:
                     status = StageStatus.PASS
                     detail = (f"the top-level imports of {found['files']} module(s), read without importing them, resolve with "

@@ -264,6 +264,28 @@ def test_a_dependency_declared_in_an_optional_extra_is_not_missing(tmp_path):
     assert "yaml only with the optional extra(s) yamlx" in closure.detail
 
 
+def with_extras(root, **extras):
+    text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    listed = "".join(f'{name} = ["{requirement}"]\n' for name, requirement in extras.items())
+    write(root / "pyproject.toml", text.replace("dependencies = []\n", "dependencies = []\n[project.optional-dependencies]\n" + listed))
+    return root
+
+
+def test_an_extra_that_is_not_installed_does_not_hide_the_one_that_provides_the_module(tmp_path):
+    """One optional dependency absent from the target environment made every other extra count as declaring nothing."""
+    root = closure_package(tmp_path / "extra-absent", ["yaml"], submodule=True)
+    closure = check(ADAPTER.qualify(with_extras(root, yamlx="PyYAML>=6", cloud="assertiva-absent-xyz>=1")), "dependency_closure")
+    assert closure.status is StageStatus.PASS, closure
+    assert "yaml only with the optional extra(s)" in closure.detail
+
+
+def test_control_an_absent_extra_does_not_excuse_an_undeclared_module(tmp_path):
+    root = closure_package(tmp_path / "extra-absent-only", ["yaml"], submodule=True)
+    closure = check(ADAPTER.qualify(with_extras(root, cloud="assertiva-absent-xyz>=1")), "dependency_closure")
+    assert closure.status is StageStatus.FAIL and "yaml" in closure.detail
+    assert "assertiva-absent-xyz" in closure.detail  # what could not be looked into is said
+
+
 def test_a_module_neither_a_dependency_nor_an_extra_provides_still_fails(tmp_path):
     root = closure_package(tmp_path / "extra-other", ["yaml"], submodule=True)
     text = (root / "pyproject.toml").read_text(encoding="utf-8")

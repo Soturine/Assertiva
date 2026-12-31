@@ -400,6 +400,17 @@ def environment_build_cause(failed_checks, root: Path | None) -> dict | None:
                      "project's packaging was never reached"}
 
 
+def _checkout_reads(artifact, failed_checks) -> dict | None:
+    """The tests, and nothing else, failed, each one on a file it reads from the checkout (issue #114)."""
+    read = getattr(artifact, "environment", {}).get("tests_read_the_checkout")
+    if not read or [c.name for c in failed_checks] != ["tests"]:
+        return None
+    return {"origin": "TESTS_READ_THE_CHECKOUT", "failing_tests": read["failing_tests"], "uncollected": read["uncollected"],
+            "files": read["files"][:30],
+            "basis": "the missing paths are inside the copy the tests ran in, not in the environment the wheel was "
+                     "installed in, and the project has those files"}
+
+
 def _artifact_findings(current: StateEvidence, root: Path | None = None) -> list[Finding]:
     findings = []
     for a in current.artifacts:
@@ -420,6 +431,12 @@ def _artifact_findings(current: StateEvidence, root: Path | None = None) -> list
                     f"the interpreter that built the artifact lacks the build backend ({backends}); with build isolation "
                     "disabled (for example PIP_NO_BUILD_ISOLATION set in the environment) pip uses that interpreter. "
                     "Install the backend there or enable isolation before reading this as a packaging defect.")
+            elif (read := _checkout_reads(a, failed)) is not None:
+                evidence["dominant_cause"] = read
+                recommendation = (
+                    "every test that failed or could not be collected opens a file of the checkout (" + ", ".join(read["files"][:5]) + "), and the packaged "
+                    "folders are left out of the copy the wheel is tested in. Check that the package does not need these "
+                    "files; if it does not, run those tests against the source tree only.")
             findings.append(
                 Finding(
                     "ARTIFACT_QUALIFICATION_FAILED" if a.status is StageStatus.FAIL else "ARTIFACT_QUALIFICATION_INCOMPLETE",

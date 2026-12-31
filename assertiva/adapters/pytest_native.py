@@ -76,6 +76,16 @@ _IMPORT_TYPES = {"ModuleNotFoundError", "ImportError"}
 _SYNTAX_TYPES = {"SyntaxError", "IndentationError", "TabError"}
 
 
+_MISSING_FILE = re.compile(r"No such file or directory: (['\"])(?P<path>.+?)\1")
+
+
+def missing_file_under(message: str | None, root: Path) -> str | None:
+    """The file whose absence ended in this error, relative to ``root``; None when it is elsewhere or not such an error."""
+    found = [m.group("path").replace("\\\\", "\\") for m in _MISSING_FILE.finditer(message or "")]
+    base = next((b for b in (root, root.resolve()) if found and Path(found[-1]).is_relative_to(b)), None)
+    return Path(found[-1]).relative_to(base).as_posix() if base else None
+
+
 def collection_cause(message: str | None) -> dict:
     """What pytest said about a collection error, sanitized and bounded.
 
@@ -273,6 +283,9 @@ class PytestNativeAdapter(PythonStatic):
                     evidence.limitations.append("coverage.py ran but produced no reportable data")
 
         self._normalize(evidence, records)
+        missing = {r["nodeid"]: missing_file_under(r.get("message"), root) for r in records if r["type"] == "collect_error"}
+        if any(missing.values()):  # relative to the root: the sanitized cause no longer has the path
+            evidence.metadata["collection_missing_files"] = {node: path for node, path in missing.items() if path}
         if not records and completed.returncode != 5:
             evidence.status = StageStatus.BLOCKED
             tail = (completed.stderr or completed.stdout).strip().splitlines()[-3:]

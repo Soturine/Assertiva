@@ -278,6 +278,16 @@ def pip_reads_isolation_disabled(value: str) -> bool | None:
 _MISSING_MODULE_LINE = re.compile(r"ModuleNotFoundError: No module named '[^']+'")
 
 
+def checkout_file_read(message: str | None, copy: Path, source: Path) -> str | None:
+    """The project file a failing test wanted from the checkout (issue #114): the missing path is inside the copy the
+    tests ran in, which lacks the packaged folders on purpose, and the project has that file. A file the installed
+    package cannot find is missing from its environment instead, and gives None."""
+    from .pytest_native import missing_file_under
+
+    relative = missing_file_under(message, copy)
+    return relative if relative and (source / relative).is_file() else None
+
+
 def _build_failure(result: CommandResult) -> str:
     """The end of the output, with the module the build could not import when the end does not say it.
 
@@ -553,6 +563,13 @@ class PythonPackageAdapter:
             detail += "; failing: " + ", ".join(failing[:10])
         if run.collection_errors:
             detail += "; collection errors: " + ", ".join(run.collection_errors[:5])
+        read = [checkout_file_read(inv.message, copy, work) for inv in run.invocations if inv.invocation_id in failing]
+        # a file read while the test module is imported stops the collection, and then no test ran at all
+        missing = run.metadata.get("collection_missing_files", {})
+        read += [missing.get(node) if (work / missing.get(node, "")).is_file() else None for node in run.collection_errors]
+        if read and all(read):
+            evidence.environment["tests_read_the_checkout"] = {
+                "failing_tests": len(failing), "uncollected": len(run.collection_errors), "files": sorted(set(read))}
         status = run.status
         identity = run.metadata.get("source_identity") or {}
         detail += f"; runner {runner.adapter_id}; code identity {identity.get('status', 'UNKNOWN')}"

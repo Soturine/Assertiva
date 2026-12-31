@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **A wheel looked broken, with no cause, when a test opens a file of the checkout** (#114). The tests run against the wheel without the packaged folders, so such a test cannot pass there. When every test that fails, or stops the collection, is of that kind, `ARTIFACT_QUALIFICATION_FAILED` now names them as the dominant cause, with the files and what to check. The wheel is still not verified, and a package that forgets its own data is reported as before.
 - **A build that could not import its backend was called a packaging failure again with pip 26.** pip now ends with its own notes, so the last lines kept in the report no longer named the missing module. The module is now kept, and the finding points to the environment (for example `PIP_NO_BUILD_ISOLATION`) as before.
 - **An API operation was listed as called by no test when its path used a quoted key**, as in `client.post(f"/orders/{order['id']}/pay")`: the path was read only up to the inner quote.
 

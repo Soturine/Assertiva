@@ -87,7 +87,7 @@ def _python_installed(python: str | None, names: list[str]) -> dict[str, str]:
     from .process import probe_directory
 
     with probe_directory() as cwd:
-        done = subprocess.run([python, "-I", "-c", probe, *names], cwd=cwd, capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run([python, "-I", "-B", "-c", probe, *names], cwd=cwd, capture_output=True, text=True, timeout=60, check=False)
     try:
         return {_norm(k): v for k, v in json.loads(done.stdout or "{}").items()}
     except ValueError:

@@ -2,6 +2,7 @@
 nothing is installed or looked up, and readiness never claims READY without an executed upgrade."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -143,3 +144,21 @@ def test_lists_are_bounded_but_counts_are_complete(tmp_path):
         write(root / "tests" / f"test_api_{i:02d}.py", "from ledger.api import handle\n\ndef test_x():\n    assert handle('a: 1')\n")
     usage = by_name(inventory(root))["PyYAML"]["usage"]
     assert len(usage["tests_reaching_transitively"]) == 20 and usage["counts"]["tests_reaching_transitively"] == 26
+
+
+def test_reading_installed_versions_writes_nothing_into_the_projects_environment(tmp_path, capsys, assertiva_home):
+    """A package can start code through a `.pth` file (pywin32 does). Python compiled that module into the project's own
+    `.venv`, and the audit then refused to report, blaming another process."""
+    project = python_project(tmp_path / "py")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(project / ".venv")], check=True)
+    python = next(p for p in (project / ".venv" / "Scripts" / "python.exe", project / ".venv" / "bin" / "python") if p.exists())
+    packages = Path(subprocess.run([str(python), "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                                   capture_output=True, text=True, check=True).stdout.strip())
+    write(packages / "started.py", "STARTED = True\n")
+    write(packages / "started.pth", "import started\n")
+    write(packages / "rich-13.0.dist-info" / "METADATA", "Metadata-Version: 2.1\nName: rich\nVersion: 13.0\n")
+
+    assert cli.main(["audit", str(project), "--dependencies", "--python", str(python), "--report-dir", str(tmp_path / "out")]) == 0
+    assert "READ-ONLY VIOLATION" not in capsys.readouterr().err
+    assert not list(packages.rglob("__pycache__"))
+    assert by_name(inventory(project, python=str(python)))["rich"]["installed"] == "13.0"  # the environment was read

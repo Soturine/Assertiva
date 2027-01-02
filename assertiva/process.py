@@ -290,7 +290,7 @@ def module_available(python: str, module: str) -> bool:
         return cache[key]
     env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
     with probe_directory() as cwd:
-        available = run_command([str(python), "-c", _IMPORT_PROBE, module], cwd, env=env, timeout_s=60).ok
+        available = run_command([str(python), "-B", "-c", _IMPORT_PROBE, module], cwd, env=env, timeout_s=60).ok
     if cache is not None:
         cache[key] = available
     return available

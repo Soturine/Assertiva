@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **A static audit stopped with `READ-ONLY VIOLATION` and blamed another process for a file that the audit itself had caused.** Questions to the project's interpreter (its version, whether a module is there, which versions are installed) let Python compile a package that starts through a `.pth` file, as pywin32 does, into the project's own `.venv`. They no longer write bytecode.
 - **A wheel looked broken, with no cause, when a test opens a file of the checkout** (#114). The tests run against the wheel without the packaged folders, so such a test cannot pass there. When every test that fails, or stops the collection, is of that kind, `ARTIFACT_QUALIFICATION_FAILED` now names them as the dominant cause, with the files and what to check. The wheel is still not verified, and a package that forgets its own data is reported as before.
 - **`--changed-since` failed on a changed image or other binary file.** Its previous content was decoded as text: a traceback per file on Windows, and the end of the audit on Linux and macOS. The file still counts as changed.
 - **A module declared in an optional extra was reported as declared nowhere** when any other optional dependency was not installed in the environment of the audit. The extras that are installed are now read; the absent ones are named when a module is still not provided.

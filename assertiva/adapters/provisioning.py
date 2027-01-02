@@ -143,7 +143,7 @@ def declared_sources(files: list[Path]) -> list[str]:
 def _probe(python: str) -> dict | None:
     script = "import json, platform, sys; print(json.dumps({'version': platform.python_version(), 'executable': sys.executable}))"
     with probe_directory() as cwd:  # never where the user stands: its modules would shadow the standard library
-        result = run_command([python, "-c", script], cwd, timeout_s=60)
+        result = run_command([python, "-B", "-c", script], cwd, timeout_s=60)
     try:
         return json.loads(result.stdout.strip().splitlines()[-1]) if result.ok else None
     except (ValueError, IndexError):
@@ -189,7 +189,7 @@ def _missing(python: str, names: list[str]) -> list[str]:
     script = ("import importlib.metadata as m, json, sys\nout = []\nfor n in json.loads(sys.argv[1]):\n"
               "    try:\n        m.version(n)\n    except m.PackageNotFoundError:\n        out.append(n)\nprint(json.dumps(out))")
     with probe_directory() as cwd:
-        result = run_command([python, "-c", script, json.dumps(names)], cwd, timeout_s=60)
+        result = run_command([python, "-B", "-c", script, json.dumps(names)], cwd, timeout_s=60)
     try:
         return json.loads(result.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
